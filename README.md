@@ -116,6 +116,7 @@ npm run test:sandbox      # работа в песочнице без localStora
 ## Документация
 
 - [PROJECT-STATUS.md](PROJECT-STATUS.md) — состояние проекта, открытые задачи, журнал
+- [docs/ROADMAP.md](docs/ROADMAP.md) — что улучшить и в каком порядке (с обоснованием по коду)
 - [app/README.md](app/README.md) — возможности, структура кода, технические детали
 - [docs/cloudflare/](docs/cloudflare/) — сервер и база: обзор, шаги, все значения
 - [docs/install/](docs/install/) — установка на iPhone / Windows / публикация сайта
