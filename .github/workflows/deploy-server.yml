@@ -38,7 +38,7 @@ on:
       - '.github/workflows/deploy-server.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: deploy-server
