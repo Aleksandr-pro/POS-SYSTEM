@@ -120,6 +120,6 @@ npm run test:sandbox      # работа в песочнице без localStora
 - [docs/ROADMAP.md](docs/ROADMAP.md) — что улучшить и в каком порядке (с обоснованием по коду)
 - [app/README.md](app/README.md) — возможности, структура кода, технические детали
 - [docs/cloudflare/](docs/cloudflare/) — сервер и база: обзор, шаги, все значения
-- [docs/install/](docs/install/) — установка на iPhone / Windows / публикация сайта
+- [docs/install/](docs/install/) — установка на iPhone / Windows, публикация сайта на Vercel
 - [docs/team/](docs/team/) — инструкция для продавцов
 - [app/docs/APK.md](app/docs/APK.md) — сборка APK тремя способами
