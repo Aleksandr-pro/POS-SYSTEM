@@ -11,7 +11,7 @@
      Источник — APP_CONFIG.serverUrl, здесь запасное значение на случай отдельной загрузки api.js. */
   var DIRECT_SERVER_URL = (function () {
     var fromConfig = (typeof APP_CONFIG !== 'undefined' && APP_CONFIG && APP_CONFIG.serverUrl) || '';
-    var url = fromConfig || 'https://pos-kontrol-api.my-tt-accaunt235.workers.dev';
+    var url = fromConfig || 'https://pos-system.my-tt-accaunt235.workers.dev';
     return String(url).trim().replace(/\/+$/, '');
   })();
 

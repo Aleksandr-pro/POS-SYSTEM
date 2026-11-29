@@ -94,6 +94,16 @@ jobs:
         run: python3 scripts/check-logins.py "${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
 
 
+      - name: Сайт и прокси на домене
+        run: |
+          SITE="${{ inputs.site || 'https://pos-kontrol.vercel.app' }}"
+          CODE="$(curl -s -o /tmp/site.json -w '%{http_code}' --retry 3 --retry-all-errors "$SITE/api/health" || echo 000)"
+          echo "прокси $SITE/api/health: HTTP $CODE"
+          cat /tmp/site.json 2>/dev/null || true
+          echo ""
+          SW_CODE="$(curl -s -o /tmp/sw.js -w '%{http_code}' "$SITE/sw.js" || echo 000)"
+          echo "версия кэша на сайте: $(head -c 200 /tmp/sw.js 2>/dev/null | grep -o "pos-kontrol-v[0-9.]*" | head -1) (HTTP $SW_CODE)"
+
       - name: Отчёт
         if: always()
         run: python3 scripts/check-report.py json || echo '{"note":"нет отчёта"}' > /tmp/report.json
