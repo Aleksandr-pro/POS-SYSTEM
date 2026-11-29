@@ -22,6 +22,7 @@ def main():
 
     status = load('/tmp/status.json', {})
     status['content'] = load('/tmp/content.json', {'note': 'нет данных'})
+    status['site'] = load('/tmp/site.json', {})
 
     if mode == 'summary':
         health = status.get('health') or {}
@@ -37,6 +38,8 @@ def main():
             ('вход не прошёл', content.get('failedCount')),
             ('записей о сотрудниках', (content.get('content') or {}).get('users', content.get('users'))),
             ('точек продаж', (content.get('content') or {}).get('points', content.get('points'))),
+            ('сайт: пользователей', (status.get('site') or {}).get('users')),
+            ('сайт: база подключена', (status.get('site') or {}).get('db')),
         ]
         lines = ['## Сервер: ' + str(status.get('url')), '', '| Что | Значение |', '|---|---|']
         for name, value in rows:
