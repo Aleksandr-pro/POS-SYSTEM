@@ -196,8 +196,8 @@ WARNING: Restricted methods will be blocked in a future release unless native ac
 
 + echo '== 11. Проверка подписи =='
 == 11. Проверка подписи ==
-+ /usr/local/lib/android/sdk/build-tools/37.0.0/apksigner verify --verbose --print-certs /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
 + head -14
++ /usr/local/lib/android/sdk/build-tools/37.0.0/apksigner verify --verbose --print-certs /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
 WARNING: A restricted method in java.lang.System has been called
 WARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/usr/local/lib/android/sdk/build-tools/37.0.0/lib/apksigner.jar)
 WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
@@ -222,7 +222,7 @@ V3.0 Signer: key algorithm: RSA
 + echo 'ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk'
 ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
 + ls -lh /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
--rw-r--r-- 1 runner runner 484K Nov 29 18:21 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
+-rw-r--r-- 1 runner runner 484K Nov 29 18:26 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
 === результат ===
--rw-r--r-- 1 runner runner 484K Nov 29 18:21 app/dist/POS-Kontrol-3.6.1.apk
+-rw-r--r-- 1 runner runner 484K Nov 29 18:26 app/dist/POS-Kontrol-3.6.1.apk
 e7ceb87c37577e5db234b97c13d36d81f2908a53bc99dc2356e0561cacf4b29c  app/dist/POS-Kontrol-3.6.1.apk
