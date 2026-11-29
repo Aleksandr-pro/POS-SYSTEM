@@ -56,6 +56,20 @@ open(path, 'w', encoding='utf-8').write(html)
 print('   index.html подготовлен для WebView')
 PY
 
+echo "== 2б. Манифест с нужной версией =="
+# В AndroidManifest.xml версия прописана руками, а aapt2 --version-code/--version-name
+# не перекрывают уже заданные атрибуты. Из-за этого новый APK выходил с тем же
+# versionCode, что и старый, и Android отказывался его устанавливать.
+python3 - "$ROOT/AndroidManifest.xml" "$BUILD/AndroidManifest.xml" "$VERSION_CODE" "$VERSION_NAME" <<'PATCH'
+import re, sys
+src, dst, code, name = sys.argv[1:5]
+xml = open(src, encoding='utf-8').read()
+xml = re.sub(r'android:versionCode="\d+"', 'android:versionCode="%s"' % code, xml, count=1)
+xml = re.sub(r'android:versionName="[^"]*"', 'android:versionName="%s"' % name, xml, count=1)
+open(dst, 'w', encoding='utf-8').write(xml)
+print('   versionCode=%s versionName=%s' % (code, name))
+PATCH
+
 echo "== 3. aapt2: компиляция ресурсов =="
 "$BT/aapt2" compile --dir "$ROOT/res" -o "$BUILD/res.zip"
 
@@ -63,7 +77,7 @@ echo "== 4. aapt2: линковка (манифест + ресурсы + assets)
 "$BT/aapt2" link \
   -o "$BUILD/base.apk" \
   -I "$PLATFORM" \
-  --manifest "$ROOT/AndroidManifest.xml" \
+  --manifest "$BUILD/AndroidManifest.xml" \
   -A "$BUILD/assets" \
   --java "$BUILD/gen" \
   --min-sdk-version $MIN_SDK \
