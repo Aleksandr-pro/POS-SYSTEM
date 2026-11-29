@@ -183,7 +183,7 @@ warning: [options] To suppress warnings about obsolete options, use -Xlint:-opti
 + cp /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/base.apk /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/unsigned.apk
 + ls -l /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex
 total 28
--rw-r--r-- 1 runner runner 25184 Nov 29 19:14 classes.dex
+-rw-r--r-- 1 runner runner 25184 Nov 29 19:20 classes.dex
 + '[' '!' -f /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex/classes.dex ']'
 + python3 - /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/unsigned.apk /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex/classes.dex
    classes.dex добавлен, записей: 48
@@ -235,7 +235,7 @@ V3.0 Signer: key algorithm: RSA
 + echo 'ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.2.apk'
 ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.2.apk
 + ls -lh /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.2.apk
--rw-r--r-- 1 runner runner 512K Nov 29 19:14 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.2.apk
+-rw-r--r-- 1 runner runner 512K Nov 29 19:20 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.2.apk
 === результат ===
--rw-r--r-- 1 runner runner 512K Nov 29 19:14 app/dist/POS-Kontrol-3.6.2.apk
-0288eef95f3cc0c9941a83700f298cd8e2ec656e032cac078a868a558b5d02d8  app/dist/POS-Kontrol-3.6.2.apk
+-rw-r--r-- 1 runner runner 512K Nov 29 19:20 app/dist/POS-Kontrol-3.6.2.apk
+58c004b13dfd3f2cd12b2b75256e3092a35ed7aa58b2d8a482f506037cec8e36  app/dist/POS-Kontrol-3.6.2.apk
