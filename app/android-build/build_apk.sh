@@ -19,10 +19,10 @@ SDK="${ANDROID_SDK:-${ANDROID_HOME:-/home/user/.cache/android-sdk}}"
 # Каталог build-tools и платформы ищем сами: в разных SDK они названы по-разному
 # (android-14 против 34.0.0), а прибивать путь гвоздями — источник «не собирается».
 if [ -z "${BT:-}" ]; then
-  BT="$(ls -d "$SDK"/android-* "$SDK"/build-tools/* 2>/dev/null | sort -V | tail -1)"
+  BT="$( (ls -d "$SDK"/android-* "$SDK"/build-tools/* 2>/dev/null || true) | sort -V | tail -1)"
 fi
 if [ -z "${PLATFORM:-}" ]; then
-  PLATFORM="$(ls -d "$SDK"/android-*/android.jar "$SDK"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -1)"
+  PLATFORM="$( (ls -d "$SDK"/android-*/android.jar "$SDK"/platforms/android-*/android.jar 2>/dev/null || true) | sort -V | tail -1)"
 fi
 if [ -z "${BT:-}" ] || [ -z "${PLATFORM:-}" ]; then
   echo "Не найден Android SDK: BT='${BT:-}' PLATFORM='${PLATFORM:-}' (SDK=$SDK)" >&2
