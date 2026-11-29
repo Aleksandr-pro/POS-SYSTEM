@@ -755,6 +755,9 @@ async function handleInit(request, env) {
   if (body.action === 'list-users') {
     return handleInitListUsers(env);
   }
+  if (body.action === 'create-user') {
+    return handleInitCreateUser(body, env);
+  }
 
   if (!Array.isArray(body.statements)) {
     return json({ error: 'Ожидается {"statements": ["SQL", …]}' }, 400);
@@ -849,6 +852,48 @@ async function handleInitListUsers(env) {
     } catch (e) { /* ignore */ }
   }
   return json({ ok: true, count: users.length, users: users });
+}
+
+
+/**
+ * Создаёт пользователя по ключу инициализации.
+ *
+ * Нужно, чтобы завести админа в базе, где его нет, не имея доступа к D1.
+ * Если такой логин уже есть — 409, ничего не перезаписываем.
+ */
+async function handleInitCreateUser(body, env) {
+  const username = String(body.username || '').trim();
+  const password = String(body.password || '');
+  if (!username || !password) return json({ error: 'Нужны username и password' }, 400);
+  // здесь порог ниже, чем в приложении: у части сотрудников пароль короче шести
+  // символов (например, owner/owner), и админ должен иметь возможность их завести
+  if (password.length < 4) return json({ error: 'Пароль — минимум 4 символа' }, 400);
+
+  const role = USER_ROLES.indexOf(body.role) !== -1 ? body.role : 'admin';
+  const existing = await findUserByUsername(env, username);
+  if (existing) return json({ error: 'Такой логин уже есть', username: username, id: existing.id }, 409);
+
+  const pointIds = Array.isArray(body.pointIds) ? body.pointIds.filter(Boolean) : [];
+  const now = nowMs();
+  const record = {
+    id: 'user-init-' + Math.random().toString(36).slice(2, 10),
+    fullName: String(body.fullName || username),
+    username: username,
+    pass: await hashPassword(password, env),
+    role: role,
+    pointId: pointIds[0] || null,
+    pointIds: pointIds,
+    workStart: '',
+    workEnd: '',
+    createdAt: now,
+    updatedAt: now
+  };
+
+  await env.DB.prepare(
+    'INSERT INTO records (collection, id, data, updated_at, deleted_at) VALUES (?, ?, ?, ?, NULL)'
+  ).bind('users', record.id, JSON.stringify(record), now).run();
+
+  return json({ ok: true, id: record.id, username: username, role: role, pointIds: pointIds });
 }
 
 /* ============================ роутер ============================ */
