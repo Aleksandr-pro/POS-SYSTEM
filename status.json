@@ -1,0 +1,16 @@
+{
+  "checkedAt": "2026-11-29T11:34:01Z",
+  "url": "https://pos-system.my-tt-accaunt235.workers.dev",
+  "healthHttp": 500,
+  "health": {
+    "error": "Не подключена база D1 (binding DB)"
+  },
+  "loginAlinaHttp": 500,
+  "loginOwnerHttp": 500,
+  "alinaError": "Не подключена база D1 (binding DB)",
+  "ownerError": "Не подключена база D1 (binding DB)",
+  "ownerRole": "",
+  "content": {
+    "note": "вход не проходит: база не залита или пароли другие"
+  }
+}
