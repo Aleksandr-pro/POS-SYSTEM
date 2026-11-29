@@ -64,7 +64,7 @@ def login(url, username, password):
         data = json.loads(payload.decode('utf-8', 'replace'))
     except Exception:
         data = {}
-    return code, data.get('error'), data.get('token')
+    return code, data.get('error'), data
 
 
 def main():
@@ -81,10 +81,13 @@ def main():
     admin_tokens = []
     for user in users:
         name = user['username']
-        code, error, token = login(url, name, name)
+        code, error, data = login(url, name, name)
         codes[name] = code
+        token = (data or {}).get('token') if code == 200 else None
         if code == 200 and token:
-            ok.append({'username': name, 'role': user['role']})
+            me = (data or {}).get('user') or {}
+            points = me.get('pointIds') or ([me['pointId']] if me.get('pointId') else [])
+            ok.append({'username': name, 'role': user['role'], 'points': len(points)})
             if user['role'] == 'admin':
                 admin_tokens.append(token)
         else:
@@ -120,6 +123,7 @@ def main():
         'okCount': len(ok),
         'failedCount': len(failed),
         'ok': ok,
+        'withoutPoints': [item['username'] for item in ok if not item['points']],
         'failed': failed,
         'codes': codes,
         'content': content,
