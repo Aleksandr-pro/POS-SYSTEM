@@ -1,1 +1,32 @@
-файл не создан
+{
+  "checkedAt": "2026-11-29T12:25:00Z",
+  "url": "https://pos-system.my-tt-accaunt235.workers.dev",
+  "healthHttp": 200,
+  "health": {
+    "ok": true,
+    "app": "POS Контроль API",
+    "version": "1.0.0",
+    "time": 1795955100795,
+    "users": 69,
+    "hasSecret": true,
+    "db": true,
+    "dbBinding": "DB",
+    "dbError": null,
+    "features": [
+      "init",
+      "db-alias",
+      "health"
+    ],
+    "bindings": [
+      "DB",
+      "INIT_KEY",
+      "JWT_SECRET"
+    ]
+  },
+  "loginAlinaHttp": 200,
+  "loginOwnerHttp": 401,
+  "alinaError": "",
+  "ownerError": "Неверное имя пользователя или пароль",
+  "ownerRole": "",
+  "content": null
+}
