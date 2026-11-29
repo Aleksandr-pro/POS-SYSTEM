@@ -1,12 +1,12 @@
 {
-  "checkedAt": "2026-11-29T12:26:59Z",
+  "checkedAt": "2026-11-29T12:28:32Z",
   "url": "https://pos-system.my-tt-accaunt235.workers.dev",
   "healthHttp": 200,
   "health": {
     "ok": true,
     "app": "POS Контроль API",
     "version": "1.0.0",
-    "time": 1795955219161,
+    "time": 1795955312378,
     "users": 69,
     "hasSecret": true,
     "db": true,
@@ -29,12 +29,218 @@
   "ownerError": "Неверное имя пользователя или пароль",
   "ownerRole": "",
   "content": {
-    "http": 403,
-    "bytes": 729,
-    "users": 0,
-    "points": 0,
-    "logins": [],
-    "error": null,
-    "note": "bootstrap вернул пустой набор коллекций"
+    "tried": 34,
+    "okCount": 0,
+    "failedCount": 34,
+    "ok": [],
+    "failed": [
+      {
+        "username": "owner",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "yerkenaz_1",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "veronika_",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "alina",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "kamillagips",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "aissulu_04",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "qaraqat",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "allina",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "nurdana",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "fatimagips",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "200730",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "kazimoldir",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "erkenur",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "ulpandostanova",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "aruzhka",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "snezhanass",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "saltanat",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "shakhnaz6",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "dashaa",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "adikona",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "dashaaa",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "arina1",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "karlygash_04",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "testus",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "nurdana_2",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "adiya_a04",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "fatimagipss",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "neli17",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "neli08",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "inaoflow",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "aneli0818",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "tolganau",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "almina_04",
+        "http": 403,
+        "error": null
+      },
+      {
+        "username": "kamilla0",
+        "http": 403,
+        "error": null
+      }
+    ],
+    "codes": {
+      "owner": 403,
+      "yerkenaz_1": 403,
+      "veronika_": 403,
+      "alina": 403,
+      "kamillagips": 403,
+      "aissulu_04": 403,
+      "qaraqat": 403,
+      "allina": 403,
+      "nurdana": 403,
+      "fatimagips": 403,
+      "200730": 403,
+      "kazimoldir": 403,
+      "erkenur": 403,
+      "ulpandostanova": 403,
+      "aruzhka": 403,
+      "snezhanass": 403,
+      "saltanat": 403,
+      "shakhnaz6": 403,
+      "dashaa": 403,
+      "adikona": 403,
+      "dashaaa": 403,
+      "arina1": 403,
+      "karlygash_04": 403,
+      "testus": 403,
+      "nurdana_2": 403,
+      "adiya_a04": 403,
+      "fatimagipss": 403,
+      "neli17": 403,
+      "neli08": 403,
+      "inaoflow": 403,
+      "aneli0818": 403,
+      "tolganau": 403,
+      "almina_04": 403,
+      "kamilla0": 403
+    },
+    "content": {}
   }
 }
