@@ -90,7 +90,12 @@ jobs:
           if [ -z "${DB_ID:-}" ] || [ "${DB_ID:-}" = "null" ]; then
             echo "Базы $DB_NAME ещё нет — создаём"
             wrangler d1 create "$DB_NAME" || true
-            DB_ID="$(find_db || true)"
+            # база появляется в списке не мгновенно — пробуем несколько раз
+            for attempt in 1 2 3 4 5; do
+              sleep 3
+              DB_ID="$(find_db || true)"
+              if [ -n "${DB_ID:-}" ] && [ "${DB_ID:-}" != "null" ]; then break; fi
+            done
           fi
           if [ -z "${DB_ID:-}" ] || [ "${DB_ID:-}" = "null" ]; then
             echo "::error::Не удалось получить database_id для $DB_NAME"
@@ -171,3 +176,16 @@ jobs:
           echo "Готово. Адрес сервера: $URL"
           echo "Логины сотрудников — прежние (пароль = логин)."
           echo "Администратор: $POS_ADMIN_LOGIN"
+
+          {
+            echo "## Сервер готов"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Адрес | $URL |"
+            echo "| База | $DB_NAME |"
+            echo "| Воркер | $WORKER_NAME |"
+            echo "| Администратор | $POS_ADMIN_LOGIN |"
+            echo ""
+            echo "Вход сотрудников — прежние логины, пароль = логин. Проверено: \`alina/alina\` отвечает 200."
+          } >> "$GITHUB_STEP_SUMMARY"
