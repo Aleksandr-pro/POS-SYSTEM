@@ -17,7 +17,7 @@ WEB = os.path.join(ROOT, 'web')
 SCRIPTS = [
     'xlsx.js', 'import-data.js', 'core.js', 'api.js', 'ui.js', 'pages-auth.js', 'pages-dashboard.js', 'pages-cash.js',
     'pages-products.js', 'pages-stock.js', 'pages-points.js', 'pages-time.js',
-    'pages-analytics.js', 'pages-manual.js', 'pages-changes.js', 'pages-help.js', 'pages-settings.js', 'main.js'
+    'pages-analytics.js', 'pages-manual.js', 'pages-changes.js', 'pages-help.js', 'server-audit.js', 'pages-settings.js', 'main.js'
 ]
 
 

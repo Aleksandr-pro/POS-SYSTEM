@@ -18,7 +18,7 @@ service worker и иконки). Сайт и приложение — **один
 | Адрес | **https://pos-kontrol.vercel.app** |
 | Репозиторий | `Aleksandr-pro/POS-SYSTEM`, production-ветка `main` |
 | Root Directory | `app/ios-build` (Framework — Other, сборка не нужна) |
-| Версия на сайте | **3.5.4** — сервер встроен, сайт сам проксирует `/api` на Worker |
+| Версия на сайте | **3.5.5** — сервер встроен, сайт сам проксирует `/api` на Worker |
 | Последний деплой | `dpl_9bLBgNSF2Ls1A3STyZT4MbCHdJ2d` (коммит `52c43b1`), статус READY; следующий — по коммиту 3.5.2 |
 | Защита Vercel | выключена — `core.js` и `index.html` отдаются без входа |
 | Автообновление | включено: каждый пуш в `main` пересобирает сайт за ~30 секунд |
@@ -91,7 +91,7 @@ Vercel не видит репозиторий, пока его GitHub-прило
 - `app/ios-build/vercel.json` — заголовки кэша: `sw.js` не кэшируется, `index.html` не кэшируется,
   остальное — с `X-Content-Type-Options: nosniff` и `Referrer-Policy`.
 - `manifest.json` — `display: standalone`, `start_url: ./index.html`, иконки 192/512/maskable.
-- `sw.js` — офлайн-кеш оболочки, версия кэша `pos-kontrol-v3.5.4` (меняется вместе с версией приложения,
+- `sw.js` — офлайн-кеш оболочки, версия кэша `pos-kontrol-v3.5.5` (меняется вместе с версией приложения,
   иначе браузер отдаст старую копию).
 - Адрес API (`pos-kontrol-api…workers.dev`) **встроен в сборку** (`app/src/core.js` → `APP_CONFIG.serverUrl`),
   поэтому на сайте его вводить не нужно — сразу вход логином и паролем. Свой адрес можно указать

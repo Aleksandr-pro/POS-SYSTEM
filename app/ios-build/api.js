@@ -965,6 +965,41 @@
     };
   }
 
+  /**
+   * Полный снимок сервера для аудита: все записи, которые видит
+   * текущая учётная запись (bootstrap отдаёт до 20 000 записей).
+   */
+  async function serverSnapshot() {
+    var data = await apiRequest('/api/bootstrap');
+    var changes = (data && data.changes) || {};
+    return {
+      users: changes.users || [],
+      collections: changes,
+      serverTime: (data && data.serverTime) || Date.now()
+    };
+  }
+
+  /**
+   * Удаление записей сотрудников на сервере. Само удаление уходит
+   * меткой (tombsone) в следующей синхронизации — восстановимо из копии.
+   */
+  function markServerUsersDeleted(ids) {
+    var done = [];
+    (ids || []).forEach(function (id) {
+      if (!id) return;
+      markDeleted('users', id);
+      done.push(id);
+    });
+    return done;
+  }
+
+  async function deleteServerUsers(ids) {
+    var list = markServerUsersDeleted(ids);
+    if (!list.length) return { removed: 0 };
+    await syncNow({ silent: true });
+    return { removed: list.length, ids: list };
+  }
+
   /* ---------- глобальные хуки ---------- */
 
   window.POS_API = {
@@ -991,6 +1026,9 @@
     serverLogin: serverLogin,
     adoptLocalAccount: adoptLocalAccount,
     remapUserId: remapUserId,
+    serverSnapshot: serverSnapshot,
+    markServerUsersDeleted: markServerUsersDeleted,
+    deleteServerUsers: deleteServerUsers,
     serverUserByUsername: serverUserByUsername,
     linkLocalUser: linkLocalUser,
     ensureServerUser: ensureServerUser,
