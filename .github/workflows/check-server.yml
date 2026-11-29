@@ -15,6 +15,10 @@ name: "Проверка сервера"
 on:
   workflow_dispatch:
     inputs:
+      site:
+        description: 'Адрес сайта (проверяется прокси /api/health)'
+        type: string
+        default: 'https://pos-kontrol.vercel.app'
       url:
         description: 'Адрес сервера'
         type: string
