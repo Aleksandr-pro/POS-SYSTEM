@@ -1,0 +1,328 @@
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+jq: parse error: Invalid numeric literal at line 2, column 5
+jq: parse error: Invalid numeric literal at line 2, column 5
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-28_994.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-28_994.log"
+Базы poskontrol-v2 ещё нет — создаём
+Базы poskontrol-v2 ещё нет — создаём
+
+ ⛅️ wrangler 3.114.17 (update available 4.169.1)
+------------------------------------------------
+
+
+ ⛅️ wrangler 3.114.17 (update available 4.169.1)
+------------------------------------------------
+
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mThe version of Wrangler you are using is now out-of-date.[0m
+
+  Please update to the latest version to prevent critical errors.
+  Run `npm install --save-dev wrangler@4` to update to the latest version.
+  After installation, run Wrangler with `npx wrangler`.
+
+
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mThe version of Wrangler you are using is now out-of-date.[0m
+
+  Please update to the latest version to prevent critical errors.
+  Run `npm install --save-dev wrangler@4` to update to the latest version.
+  After installation, run Wrangler with `npx wrangler`.
+
+
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+📎 It looks like you are authenticating Wrangler via a custom API token set in an environment variable.
+Please ensure it has the correct permissions for this operation.
+
+📎 It looks like you are authenticating Wrangler via a custom API token set in an environment variable.
+Please ensure it has the correct permissions for this operation.
+
+Getting User settings...
+Getting User settings...
+ℹ️  The API Token is read from the CLOUDFLARE_API_TOKEN environment variable.
+ℹ️  The API Token is read from the CLOUDFLARE_API_TOKEN environment variable.
+👋 You are logged in with an Account API Token, associated with the account My.tt.accaunt235@gmail.com's Account.
+👋 You are logged in with an Account API Token, associated with the account My.tt.accaunt235@gmail.com's Account.
+┌──────────────────────────────────────┬──────────────────────────────────┐
+│ Account Name                         │ Account ID                       │
+├──────────────────────────────────────┼──────────────────────────────────┤
+│ My.tt.accaunt235@gmail.com's Account │ 27984dc27e8bc3c7c661d371c9233e75 │
+└──────────────────────────────────────┴──────────────────────────────────┘
+┌──────────────────────────────────────┬──────────────────────────────────┐
+│ Account Name                         │ Account ID                       │
+├──────────────────────────────────────┼──────────────────────────────────┤
+│ My.tt.accaunt235@gmail.com's Account │ 27984dc27e8bc3c7c661d371c9233e75 │
+└──────────────────────────────────────┴──────────────────────────────────┘
+🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
+🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-29_881.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-29_881.log"
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+jq: parse error: Invalid numeric literal at line 2, column 5
+jq: parse error: Invalid numeric literal at line 2, column 5
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-33_960.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-33_960.log"
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+jq: parse error: Invalid numeric literal at line 2, column 5
+jq: parse error: Invalid numeric literal at line 2, column 5
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-37_797.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-37_797.log"
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+jq: parse error: Invalid numeric literal at line 2, column 5
+jq: parse error: Invalid numeric literal at line 2, column 5
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-41_663.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-41_663.log"
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+jq: parse error: Invalid numeric literal at line 2, column 5
+jq: parse error: Invalid numeric literal at line 2, column 5
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-45_638.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-45_638.log"
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+jq: parse error: Invalid numeric literal at line 2, column 5
+jq: parse error: Invalid numeric literal at line 2, column 5
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-49_522.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-48-49_522.log"
+::error::Не удалось получить database_id для poskontrol-v2
+::error::Не удалось получить database_id для poskontrol-v2
