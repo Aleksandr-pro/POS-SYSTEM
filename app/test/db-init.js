@@ -52,6 +52,9 @@ function makeDB() {
           log.push(sql);
           if (/^create table/i.test(sql)) tables.add(sql.split(/\s+/)[2]);
           if (/insert into records/i.test(sql) && /'users'/i.test(sql)) userRows++;
+          if (/^insert into records/i.test(sql) && args.length >= 3) {
+            users.push({ id: args[1], data: args[2] });
+          }
           if (/^update records set data=/i.test(sql)) {
             const record = JSON.parse(args[0]);
             const row = users.find((item) => item.id === args[2]);
@@ -315,6 +318,44 @@ function call(worker, env, path_, init) {
     ok('список логинов → 200', list.status === 200, list.status);
     ok('в списке обе записи', listData.count === 2, listData.count);
     ok('пароли в список не попадают', JSON.stringify(listData).indexOf('pbkdf2') === -1);
+  }
+
+  console.log('\n10. Создание админа по ключу инициализации');
+  {
+    const db = makeDB();
+    const env = makeEnv(db);
+
+    const created = await call(worker, env, '/api/init?key=' + INIT_KEY, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'create-user', username: 'owner', password: 'owner', role: 'admin', fullName: 'Владелец' })
+    });
+    const createdData = await created.json();
+    ok('создание админа → 200', created.status === 200, created.status);
+    ok('роль admin', createdData.role === 'admin', createdData.role);
+
+    const login = await call(worker, env, '/api/login', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'owner', password: 'owner' })
+    });
+    ok('созданный админ входит', login.status === 200, login.status);
+
+    const again = await call(worker, env, '/api/init?key=' + INIT_KEY, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'create-user', username: 'owner', password: 'другой' })
+    });
+    ok('повторное создание того же логина → 409', again.status === 409, again.status);
+
+    const short = await call(worker, env, '/api/init?key=' + INIT_KEY, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'create-user', username: 'newbie', password: '123' })
+    });
+    ok('короткий пароль → 400', short.status === 400, short.status);
+
+    const noKeyCreate = await call(worker, env, '/api/init', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'create-user', username: 'x', password: 'yyyyyy' })
+    });
+    ok('создание без ключа → 403', noKeyCreate.status === 403, noKeyCreate.status);
   }
 
   console.log('\n=== Итог: ' + passed + ' успешно, ' + failed + ' с ошибками ===');
