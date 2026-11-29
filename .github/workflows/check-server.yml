@@ -90,8 +90,9 @@ jobs:
             : > /tmp/token.txt
           fi
 
-      - name: Состав базы
-        run: python3 scripts/check-content.py "${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}" /tmp/token.txt
+      - name: Логины сотрудников и состав базы
+        run: python3 scripts/check-logins.py "${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+
 
       - name: Отчёт
         if: always()

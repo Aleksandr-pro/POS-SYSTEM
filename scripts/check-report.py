@@ -32,12 +32,19 @@ def main():
             ('сотрудников в базе (health)', health.get('users')),
             ('вход alina', status.get('loginAlinaHttp')),
             ('вход owner', '%s (%s)' % (status.get('loginOwnerHttp'), status.get('ownerRole'))),
-            ('записей о сотрудниках', content.get('users')),
-            ('точек продаж', content.get('points')),
+            ('логинов проверено', content.get('tried')),
+            ('вход прошёл', content.get('okCount')),
+            ('вход не прошёл', content.get('failedCount')),
+            ('записей о сотрудниках', (content.get('content') or {}).get('users', content.get('users'))),
+            ('точек продаж', (content.get('content') or {}).get('points', content.get('points'))),
         ]
         lines = ['## Сервер: ' + str(status.get('url')), '', '| Что | Значение |', '|---|---|']
         for name, value in rows:
             lines.append('| %s | %s |' % (name, value))
+        failed = content.get('failed') or []
+        if failed:
+            lines.append('')
+            lines.append('Не пустило: ' + ', '.join('%s (%s)' % (f.get('username'), f.get('http')) for f in failed))
         if content.get('note'):
             lines.append('')
             lines.append('> ' + str(content['note']))
