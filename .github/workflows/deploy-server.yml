@@ -69,8 +69,14 @@ jobs:
       - name: Проверить доступы
         id: access
         run: |
-          echo "WRANGLER_VERSION=$(wrangler --version 2>/dev/null || echo '?')" >> "$GITHUB_ENV" || true
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+          # токен из секрета может прийти с переносом строки или пробелами — чистим
+          CLEAN_TOKEN="$(printf '%s' "${CLOUDFLARE_API_TOKEN:-}" | tr -d '[:space:]')"
+          if [ "$CLEAN_TOKEN" != "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "В секрете были лишние пробелы/переносы — убрал."
+          fi
+          echo "CLOUDFLARE_API_TOKEN=$CLEAN_TOKEN" >> "$GITHUB_ENV"
+          echo "длина токена: ${#CLEAN_TOKEN}, начинается на: ${CLEAN_TOKEN:0:5}"
+          if [ -z "$CLEAN_TOKEN" ]; then
             echo "::notice title=Нужен токен::Добавьте секрет CLOUDFLARE_API_TOKEN в Settings → Secrets and variables → Actions (шаблон токена: Edit Cloudflare Workers + D1:Edit), затем запустите этот workflow вручную."
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -80,6 +86,13 @@ jobs:
       - name: Установить wrangler
         if: steps.access.outputs.skip != 'true'
         run: npm install --global wrangler@3
+
+      - name: Кто мы для Cloudflare
+        if: steps.access.outputs.skip != 'true'
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/deploy.log") 2>&1
+          wrangler whoami || echo "::error::Токен Cloudflare не принят (whoami не прошёл)"
+          wrangler d1 list || echo "::error::Список баз D1 недоступен — скорее всего нет права D1:Edit"
 
       - name: Создать базу D1 (если её нет)
         if: steps.access.outputs.skip != 'true'
