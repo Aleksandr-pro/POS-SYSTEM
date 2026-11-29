@@ -40,9 +40,11 @@
     var cfg = api.serverConfig();
     var connected = api.isServerConfigured();
     var hasUrl = !!cfg.url;
+    var builtIn = hasUrl && api.isDefaultServer && api.isDefaultServer();
+    var label = connected ? 'Облако подключено'
+      : (builtIn ? 'Встроенный сервер' : (hasUrl ? 'Сервер указан' : 'Локальный режим'));
     return '<div class="auth-server">' +
-      '<span class="badge ' + (connected ? 'success' : 'neutral') + '">' + icon('cloud', 13) + ' ' +
-        (connected ? 'Облако подключено' : (hasUrl ? 'Сервер указан' : 'Локальный режим')) + '</span>' +
+      '<span class="badge ' + (connected ? 'success' : 'neutral') + '">' + icon('cloud', 13) + ' ' + label + '</span>' +
       '<span class="tiny muted truncate" style="flex:1;min-width:0">' +
         esc(hasUrl ? cfg.url.replace(/^https?:\/\//, '') : 'данные хранятся на этом устройстве') + '</span>' +
       '<button type="button" class="link-btn" id="srvStripBtn">' + (hasUrl ? 'Изменить' : 'Подключить сервер') + '</button>' +
@@ -60,10 +62,11 @@
         title: 'Сервер синхронизации',
         body: '<div style="display:flex;flex-direction:column;gap:12px">' +
           '<div class="field"><label for="mSrvUrl">Адрес сервера</label>' +
-            '<input class="input" id="mSrvUrl" placeholder="https://pos-kontrol.ваш-аккаунт.workers.dev" value="' + esc(cfg.url || '') + '" spellcheck="false"></div>' +
-          '<div class="hint" id="mSrvNote">Вставьте адрес Worker, опубликованного на Cloudflare. Без сервера приложение работает офлайн на этом устройстве.</div>' +
+            '<input class="input" id="mSrvUrl" placeholder="' + esc(api.defaultServerUrl || '') + '" value="' + esc(cfg.url || '') + '" spellcheck="false"></div>' +
+          '<div class="hint" id="mSrvNote">Сервер уже встроен в приложение — вводить адрес не нужно, просто войдите под своим логином. Менять его стоит только если поднимаете собственный сервер.</div>' +
           '<div class="flex gap-8 wrap">' +
             '<button type="button" class="btn btn-secondary btn-sm" id="mSrvTest">Проверить связь</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" id="mSrvDefault">Вернуть встроенный</button>' +
             '<button type="button" class="btn btn-ghost btn-sm" id="mSrvClear">Отключить</button>' +
           '</div>' +
         '</div>',
@@ -88,6 +91,12 @@
               note(err.message, 'var(--danger)');
             }
             setButtonBusy(b, false);
+          });
+          el.querySelector('#mSrvDefault').addEventListener('click', function () {
+            api.saveServerConfig({ url: api.defaultServerUrl, token: '', user: null, lastSync: 0 });
+            close();
+            toast('Используется встроенный сервер', 'success');
+            if (onChanged) onChanged();
           });
           el.querySelector('#mSrvClear').addEventListener('click', function () {
             api.serverLogout();
@@ -207,8 +216,13 @@
         setButtonBusy(btn, true, 'Входим…');
         var api = window.POS_API;
         var serverUrl = api ? api.serverConfig().url : '';
+        var online = !api || api.isOnline();
 
-        if (serverUrl) {
+        if (serverUrl && !online) {
+          toast('Нет интернета — вход по локальным данным, изменения отправятся позже', 'info', 4200);
+        }
+
+        if (serverUrl && online) {
           try {
             var serverUser = await api.serverLogin(username, password);
             toast('Добро пожаловать, ' + serverUser.fullName.split(' ')[0] + '!', 'success');
@@ -461,8 +475,9 @@
         setButtonBusy(btn, true, 'Создаём аккаунт…');
         var api = window.POS_API;
         var serverUrl = api ? api.serverConfig().url : '';
+        var online = !api || api.isOnline();
 
-        if (serverUrl) {
+        if (serverUrl && online) {
           try {
             var serverUser = await api.serverRegister({ fullName: fullName, username: username, password: password });
             toast('Аккаунт создан на сервере. Ваша роль: ' + roleLabel(serverUser.role), 'success', 4600);
