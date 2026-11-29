@@ -9,7 +9,7 @@ POS-система для магазинов: продажи, расходы, п
 | Версия | **3.5.5** (29.11.2026) |
 | Платформы | Windows (.exe), Android (.apk), iPhone / iPad (PWA через Safari), веб (один .html) |
 | Стек | чистый JavaScript (ES5-совместимый), без сборщиков и CDN; Capacitor + Electron для нативных оболочек |
-| Бэкенд | Cloudflare Worker `pos-kontrol-api` + база D1 `poskontrol` |
+| Бэкенд | Cloudflare Worker `pos-system` + база D1 `poskontrol` (старый `pos-kontrol-api` смотрит в ту же базу) |
 | Репозиторий | публичный; все файлы проекта, включая секреты, ключ подписи APK и учётки сотрудников, лежат здесь — см. [SECURITY.md](SECURITY.md) |
 
 > **Моделям и разработчикам: начинайте с [PROJECT-STATUS.md](PROJECT-STATUS.md)** — там текущее состояние,
@@ -76,7 +76,7 @@ POS-система для магазинов: продажи, расходы, п
 
 Общая база для всех точек — по инструкции [docs/cloudflare/ШАГИ-CLOUDFLARE.md](docs/cloudflare/ШАГИ-CLOUDFLARE.md).
 
-**Сервер уже встроен.** Адрес `https://pos-kontrol-api.my-tt-accaunt235.workers.dev` лежит в сборке
+**Сервер уже встроен.** Адрес `https://pos-system.my-tt-accaunt235.workers.dev` лежит в сборке
 (`app/src/core.js` → `APP_CONFIG.serverUrl`), поэтому никому не нужно его вводить: при первом запуске
 достаточно зарегистрироваться или войти своим логином и паролем — данные сразу идут в общую базу.
 Свой сервер можно указать в настройках, а «Отключить» переводит устройство в локальный режим.
