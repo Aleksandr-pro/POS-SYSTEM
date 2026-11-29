@@ -6994,10 +6994,24 @@ function mergePointInto(fromPoint, toPoint) {
     if (u.pointId === fromPoint.id) u.pointId = toPoint.id;
   });
   DB.points = DB.points.filter(function (p) { return p.id !== fromPoint.id; });
+  if (window.POS_API && window.POS_API.markDeleted) window.POS_API.markDeleted('points', fromPoint.id);
+}
+
+function legacyPointTarget(name) {
+  var key = pointNameKey(name);
+  if (!key) return null;
+  var keys = Object.keys(LEGACY_POINT_TARGETS);
+  for (var i = 0; i < keys.length; i++) {
+    if (pointNameKey(keys[i]) === key && pointNameKey(LEGACY_POINT_TARGETS[keys[i]]) !== key) {
+      return LEGACY_POINT_TARGETS[keys[i]];
+    }
+  }
+  return null;
 }
 
 function migrateLegacyPointNames() {
   var changed = 0;
+  var merged = [];
   Object.keys(LEGACY_POINT_TARGETS).forEach(function (oldName) {
     var target = LEGACY_POINT_TARGETS[oldName];
     var stale = DB.points.filter(function (p) { return pointNameKey(p.name) === pointNameKey(oldName); });
@@ -7015,8 +7029,14 @@ function migrateLegacyPointNames() {
       }
       mergePointInto(point, main);
       changed++;
+      merged.push({ from: point.name, to: main.name });
     });
   });
+  if (merged.length && typeof toast === 'function') {
+    toast('Объединены точки с одним названием: ' + merged.map(function (m) {
+      return '«' + m.from + '» → «' + m.to + '»';
+    }).join(', '), 'warn', 9000);
+  }
   if (changed) {
     DB.sales.forEach(function (sale) {
       var point = getPoint(sale.pointId);
@@ -12621,6 +12641,12 @@ window.addEventListener('pos:storage-error', function () {
           if (!name) { toast('Введите название точки', 'error'); el.querySelector('#ptName').focus(); return; }
           if (DB.points.some(function (p) { return p.name.toLowerCase() === name.toLowerCase() && (!editing || p.id !== point.id); })) {
             toast('Точка с таким названием уже есть', 'warn');
+            return;
+          }
+          var legacyTarget = typeof legacyPointTarget === 'function' ? legacyPointTarget(name) : null;
+          if (legacyTarget && (!editing || pointNameKey(point.name) !== pointNameKey(name))) {
+            toast('Такое название приложение объединяет с точкой «' + legacyTarget +
+              '». Добавьте уточнение, например «' + legacyTarget + ' · Уральск»', 'error', 9000);
             return;
           }
           var payload = {
