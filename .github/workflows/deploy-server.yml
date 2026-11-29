@@ -9,13 +9,15 @@
 #   5. публикует воркер pos-kontrol-api-v2;
 #   6. проверяет /api/health и вход администратора и продавца.
 #
-# Что нужно один раз добавить в Settings → Secrets and variables → Actions:
+# Один раз нужно добавить в Settings → Secrets and variables → Actions:
 #   CLOUDFLARE_API_TOKEN   — токен Cloudflare (шаблон «Edit Cloudflare Workers» + D1:Edit)
-#   CLOUDFLARE_ACCOUNT_ID  — ID аккаунта Cloudflare
-#   POS_JWT_SECRET         — необязательно; если нет — берётся из репозитория
-#   POS_ADMIN_LOGIN        — необязательно; логин владельца (по умолчанию owner)
-#   POS_ADMIN_PASSWORD     — необязательно; пароль владельца (по умолчанию owner)
-#   POS_WORKER_SUBDOMAIN   — необязательно; поддомен аккаунта (по умолчанию my-tt-accaunt235)
+#
+# Остальное уже прописано по умолчанию, менять не обязательно:
+#   CLOUDFLARE_ACCOUNT_ID  — ID аккаунта (по умолчанию 27984dc27e8bc3c7c661d371c9233e75)
+#   POS_JWT_SECRET         — секрет подписи токенов (по умолчанию берётся из репозитория)
+#   POS_ADMIN_LOGIN        — логин владельца (по умолчанию owner)
+#   POS_ADMIN_PASSWORD     — пароль владельца (по умолчанию owner)
+#   POS_WORKER_SUBDOMAIN   — поддомен аккаунта (по умолчанию my-tt-accaunt235)
 #
 # Запуск: Actions → «Сервер: Cloudflare» → Run workflow.
 # Повторный запуск безопасен: база и сотрудники не перезаписываются.
@@ -51,7 +53,7 @@ jobs:
       WORKER_NAME: pos-kontrol-api-v2
       DB_NAME: poskontrol-v2
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '27984dc27e8bc3c7c661d371c9233e75' }}
       POS_JWT_SECRET: ${{ secrets.POS_JWT_SECRET || 'SML4TNto907sFUakoF9J8OOyOPLlCWFSxaSUqZOR1WumEtQg' }}
       POS_ADMIN_LOGIN: ${{ secrets.POS_ADMIN_LOGIN || 'owner' }}
       POS_ADMIN_PASSWORD: ${{ secrets.POS_ADMIN_PASSWORD || 'owner' }}
@@ -67,8 +69,8 @@ jobs:
       - name: Проверить доступы
         id: access
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::notice title=Нужны секреты::Добавьте CLOUDFLARE_API_TOKEN и CLOUDFLARE_ACCOUNT_ID в Settings → Secrets and variables → Actions, затем запустите этот workflow вручную."
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice title=Нужен токен::Добавьте секрет CLOUDFLARE_API_TOKEN в Settings → Secrets and variables → Actions (шаблон токена: Edit Cloudflare Workers + D1:Edit), затем запустите этот workflow вручную."
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
