@@ -1,18 +1,26 @@
 # ============================================================================
 # POS Контроль API — Cloudflare Workers + D1
-# 1) npm i -g wrangler && wrangler login
-# 2) wrangler d1 create poskontrol      → вставьте database_id ниже
-# 3) wrangler d1 execute poskontrol --file=cloudflare/schema.sql --remote
-# 4) wrangler secret put JWT_SECRET     → длинная случайная строка
-# 5) wrangler deploy
+#
+# Обычно этот файл руками не трогают: развёртыванием занимается GitHub Actions
+# (.github/workflows/deploy-server.yml). Он сам создаёт базу, подставляет её
+# database_id, включает схему, заливает сотрудников и деплоит воркер.
+#
+# Ручной вариант (если wrangler стоит локально):
+#   cd app/cloudflare
+#   wrangler d1 create poskontrol-v2          → вставьте database_id ниже
+#   wrangler d1 execute poskontrol-v2 --remote --file=schema.sql
+#   node seed.mjs --secret "$JWT_SECRET" --out seed.sql
+#   wrangler d1 execute poskontrol-v2 --remote --file=seed.sql
+#   wrangler secret put JWT_SECRET            → тот же секрет, что в seed.mjs
+#   wrangler deploy
 # ============================================================================
-name = "pos-api"
+name = "pos-kontrol-api-v2"
 main = "worker.js"
 compatibility_date = "2024-11-01"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "poskontrol"
+database_name = "poskontrol-v2"
 database_id = "00000000-0000-0000-0000-000000000000"
 
 [observability]
