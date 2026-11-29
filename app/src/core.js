@@ -3,7 +3,7 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.0',
+  version: '3.6.1',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -3830,10 +3830,27 @@ function mergePointInto(fromPoint, toPoint) {
     if (u.pointId === fromPoint.id) u.pointId = toPoint.id;
   });
   DB.points = DB.points.filter(function (p) { return p.id !== fromPoint.id; });
+  // Без этой пометки сервер вернёт слитую точку обратно при следующей синхронизации,
+  // и она снова появится в списке — уже как новая карточка.
+  if (window.POS_API && window.POS_API.markDeleted) window.POS_API.markDeleted('points', fromPoint.id);
+}
+
+/** С какой точкой приложение склеит такое название (или null, если ни с чем). */
+function legacyPointTarget(name) {
+  var key = pointNameKey(name);
+  if (!key) return null;
+  var keys = Object.keys(LEGACY_POINT_TARGETS);
+  for (var i = 0; i < keys.length; i++) {
+    if (pointNameKey(keys[i]) === key && pointNameKey(LEGACY_POINT_TARGETS[keys[i]]) !== key) {
+      return LEGACY_POINT_TARGETS[keys[i]];
+    }
+  }
+  return null;
 }
 
 function migrateLegacyPointNames() {
   var changed = 0;
+  var merged = [];
   Object.keys(LEGACY_POINT_TARGETS).forEach(function (oldName) {
     var target = LEGACY_POINT_TARGETS[oldName];
     var stale = DB.points.filter(function (p) { return pointNameKey(p.name) === pointNameKey(oldName); });
@@ -3851,8 +3868,15 @@ function migrateLegacyPointNames() {
       }
       mergePointInto(point, main);
       changed++;
+      merged.push({ from: point.name, to: main.name });
     });
   });
+  if (merged.length && typeof toast === 'function') {
+    // раньше это происходило молча: точка пропадала из списка, и было непонятно почему
+    toast('Объединены точки с одним названием: ' + merged.map(function (m) {
+      return '«' + m.from + '» → «' + m.to + '»';
+    }).join(', '), 'warn', 9000);
+  }
   if (changed) {
     DB.sales.forEach(function (sale) {
       var point = getPoint(sale.pointId);

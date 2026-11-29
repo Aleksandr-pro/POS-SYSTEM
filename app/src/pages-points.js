@@ -60,6 +60,14 @@
             toast('Точка с таким названием уже есть', 'warn');
             return;
           }
+          // «Косички Керуен», «Гипс Sky» и подобные имена приложение при запуске
+          // объединяет с основной точкой — создавать такую бессмысленно, она исчезнет
+          var legacyTarget = typeof legacyPointTarget === 'function' ? legacyPointTarget(name) : null;
+          if (legacyTarget && (!editing || pointNameKey(point.name) !== pointNameKey(name))) {
+            toast('Такое название приложение объединяет с точкой «' + legacyTarget +
+              '». Добавьте уточнение, например «' + legacyTarget + ' · Уральск»', 'error', 9000);
+            return;
+          }
           var payload = {
             name: name,
             address: address,

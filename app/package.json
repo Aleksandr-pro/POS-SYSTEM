@@ -1,6 +1,6 @@
 {
   "name": "pos-kontrol",
-  "version": "3.6.0",
+  "version": "3.6.1",
   "private": true,
   "description": "POS Контроль — система контроля продаж, расходов, склада и рабочего времени продавцов (PWA + APK)",
   "license": "UNLICENSED",
@@ -17,6 +17,7 @@
     "test:deploy": "node test/cf-deploy.js",
     "test:init": "node test/db-init.js",
     "test:points": "node test/point-assign.js",
+    "test:legacy": "node test/points-legacy.js",
     "cap:add:android": "npx cap add android",
     "cap:sync": "npm run build && npx cap sync android",
     "cap:open": "npx cap open android",
