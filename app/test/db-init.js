@@ -205,7 +205,16 @@ function call(worker, env, path_, init) {
     ok('в ответе видно, как названа привязка', data.dbBinding === 'POS_BASE', data.dbBinding);
 
     const noDb = await call(worker, { JWT_SECRET: 'x' }, '/api/health');
-    ok('без базы → 500 с понятным текстом', noDb.status === 500, noDb.status);
+    ok('/api/health без базы всё равно отвечает 200', noDb.status === 200, noDb.status);
+    const noDbData = await noDb.json();
+    ok('и говорит, что базы нет', noDbData.db === false && noDbData.ok === false, noDbData);
+    ok('перечисляет возможности кода', Array.isArray(noDbData.features) && noDbData.features.indexOf('init') !== -1, noDbData.features);
+
+    const loginNoDb = await call(worker, { JWT_SECRET: 'x' }, '/api/login', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'a', password: 'b' })
+    });
+    ok('вход без базы → 500 с подсказкой', loginNoDb.status === 500, loginNoDb.status);
 
     for (const name of ['DATABASE', 'D1']) {
       const env = { JWT_SECRET: 'x' };
