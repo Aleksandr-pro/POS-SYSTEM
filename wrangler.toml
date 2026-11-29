@@ -1,0 +1,38 @@
+# ============================================================================
+# POS Контроль — конфиг для Cloudflare (корень репозитория)
+#
+# Этот файл нужен, чтобы деплой шёл прямо из GitHub:
+# Cloudflare → Workers & Pages → Create → Import a repository →
+#   сборка: (пусто)   деплой: npx wrangler deploy
+# Cloudflare сам подхватывает этот конфиг, собирает app/cloudflare/worker.js
+# и публикует воркер при каждом пуше в main.
+#
+# Второй путь — GitHub Actions (.github/workflows/deploy-server.yml):
+# он дополнительно создаёт базу D1, вставляет схему и заливает сотрудников.
+#
+# Ручной вариант: cd app/cloudflare && wrangler deploy (там свой wrangler.toml).
+# ============================================================================
+name = "pos-kontrol-api-v2"
+main = "app/cloudflare/worker.js"
+compatibility_date = "2024-11-01"
+
+# Секрет подписи токенов и «перец» для паролей.
+# Важно: если поменять значение — все пароли сотрудников перестанут подходить.
+[vars]
+JWT_SECRET = "SML4TNto907sFUakoF9J8OOyOPLlCWFSxaSUqZOR1WumEtQg"
+
+# ---------------------------------------------------------------------------
+# База D1. Раскомментировать и вписать database_id после того, как база создана:
+#   Cloudflare → Workers & Pages → D1 → Create database → имя poskontrol-v2
+#   (ID базы виден на её странице, формат 8-4-4-4-12)
+# Пока блок закомментирован — воркер публикуется, но отвечает
+# «Не подключена база D1 (binding DB)». Это ожидаемо.
+#
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "poskontrol-v2"
+# database_id = "ВСТАВЬТЕ-ID-БАЗЫ"
+# ---------------------------------------------------------------------------
+
+[observability]
+enabled = true
