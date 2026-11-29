@@ -1641,6 +1641,7 @@ function stockRestoreManualSale(sale) {
     row.qty = (row.qty || 0) + amount;
     row.updatedAt = Date.now();
   });
+  sale.stockRestored = true;
 }
 
 /**
@@ -1731,7 +1732,8 @@ function deleteManualSale(saleId, actor) {
   var sale = DB.sales.find(function (s) { return s.id === saleId; });
   if (!sale) return { error: 'Продажа не найдена' };
   if (!sale.manual) return { error: 'Это обычная продажа — удаляйте её на панели' };
-  if (sale.stockDeducted) stockRestoreManualSale(sale);
+  // если продажу уже отменили (товар вернулся), второй раз склад не двигаем
+  if (sale.stockDeducted && !sale.stockRestored) stockRestoreManualSale(sale);
   DB.sales = DB.sales.filter(function (s) { return s.id !== saleId; });
   if (window.POS_API && window.POS_API.markDeleted) window.POS_API.markDeleted('sales', saleId);
   saveDB();
