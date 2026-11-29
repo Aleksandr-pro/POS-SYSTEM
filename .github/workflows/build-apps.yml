@@ -69,11 +69,29 @@ jobs:
 
       - name: Собрать APK
         run: |
+          set -o pipefail
           if [ -z "${ANDROID_SDK:-}" ]; then export ANDROID_SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"; fi
-          java -version 2>&1 | head -2
-          VERSION_NAME="$VERSION" bash app/android-build/build_apk.sh
-          ls -lh "app/dist/$APK"
-          sha256sum "app/dist/$APK"
+          {
+            echo "=== окружение ==="
+            echo "SDK=$ANDROID_SDK JAVA_HOME=${JAVA_HOME:-нет}"
+            java -version 2>&1 | head -2
+            ls "$ANDROID_SDK/build-tools" 2>&1 | head -5
+            ls "$ANDROID_SDK/platforms" 2>&1 | head -5
+            echo "=== сборка ==="
+            VERSION_NAME="$VERSION" bash -x app/android-build/build_apk.sh
+            echo "=== результат ==="
+            ls -lh "app/dist/$APK"
+            sha256sum "app/dist/$APK"
+          } 2>&1 | tee /tmp/apk.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Лог сборки в ветку (виден без панели Actions)
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp /tmp/apk.log /tmp/apk-build.log 2>/dev/null || echo "лог не создан" > /tmp/apk-build.log
+          bash scripts/publish-status.sh /tmp/apk-build.log build-apk.log || true
 
       - name: ZIP для iPhone и один HTML-файл
         run: |
