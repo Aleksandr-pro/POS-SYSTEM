@@ -295,6 +295,20 @@
         if (!existing) {
           var fresh = Object.assign({}, incoming);
           if (collection === 'users' && !fresh.pass) fresh.pass = null;
+          // тот же сотрудник может уже быть на устройстве под локальным id (импорт CSV):
+          // связываем записи, а не плодим дубль с тем же логином
+          if (collection === 'users' && typeof linkLocalUser === 'function') {
+            var collide = DB.users.find(function (u) {
+              return u && String(u.username || '').toLowerCase() === String(fresh.username || '').toLowerCase();
+            });
+            if (collide) {
+              linkLocalUser(collide.id, fresh);
+              applied++;
+              if (!state.versions[collection]) state.versions[collection] = {};
+              state.versions[collection][incoming.id] = Math.max(state.versions[collection][incoming.id] || 0, stamp);
+              return;
+            }
+          }
           DB[collection].push(fresh);
           applied++;
         } else if (collection === 'stock' && typeof mergeStockRows === 'function') {
@@ -509,7 +523,14 @@
       // при переносе старого локального аккаунта не понижаем права на этом устройстве
       if (opts.keepRole && roleRank(local.role) > roleRank(nextRole)) nextRole = local.role;
       local.role = nextRole;
-      if (serverUser.pointIds !== undefined) local.pointIds = serverUser.pointIds || [];
+      if (serverUser.pointIds !== undefined) {
+        var serverPoints = serverUser.pointIds || [];
+        // при переносе аккаунта не стираем точки, назначенные администратором на этом устройстве
+        if (opts.keepPoints && !serverPoints.length && Array.isArray(local.pointIds) && local.pointIds.length) {
+          serverPoints = local.pointIds;
+        }
+        local.pointIds = serverPoints;
+      }
       local.pointId = serverUser.pointId !== undefined ? serverUser.pointId : local.pointId;
       if ((!local.pointIds || !local.pointIds.length) && local.pointId) local.pointIds = [local.pointId];
       local.workStart = serverUser.workStart !== undefined ? serverUser.workStart : local.workStart;
@@ -610,12 +631,35 @@
     });
 
     var oldId = local.id;
-    var merged = await localUserFromServer(result.user, password, { keepRole: true });
+    var merged = await localUserFromServer(result.user, password, { keepRole: true, keepPoints: true });
     // старые продажи, расходы и смены ссылались на локальный id
     remapUserId(oldId, merged.id);
     setSession(merged.id);
     markVersions('users', [merged]);
     saveDB();
+
+    // точки, назначенные администратором на устройстве, отправляем на сервер
+    if (Array.isArray(merged.pointIds) && merged.pointIds.length) {
+      try {
+        var pointsRes = await apiRequest('/api/users/update', {
+          method: 'POST',
+          body: {
+            userId: merged.id,
+            fullName: merged.fullName,
+            username: merged.username,
+            role: result.user.role,
+            pointIds: merged.pointIds,
+            pointId: merged.pointId || merged.pointIds[0] || null,
+            workStart: merged.workStart || '',
+            workEnd: merged.workEnd || ''
+          }
+        });
+        if (pointsRes && pointsRes.user) {
+          if (pointsRes.user.updatedAt) merged.updatedAt = pointsRes.user.updatedAt;
+          markVersions('users', [merged]);
+        }
+      } catch (e) { /* не критично: точки останутся локально до следующего сохранения */ }
+    }
 
     if (typeof options.onAdopt === 'function') {
       options.onAdopt({
@@ -662,6 +706,107 @@
 
     await syncNow({ silent: true });
     return local;
+  }
+
+  /**
+   * Серверный пользователь по логину. Нужен, когда локальная запись и запись в D1
+   * разошлись по id (например, сотрудников залили в базу SQL-скриптом).
+   */
+  async function serverUserByUsername(username) {
+    var needle = String(username || '').trim().toLowerCase();
+    if (!needle) return null;
+    try {
+      var data = await apiRequest('/api/bootstrap');
+      var users = (data && data.changes && data.changes.users) || [];
+      for (var i = 0; i < users.length; i++) {
+        if (String(users[i] && users[i].username || '').trim().toLowerCase() === needle) return users[i];
+      }
+    } catch (e) { /* нет прав или нет сети — просто не нашли */ }
+    return null;
+  }
+
+  /**
+   * Связывает локальную запись сотрудника с его записью на сервере:
+   * id становится серверным, старые ссылки (продажи, смены) переписываются,
+   * локальные дубли с тем же логином убираются.
+   */
+  function linkLocalUser(localId, serverUser) {
+    if (!localId || !serverUser || !serverUser.id) return null;
+    var local = DB.users.find(function (u) { return u.id === localId; });
+    if (!local) return null;
+
+    if (local.id !== serverUser.id) {
+      local.id = serverUser.id;
+      remapUserId(localId, serverUser.id);
+    }
+    if (serverUser.fullName) local.fullName = serverUser.fullName;
+    if (serverUser.role) local.role = serverUser.role;
+    if (serverUser.pointIds !== undefined) local.pointIds = serverUser.pointIds || [];
+    if (serverUser.pointId !== undefined) local.pointId = serverUser.pointId;
+    if (serverUser.workStart !== undefined) local.workStart = serverUser.workStart;
+    if (serverUser.workEnd !== undefined) local.workEnd = serverUser.workEnd;
+    if (serverUser.updatedAt) local.updatedAt = serverUser.updatedAt;
+
+    // локальные дубли с тем же логином больше не нужны
+    var username = String(local.username || '').trim().toLowerCase();
+    DB.users = DB.users.filter(function (u) {
+      if (u === local) return true;
+      if (String(u.username || '').trim().toLowerCase() !== username) return true;
+      remapUserId(u.id, local.id);
+      return false;
+    });
+
+    if (DB.session && DB.session.userId === localId) DB.session.userId = local.id;
+    markVersions('users', [local]);
+    saveDB();
+    return local;
+  }
+
+  /**
+   * Сохраняет сотрудника на сервере, даже если по id он там ещё не заведён:
+   * ищет по логину и связывает записи, а если и логина нет — создаёт (нужен пароль).
+   * Возвращает { user, created, linked }.
+   */
+  async function ensureServerUser(data) {
+    if (!isServerConfigured()) return { skipped: true };
+
+    function tryUpdate(userId) {
+      return updateServerUser({
+        userId: userId,
+        fullName: data.fullName,
+        username: data.username,
+        role: data.role,
+        pointIds: data.pointIds,
+        pointId: data.pointId,
+        workStart: data.workStart,
+        workEnd: data.workEnd,
+        password: data.password || ''
+      });
+    }
+
+    try {
+      var res = await tryUpdate(data.userId);
+      return { user: res && res.user, created: false, linked: false };
+    } catch (err) {
+      if (err.status !== 404 && err.status !== 409) throw err;
+
+      var existing = await serverUserByUsername(data.username);
+      if (existing && existing.id && existing.id !== data.userId) {
+        var res2 = await tryUpdate(existing.id);
+        return { user: (res2 && res2.user) || existing, created: false, linked: true };
+      }
+      if (err.status === 409) throw err;
+      if (existing && existing.id === data.userId) throw err;
+
+      if (!data.password) {
+        var missing = new Error('Сотрудник ещё не заведён на сервере — укажите пароль, чтобы создать его там');
+        missing.code = 'server-user-missing';
+        missing.status = 404;
+        throw missing;
+      }
+      var createdRes = await createServerUser(data);
+      return { user: createdRes && createdRes.user, created: true, linked: false };
+    }
   }
 
   async function serverRegister(data) {
@@ -782,6 +927,9 @@
     serverLogin: serverLogin,
     adoptLocalAccount: adoptLocalAccount,
     remapUserId: remapUserId,
+    serverUserByUsername: serverUserByUsername,
+    linkLocalUser: linkLocalUser,
+    ensureServerUser: ensureServerUser,
     localAccountMatches: localAccountMatches,
     serverRegister: serverRegister,
     serverLogout: serverLogout,
