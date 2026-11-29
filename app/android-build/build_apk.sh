@@ -74,7 +74,16 @@ echo "== 3. aapt2: компиляция ресурсов =="
 "$BT/aapt2" compile --dir "$ROOT/res" -o "$BUILD/res.zip"
 
 echo "== 4. aapt2: линковка (манифест + ресурсы + assets) =="
+# PACKAGE_SUFFIX даёт «второе» приложение рядом со старым (другой applicationId).
+# Нужно для проверки: если такая копия ставится, значит сам APK целый, а проблема
+# в конфликте с уже установленной версией.
+RENAME_ARGS=()
+if [ -n "${PACKAGE_SUFFIX:-}" ]; then
+  RENAME_ARGS=(--rename-manifest-package "kz.poskontrol.app${PACKAGE_SUFFIX}")
+  echo "   пакет: kz.poskontrol.app${PACKAGE_SUFFIX} (рядом со старым)"
+fi
 "$BT/aapt2" link \
+  "${RENAME_ARGS[@]}" \
   -o "$BUILD/base.apk" \
   -I "$PLATFORM" \
   --manifest "$BUILD/AndroidManifest.xml" \
@@ -121,7 +130,7 @@ if [ ! -f "$KEYSTORE" ]; then
 fi
 
 echo "== 10. apksigner =="
-APK_NAME="${APK_NAME:-POS-Kontrol-$VERSION_NAME.apk}"
+APK_NAME="${APK_NAME:-POS-Kontrol-$VERSION_NAME${PACKAGE_SUFFIX:-}.apk}"
 "$BT/apksigner" sign \
   --ks "$KEYSTORE" \
   --ks-key-alias poskontrol \
