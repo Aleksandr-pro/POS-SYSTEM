@@ -83,7 +83,7 @@ cd app
 python3 build.py          # собирает web/ и dist/index.html
 npm run serve             # http://localhost:8080
 
-npm run test:stock        # 32 проверки сходимости склада и кассы (Node, без браузера)
+npm run test:stock        # 41 проверка сходимости склада и кассы (Node, без браузера)
 npm run test:e2e          # 31 проверка в реальном Chromium
 npm run test:sandbox      # работа в песочнице без localStorage
 ```

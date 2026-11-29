@@ -236,6 +236,28 @@ console.log('\n=== 7. Удаление продажи (без отмены) во
   ok('сверка чистая: продажи нет, списания нет', audit.ok === true, JSON.stringify({ balance: audit.balance.length, sold: audit.sold.length }));
 }
 
+/* ---------- 7b. Ручная продажа за сегодня: отмена и удаление ---------- */
+console.log('\n=== 7b. Ручная продажа: двойного возврата нет ===');
+{
+  const env = makeEnv();
+  const { point, product } = seed(env);
+  const res = env.createManualSale({
+    pointId: 'pt1', at: Date.now() - 60000,
+    items: [{ productId: 'pr1', qty: 1, price: 1500 }],
+    payment: 'cash', deductStock: true
+  }, ACTOR);
+  ok('ручная продажа создана', !!res.sale, res.error || '');
+  ok('склад списал 1', env.stockRow('pt1', 'pr1').qty === 0, 'qty = ' + env.stockRow('pt1', 'pr1').qty);
+
+  env.cancelSale(res.sale.id, ACTOR);
+  ok('после отмены остаток 1', env.stockRow('pt1', 'pr1').qty === 1, 'qty = ' + env.stockRow('pt1', 'pr1').qty);
+
+  env.deleteManualSale(res.sale.id, ACTOR);
+  const after = env.stockRow('pt1', 'pr1');
+  ok('после удаления остаток не удвоился', !after || after.qty === 1, 'qty = ' + (after ? after.qty : 'нет строки'));
+  ok('журнал сходится', !after || env.stockBalanceDiff(after) === 0);
+}
+
 /* ---------- 8. Слияние при синхронизации ---------- */
 console.log('\n=== 8. Синхронизация: устройство со старым остатком не затирает чужие списания ===');
 {
