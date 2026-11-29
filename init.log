@@ -1,13 +1,13 @@
 адрес: https://pos-system.my-tt-accaunt235.workers.dev
-время: 2026-11-29T12:54:01Z
-{"ok":true,"app":"POS Контроль API","version":"1.0.0","time":1795956839044,"users":70,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health"],"bindings":["DB","INIT_KEY","JWT_SECRET"]}
+время: 2026-11-29T12:55:04Z
+{"ok":true,"app":"POS Контроль API","version":"1.0.0","time":1795956896097,"users":70,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health"],"bindings":["DB","INIT_KEY","JWT_SECRET"]}
 {"error":"Неверный ключ инициализации"}
 
 
 заготовок в seed.sql: 34
-режим: только план
+режим: ПРИМЕНИТЬ
 ответ: HTTP 200
-к переносу: 28, применено: 0
+к переносу: 28, применено: 28
   yerkenaz_1 ← yerkenaz_2 (Еркеназ): 2 точ.
   veronika_ ← veronika_1 (Вероника): 1 точ.
   alina ← alina_ (Шойнова Алина): 1 точ.
