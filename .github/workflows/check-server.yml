@@ -111,25 +111,11 @@ jobs:
       - name: Отчёт
         run: python3 scripts/check-report.py json
 
-      - name: Опубликовать в ветку server-status
+      - name: Опубликовать отчёт
         if: always()
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/pub
-          if [ -f /tmp/report.json ]; then
-            cp /tmp/report.json /tmp/pub/status.json
-          else
-            echo '{}' > /tmp/pub/status.json
-          fi
-          cd /tmp/pub
-          git init -q -b server-status
-          git config user.email "actions@github.com"
-          git config user.name "Проверка сервера"
-          git add status.json
-          git commit -q -m "проверка $(date -u +%FT%TZ)"
-          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" server-status
+        run: bash scripts/publish-status.sh /tmp/report.json status.json
 
       - name: Сводка прогона
         if: always()

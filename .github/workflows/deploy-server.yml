@@ -205,14 +205,4 @@ jobs:
         if: always()
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/pub
-          if [ -f "$RUNNER_TEMP/deploy.log" ]; then cp "$RUNNER_TEMP/deploy.log" /tmp/pub/deploy.log; else echo "лог пуст" > /tmp/pub/deploy.log; fi
-          cd /tmp/pub
-          git init -q -b server-status
-          git config user.email "actions@github.com"
-          git config user.name "Деплой сервера"
-          git add deploy.log
-          git commit -q -m "лог деплоя $(date -u +%FT%TZ)"
-          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" server-status
+        run: bash scripts/publish-status.sh "$RUNNER_TEMP/deploy.log" deploy.log
