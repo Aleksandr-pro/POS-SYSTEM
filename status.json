@@ -1,12 +1,12 @@
 {
-  "checkedAt": "2026-11-29T12:28:32Z",
+  "checkedAt": "2026-11-29T12:30:27Z",
   "url": "https://pos-system.my-tt-accaunt235.workers.dev",
   "healthHttp": 200,
   "health": {
     "ok": true,
     "app": "POS Контроль API",
     "version": "1.0.0",
-    "time": 1795955312378,
+    "time": 1795955427489,
     "users": 69,
     "hasSecret": true,
     "db": true,
@@ -30,216 +30,184 @@
   "ownerRole": "",
   "content": {
     "tried": 34,
-    "okCount": 0,
-    "failedCount": 34,
-    "ok": [],
-    "failed": [
-      {
-        "username": "owner",
-        "http": 403,
-        "error": null
-      },
+    "okCount": 33,
+    "failedCount": 1,
+    "ok": [
       {
         "username": "yerkenaz_1",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "veronika_",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "alina",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "kamillagips",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "aissulu_04",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "qaraqat",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "allina",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "nurdana",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "fatimagips",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "200730",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "kazimoldir",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "erkenur",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "ulpandostanova",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "aruzhka",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "snezhanass",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "saltanat",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "shakhnaz6",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "dashaa",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "adikona",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "dashaaa",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "arina1",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "karlygash_04",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "testus",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "nurdana_2",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "adiya_a04",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "fatimagipss",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "neli17",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "neli08",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "inaoflow",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "aneli0818",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "tolganau",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "almina_04",
-        "http": 403,
-        "error": null
+        "role": "seller"
       },
       {
         "username": "kamilla0",
-        "http": 403,
-        "error": null
+        "role": "seller"
+      }
+    ],
+    "failed": [
+      {
+        "username": "owner",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
       }
     ],
     "codes": {
-      "owner": 403,
-      "yerkenaz_1": 403,
-      "veronika_": 403,
-      "alina": 403,
-      "kamillagips": 403,
-      "aissulu_04": 403,
-      "qaraqat": 403,
-      "allina": 403,
-      "nurdana": 403,
-      "fatimagips": 403,
-      "200730": 403,
-      "kazimoldir": 403,
-      "erkenur": 403,
-      "ulpandostanova": 403,
-      "aruzhka": 403,
-      "snezhanass": 403,
-      "saltanat": 403,
-      "shakhnaz6": 403,
-      "dashaa": 403,
-      "adikona": 403,
-      "dashaaa": 403,
-      "arina1": 403,
-      "karlygash_04": 403,
-      "testus": 403,
-      "nurdana_2": 403,
-      "adiya_a04": 403,
-      "fatimagipss": 403,
-      "neli17": 403,
-      "neli08": 403,
-      "inaoflow": 403,
-      "aneli0818": 403,
-      "tolganau": 403,
-      "almina_04": 403,
-      "kamilla0": 403
+      "owner": 401,
+      "yerkenaz_1": 200,
+      "veronika_": 200,
+      "alina": 200,
+      "kamillagips": 200,
+      "aissulu_04": 200,
+      "qaraqat": 200,
+      "allina": 200,
+      "nurdana": 200,
+      "fatimagips": 200,
+      "200730": 200,
+      "kazimoldir": 200,
+      "erkenur": 200,
+      "ulpandostanova": 200,
+      "aruzhka": 200,
+      "snezhanass": 200,
+      "saltanat": 200,
+      "shakhnaz6": 200,
+      "dashaa": 200,
+      "adikona": 200,
+      "dashaaa": 200,
+      "arina1": 200,
+      "karlygash_04": 200,
+      "testus": 200,
+      "nurdana_2": 200,
+      "adiya_a04": 200,
+      "fatimagipss": 200,
+      "neli17": 200,
+      "neli08": 200,
+      "inaoflow": 200,
+      "aneli0818": 200,
+      "tolganau": 200,
+      "almina_04": 200,
+      "kamilla0": 200
     },
     "content": {}
   }
