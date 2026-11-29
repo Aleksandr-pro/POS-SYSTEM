@@ -1,6 +1,7 @@
 адрес: https://pos-system.my-tt-accaunt235.workers.dev
-время: 2026-11-29T12:37:45Z
-{"ok":true,"app":"POS Контроль API","version":"1.0.0","time":1795955865529,"users":69,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health"],"bindings":["DB","INIT_KEY","JWT_SECRET"]}
+время: 2026-11-29T12:41:35Z
+{"ok":true,"app":"POS Контроль API","version":"1.0.0","time":1795956092247,"users":69,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health"],"bindings":["DB","INIT_KEY","JWT_SECRET"]}
 {"error":"Неверный ключ инициализации"}
 
-{"error":"Пользователь не найден","username":"owner"}
+{"ok":true,"id":"user-init-gm9oopof","username":"owner","role":"admin","pointIds":[]}
+
