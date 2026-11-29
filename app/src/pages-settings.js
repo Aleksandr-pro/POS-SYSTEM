@@ -209,6 +209,170 @@
   }
 
 
+  function auditCardHtml(user) {
+    var api = window.POS_API;
+    if (!api || !window.SERVER_AUDIT) return '';
+    if (user.role !== 'admin') return '';
+    if (!api.isServerConfigured()) return '';
+    return '<div class="card settings-section" id="auditCard">' +
+      '<h3>' + icon('shield', 17) + ' Проверка сервера</h3>' +
+      '<p class="desc">Дубли сотрудников в общей базе. Смотрим, что лишнее, и удаляем только то, что ничем не используется</p>' +
+      '<div id="auditBody" class="tiny muted">Нажмите «Проверить сервер» — приложение прочитает список сотрудников с сервера и найдёт записи с одинаковым логином.</div>' +
+      '<div class="flex gap-8 wrap" style="margin-top:10px">' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="auditScan">' + icon('sync', 15) + ' Проверить сервер</button>' +
+        '<button type="button" class="btn btn-danger btn-sm" id="auditClean" hidden>' + icon('trash', 15) + ' Удалить лишнее</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm" id="auditReport" hidden>' + icon('download', 15) + ' Скачать отчёт</button>' +
+      '</div>' +
+      '<div class="hint">Удаляются только записи с тем же логином, без продаж и смен, кроме вашей учётной записи и последнего администратора. ' +
+        'Перед удалением сохраняется резервная копия.</div>' +
+    '</div>';
+  }
+
+  function bindAuditCard(root, ctx) {
+    var api = window.POS_API;
+    var audit = window.SERVER_AUDIT;
+    var card = root.querySelector('#auditCard');
+    if (!api || !audit || !card) return;
+
+    var body = root.querySelector('#auditBody');
+    var scanBtn = root.querySelector('#auditScan');
+    var cleanBtn = root.querySelector('#auditClean');
+    var reportBtn = root.querySelector('#auditReport');
+    var state = { plan: null, snapshot: null };
+
+    function paint() {
+      var plan = state.plan;
+      if (!plan) return;
+      var html = '<div style="font-size:13px;color:var(--ink-2);line-height:1.55">' + esc(audit.summary(plan)) + '</div>';
+
+      if (plan.groups.length) {
+        html += '<div class="divider" style="margin:10px 0"></div>';
+        plan.groups.forEach(function (group) {
+          html += '<div style="margin:0 0 10px">' +
+            '<div style="font-weight:600;font-size:13px">Логин «' + esc(group.username || 'без логина') + '»</div>' +
+            '<div class="tiny muted">оставить: ' + esc(group.keeper.fullName || 'без имени') +
+              ' · ' + esc(roleLabel(group.keeper.role)) + ' · точек: ' + group.keeper.points +
+              (group.keeper.hasPassword ? '' : ' · <span style="color:var(--warning)">пароля нет</span>') + '</div>';
+          group.remove.forEach(function (u) {
+            html += '<div class="tiny" style="color:var(--danger)">− удалить дубль: ' + esc(u.fullName || 'без имени') +
+              ' · ' + esc(roleLabel(u.role)) + ' · запись ' + esc(u.id) + '</div>';
+          });
+          group.skipped.forEach(function (sk) {
+            html += '<div class="tiny muted">• остаётся: ' + esc(sk.user.fullName || 'без имени') + ' — ' + esc(sk.reason) + '</div>';
+          });
+          html += '</div>';
+        });
+      }
+
+      if (plan.similar.length) {
+        html += '<div class="form-note warn">' + icon('alert', 15) + '<span>Похожие логины не трогаем (в них может быть другой человек): ' +
+          plan.similar.map(function (g) { return esc(g.variants.join(' / ')); }).join('; ') + '</span></div>';
+      }
+
+      body.innerHTML = html;
+      cleanBtn.hidden = plan.removable === 0;
+      cleanBtn.innerHTML = icon('trash', 15) + ' Удалить лишнее (' + plan.removable + ')';
+      reportBtn.hidden = false;
+    }
+
+    async function scan() {
+      setButtonBusy(scanBtn, true, 'Читаем сервер…');
+      body.innerHTML = '<span class="tiny muted">Читаем записи с сервера…</span>';
+      try {
+        var snapshot = await api.serverSnapshot();
+        state.snapshot = snapshot;
+        state.plan = audit.buildPlan(snapshot.users, snapshot.collections, { actorId: ctx.user.id });
+        paint();
+      } catch (err) {
+        state.plan = null;
+        cleanBtn.hidden = true;
+        reportBtn.hidden = true;
+        body.innerHTML = '<div class="form-note error">' + icon('alert', 15) + '<span>' + esc(err.message) +
+          (err.host ? ' <span class="tiny muted">(' + esc(err.host) + ')</span>' : '') + '</span></div>';
+      }
+      setButtonBusy(scanBtn, false);
+    }
+
+    function backupPayload(plan) {
+      var ids = {};
+      plan.groups.forEach(function (g) { g.remove.forEach(function (u) { ids[u.id] = true; }); });
+      return {
+        createdAt: Date.now(),
+        version: APP_CONFIG.version,
+        plan: plan,
+        records: (state.snapshot && state.snapshot.users || []).filter(function (u) { return ids[u.id]; })
+      };
+    }
+
+    function saveBackup(payload) {
+      try {
+        localStorage.setItem('poskontrol_audit_backup', JSON.stringify(payload));
+      } catch (e) { /* хранилище может быть заполнено — не мешаем */ }
+    }
+
+    function download(name, text, type) {
+      var blob = new Blob([text], { type: type || 'text/plain;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+    }
+
+    async function clean() {
+      var plan = state.plan;
+      if (!plan || !plan.removable) return;
+      var names = [];
+      plan.groups.forEach(function (g) {
+        g.remove.forEach(function (u) { names.push(u.username + ' — ' + (u.fullName || 'без имени')); });
+      });
+
+      var agree = await confirmDialog({
+        title: 'Удалить дубли с сервера?',
+        danger: true,
+        confirmText: 'Удалить ' + plan.removable,
+        message: '<b>Будет удалено ' + plan.removable + ' записей:</b><br>' + names.map(esc).join('<br>') +
+          '<br><br>Продажи, смены и склад не затрагиваются: у этих записей нет данных. ' +
+          'Резервная копия сохранится на устройстве.'
+      });
+      if (!agree) return;
+
+      setButtonBusy(cleanBtn, true, 'Удаляем…');
+      saveBackup(backupPayload(plan));
+      var ids = [];
+      plan.groups.forEach(function (g) { g.remove.forEach(function (u) { ids.push(u.id); }); });
+
+      try {
+        ids.forEach(function (id) {
+          var local = (window.DB && DB.users || []).filter(function (u) { return u.id === id; })[0];
+          if (!local) return;
+          try { deleteUser(id); } catch (e) { api.markDeleted('users', id); }
+        });
+        var result = await api.deleteServerUsers(ids);
+        var after = await api.serverSnapshot();
+        state.snapshot = after;
+        state.plan = audit.buildPlan(after.users, after.collections, { actorId: ctx.user.id });
+        paint();
+        toast('Удалено записей: ' + (result.removed || ids.length) + '. На сервере осталось: ' + state.plan.total, 'success', 5000);
+        renderApp('settings', ctx.user);
+      } catch (err) {
+        toast('Не удалось завершить: ' + err.message, 'error', 6000);
+        setButtonBusy(cleanBtn, false);
+      }
+    }
+
+    scanBtn.addEventListener('click', scan);
+    cleanBtn.addEventListener('click', clean);
+    reportBtn.addEventListener('click', function () {
+      if (!state.plan) return;
+      var stamp = new Date().toISOString().slice(0, 10);
+      download('сервер-отчёт-' + stamp + '.txt', audit.report(state.plan));
+      download('сервер-копия-' + stamp + '.json', JSON.stringify(backupPayload(state.plan) || {}, null, 2), 'application/json');
+    });
+  }
+
   function legacyCardHtml(user) {
     var data = window.POS_IMPORT_DATA;
     if (!data) return '';
@@ -1014,6 +1178,7 @@
 
             '<div style="display:flex;flex-direction:column;gap:16px;min-width:0">' +
               serverCardHtml(user) +
+              auditCardHtml(user) +
               devAdjustCardHtml(user) +
               historyCardHtml(user) +
               legacyCardHtml(user) +
@@ -1062,6 +1227,7 @@
 
       bindPasswordToggle(root);
       bindServerCard(root, ctx);
+      bindAuditCard(root, ctx);
       bindLegacyCard(root, ctx);
       bindHistoryCard(root, ctx);
       bindDevAdjustCard(root, ctx);
