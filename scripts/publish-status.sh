@@ -33,11 +33,13 @@ EXISTING="$(api "repos/$REPO/contents/$NAME?ref=$BRANCH" --jq '.sha' 2>/dev/null
 if [ -n "${EXISTING:-}" ] && [ "$EXISTING" != "null" ]; then
   api -X PUT "repos/$REPO/contents/$NAME" \
     -f message="обновление: $NAME ($(date -u +%FT%TZ))" \
-    -f content="$CONTENT" -f branch="$BRANCH" -f sha="$EXISTING" > /dev/null \
-    && echo "опубликовано: $NAME (обновление)"
+    -f content="$CONTENT" -f branch="$BRANCH" -f sha="$EXISTING" \
+    && echo "опубликовано: $NAME (обновление)" \
+    || echo "не удалось опубликовать $NAME (обновление)"
 else
   api -X PUT "repos/$REPO/contents/$NAME" \
     -f message="публикация: $NAME ($(date -u +%FT%TZ))" \
-    -f content="$CONTENT" -f branch="$BRANCH" > /dev/null \
-    && echo "опубликовано: $NAME"
+    -f content="$CONTENT" -f branch="$BRANCH" \
+    && echo "опубликовано: $NAME" \
+    || echo "не удалось опубликовать $NAME"
 fi
