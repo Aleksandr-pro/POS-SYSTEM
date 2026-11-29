@@ -758,6 +758,9 @@ async function handleInit(request, env) {
   if (body.action === 'create-user') {
     return handleInitCreateUser(body, env);
   }
+  if (body.action === 'assign-points') {
+    return handleInitAssignPoints(body, env);
+  }
 
   if (!Array.isArray(body.statements)) {
     return json({ error: 'Ожидается {"statements": ["SQL", …]}' }, 400);
@@ -894,6 +897,96 @@ async function handleInitCreateUser(body, env) {
   ).bind('users', record.id, JSON.stringify(record), now).run();
 
   return json({ ok: true, id: record.id, username: username, role: role, pointIds: pointIds });
+}
+
+
+/** Нормализованное ФИО для сопоставления: регистр, ё, лишние знаки. */
+function normalizePersonName(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[^a-zа-я0-9 ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Переносит точки продаж на заготовки аккаунтов (логин = пароль).
+ *
+ * В базе после переезда живут два набора: настоящие аккаунты с точками и
+ * заготовки без точек. Продавцу нужны заготовки — значит точки надо взять у
+ * однофамильца из настоящих. Сопоставляем по ФИО; если имя записано иначе,
+ * человек попадёт в отчёт как «без пары», и его точку назначат руками.
+ *
+ * body: { usernames: [...], apply: true|false }
+ */
+async function handleInitAssignPoints(body, env) {
+  const usernames = Array.isArray(body.usernames) ? body.usernames.map((u) => String(u).toLowerCase()) : [];
+  if (!usernames.length) return json({ error: 'Нужен список логинов заготовок (usernames)' }, 400);
+
+  const rows = await env.DB.prepare(
+    "SELECT id, data FROM records WHERE collection='users' AND deleted_at IS NULL"
+  ).all();
+  const records = [];
+  for (const row of (rows.results || [])) {
+    try {
+      const record = JSON.parse(row.data);
+      record._id = row.id;
+      records.push(record);
+    } catch (e) { /* ignore */ }
+  }
+
+  const isSeed = (record) => usernames.indexOf(String(record.username || '').toLowerCase()) !== -1;
+  const pointList = (record) => (Array.isArray(record.pointIds) ? record.pointIds.filter(Boolean) : (record.pointId ? [record.pointId] : []));
+
+  const sources = {};
+  for (const record of records) {
+    if (isSeed(record)) continue;
+    const list = pointList(record);
+    if (!list.length) continue;
+    const key = normalizePersonName(record.fullName);
+    if (!key) continue;
+    if (!sources[key] || pointList(sources[key]).length < list.length) sources[key] = record;
+  }
+
+  const plan = [];
+  const unmatched = [];
+  const already = [];
+  for (const record of records) {
+    if (!isSeed(record)) continue;
+    const list = pointList(record);
+    if (list.length) { already.push({ username: record.username, pointIds: list }); continue; }
+    const source = sources[normalizePersonName(record.fullName)];
+    if (!source) { unmatched.push({ username: record.username, fullName: record.fullName }); continue; }
+    plan.push({
+      username: record.username,
+      fullName: record.fullName,
+      from: source.username,
+      pointIds: pointList(source)
+    });
+  }
+
+  let applied = 0;
+  if (body.apply === true) {
+    const now = nowMs();
+    for (const item of plan) {
+      for (const record of records) {
+        if (String(record.username || '').toLowerCase() !== String(item.username).toLowerCase()) continue;
+        const recordId = record._id;
+        const next = Object.assign({}, record);
+        delete next._id;
+        next.pointId = item.pointIds[0] || null;
+        next.pointIds = item.pointIds;
+        next.updatedAt = now;
+        await env.DB.prepare(
+          "UPDATE records SET data=?, updated_at=? WHERE collection='users' AND id=?"
+        ).bind(JSON.stringify(next), now, recordId).run();
+        applied++;
+      }
+    }
+  }
+
+  return json({ ok: true, applied: applied, planned: plan.length, plan: plan, alreadyHavePoints: already.length, unmatched: unmatched });
 }
 
 /* ============================ роутер ============================ */
