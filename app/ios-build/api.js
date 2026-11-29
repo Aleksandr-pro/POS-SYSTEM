@@ -72,6 +72,7 @@
       user: cfg.user || null,
       lastSync: Number(cfg.lastSync) || 0,
       autoSync: cfg.autoSync !== false,
+      readOnly: cfg.readOnly === true,
       connectedAt: Number(cfg.connectedAt) || 0,
       deviceId: cfg.deviceId || (function () {
         var id = 'dev-' + Math.random().toString(36).slice(2, 10);
@@ -457,9 +458,10 @@
     try {
       ensureSyncState();
       var cfg = serverConfig();
-      var changes = collectChanges();
-      var deletions = collectDeletions();
-      var trimmed = trimChanges(changes, deletions, 500000);
+      // режим «только чтение»: с сервера берём, на сервер не отправляем ничего
+      var changes = cfg.readOnly ? {} : collectChanges();
+      var deletions = cfg.readOnly ? {} : collectDeletions();
+      var trimmed = cfg.readOnly ? false : trimChanges(changes, deletions, 500000);
 
       var payload = {
         since: cfg.lastSync || 0,
@@ -961,6 +963,7 @@
       pending: isServerConfigured() ? pendingCount() : 0,
       online: isOnline(),
       autoSync: cfg.autoSync !== false,
+      readOnly: cfg.readOnly === true,
       error: lastError
     };
   }
@@ -977,6 +980,62 @@
       collections: changes,
       serverTime: (data && data.serverTime) || Date.now()
     };
+  }
+
+  /**
+   * Приводит локальные данные к состоянию сервера: берём полный снимок
+   * (/api/bootstrap, только чтение) и заменяем коллекции целиком.
+   * На сервер при этом ничего не отправляется: все записи помечаются как уже
+   * синхронизированные, поэтому дописывать в базу сервера нечего.
+   */
+  async function applyServerSnapshot() {
+    var snapshot = await serverSnapshot();
+    var collections = snapshot.collections || {};
+    var state = ensureSyncState();
+    var report = {};
+    var empty = [];
+
+    SYNC_COLLECTIONS.forEach(function (collection) {
+      var incoming = collections[collection];
+      if (!Array.isArray(incoming)) { empty.push(collection); return; }
+
+      if (collection === 'settings') {
+        var server = incoming[0];
+        if (server) {
+          var copy = Object.assign({}, server);
+          delete copy.id;
+          DB.settings = Object.assign({}, DB.settings, copy);
+        }
+        state.versions.settings = { app: (server && (server.updatedAt || server.createdAt)) || 0 };
+        report.settings = 1;
+        return;
+      }
+
+      if (collection === 'users') {
+        // пароли на сервере не отдаются: свои локальные сохраняем, чтобы вход не слетел
+        var localPass = {};
+        (DB.users || []).forEach(function (u) { if (u && u.id && u.pass) localPass[u.id] = u.pass; });
+        DB.users = incoming.map(function (u) {
+          var row = Object.assign({}, u);
+          if (localPass[row.id]) row.pass = localPass[row.id];
+          return row;
+        });
+      } else {
+        DB[collection] = incoming.map(function (row) { return Object.assign({}, row); });
+      }
+
+      markVersions(collection, DB[collection]);
+      report[collection] = DB[collection].length;
+    });
+
+    // серверные удаления уже учтены снимком — старые метки отправлять не нужно
+    state.deleted = {};
+    if (DB.session && Array.isArray(DB.users) && DB.users.length) {
+      var stillThere = DB.users.some(function (u) { return u.id === DB.session.userId; });
+      if (!stillThere) DB.session = null;
+    }
+    saveDB();
+    return { report: report, empty: empty, serverTime: snapshot.serverTime };
   }
 
   /**
@@ -1027,6 +1086,7 @@
     adoptLocalAccount: adoptLocalAccount,
     remapUserId: remapUserId,
     serverSnapshot: serverSnapshot,
+    applyServerSnapshot: applyServerSnapshot,
     markServerUsersDeleted: markServerUsersDeleted,
     deleteServerUsers: deleteServerUsers,
     serverUserByUsername: serverUserByUsername,
