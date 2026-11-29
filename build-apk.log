@@ -64,6 +64,8 @@ android-34-ext8
 + /usr/local/lib/android/sdk/build-tools/37.0.0/aapt2 compile --dir /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/res -o /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/res.zip
 + echo '== 4. aapt2: линковка (манифест + ресурсы + assets) =='
 == 4. aapt2: линковка (манифест + ресурсы + assets) ==
++ RENAME_ARGS=()
++ '[' -n '' ']'
 + /usr/local/lib/android/sdk/build-tools/37.0.0/aapt2 link -o /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/base.apk -I /usr/local/lib/android/sdk/platforms/android-37.2/android.jar --manifest /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/AndroidManifest.xml -A /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/assets --java /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/gen --min-sdk-version 23 --target-sdk-version 34 --version-code 361 --version-name 3.6.1 --auto-add-overlay -v /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/res.zip
 note: including /usr/local/lib/android/sdk/platforms/android-37.2/android.jar.
 note: linking package 'kz.poskontrol.app' using package ID 7f.
@@ -200,8 +202,8 @@ WARNING: Restricted methods will be blocked in a future release unless native ac
 
 + echo '== 11. Проверка подписи =='
 == 11. Проверка подписи ==
-+ head -14
 + /usr/local/lib/android/sdk/build-tools/37.0.0/apksigner verify --verbose --print-certs /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
++ head -14
 WARNING: A restricted method in java.lang.System has been called
 WARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/usr/local/lib/android/sdk/build-tools/37.0.0/lib/apksigner.jar)
 WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
@@ -226,7 +228,7 @@ V3.0 Signer: key algorithm: RSA
 + echo 'ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk'
 ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
 + ls -lh /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
--rw-r--r-- 1 runner runner 484K Nov 29 18:37 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
+-rw-r--r-- 1 runner runner 484K Nov 29 18:49 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
 === результат ===
--rw-r--r-- 1 runner runner 484K Nov 29 18:37 app/dist/POS-Kontrol-3.6.1.apk
+-rw-r--r-- 1 runner runner 484K Nov 29 18:49 app/dist/POS-Kontrol-3.6.1.apk
 dc9125388ab00c159e035d5ec4023f1b5854b3107580b157ecdb1106618ada22  app/dist/POS-Kontrol-3.6.1.apk
