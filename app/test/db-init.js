@@ -194,6 +194,27 @@ function call(worker, env, path_, init) {
     ok('init без ключа → 403', initNoKey.status === 403, initNoKey.status);
   }
 
+  console.log('\n7. Привязка базы под другим именем (панель Cloudflare)');
+  {
+    const db = makeDB();
+    db.addUsers(7);
+    const viaPosBase = await call(worker, { POS_BASE: db, JWT_SECRET: 'x' }, '/api/health');
+    const data = await viaPosBase.json();
+    ok('POS_BASE работает как DB', viaPosBase.status === 200, viaPosBase.status);
+    ok('видит 7 сотрудников', data.users === 7, data.users);
+    ok('в ответе видно, как названа привязка', data.dbBinding === 'POS_BASE', data.dbBinding);
+
+    const noDb = await call(worker, { JWT_SECRET: 'x' }, '/api/health');
+    ok('без базы → 500 с понятным текстом', noDb.status === 500, noDb.status);
+
+    for (const name of ['DATABASE', 'D1']) {
+      const env = { JWT_SECRET: 'x' };
+      env[name] = makeDB();
+      const response = await call(worker, env, '/api/health');
+      ok('привязка ' + name + ' тоже принимается', response.status === 200, name);
+    }
+  }
+
   console.log('\n=== Итог: ' + passed + ' успешно, ' + failed + ' с ошибками ===');
   process.exit(failed ? 1 : 0);
 })();

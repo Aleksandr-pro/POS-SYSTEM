@@ -800,7 +800,9 @@ async function route(request, env) {
       version: API_VERSION,
       time: nowMs(),
       users: users,
-      hasSecret: !!env.JWT_SECRET
+      hasSecret: !!env.JWT_SECRET,
+      dbBinding: env.DB ? (env._boundAs || 'DB') : null,
+      bindings: Object.keys(env).filter(function (k) { return k === k.toUpperCase() && k.length <= 12; })
     });
   }
 
@@ -825,9 +827,29 @@ async function route(request, env) {
   return json({ error: 'Метод не найден: ' + method + ' ' + path }, 404);
 }
 
+/**
+ * Имя привязки D1 может быть разным: в конфиге это DB, а в панели Cloudflare
+ * привязку часто называют POS_BASE — берём ту, которая есть.
+ */
+const DB_BINDINGS = ['DB', 'POS_BASE', 'DATABASE', 'D1'];
+
+function normalizeEnv(env) {
+  if (!env || env.DB) return env;
+  for (const name of DB_BINDINGS) {
+    if (env[name]) {
+      const patched = Object.create(env);
+      patched.DB = env[name];
+      patched._boundAs = name;
+      return patched;
+    }
+  }
+  return env;
+}
+
 export default {
   async fetch(request, env) {
     try {
+      env = normalizeEnv(env);
       if (!env.DB) return withCors(json({ error: 'Не подключена база D1 (binding DB)' }, 500), request);
       if (!env.JWT_SECRET) return withCors(json({ error: 'Не задан секрет JWT_SECRET' }, 500), request);
 
