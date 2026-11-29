@@ -13,10 +13,11 @@
 
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SEED = path.join(ROOT, 'app', 'cloudflare', 'seed.sql');
 
 function arg(name, fallback) {
@@ -42,7 +43,7 @@ function seedUsernames() {
   return names;
 }
 
-(async function main() {
+async function main() {
   const url = String(arg('url', '') || '').replace(/\/+$/, '');
   const key = String(arg('key', '') || '');
   const apply = arg('apply', false) === true;
@@ -84,4 +85,9 @@ function seedUsernames() {
     console.log('  ' + item.username + ' — ' + (item.fullName || 'без ФИО'));
   }
   console.log('уже с точками: ' + (data.alreadyHavePoints || 0));
-})();
+}
+
+main().catch((error) => {
+  console.error('ошибка: ' + (error && error.message ? error.message : error));
+  process.exit(1);
+});
