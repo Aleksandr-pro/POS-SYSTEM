@@ -224,12 +224,31 @@
 
         if (serverUrl && online) {
           try {
-            var serverUser = await api.serverLogin(username, password);
-            toast('Добро пожаловать, ' + serverUser.fullName.split(' ')[0] + '!', 'success');
+            var adopted = null;
+            var serverUser = await api.serverLogin(username, password, {
+              onAdopt: function (info) { adopted = info; }
+            });
+            if (adopted) {
+              // старый локальный аккаунт перенесён на сервер: логин и пароль те же
+              toast('Аккаунт перенесён на сервер — пароль прежний, данные теперь общие', 'success', 5200);
+              if (adopted.keptRole) {
+                setTimeout(function () {
+                  toast('На сервере роль: ' + roleLabel(adopted.serverRole) +
+                    ', а здесь права сохранены (' + roleLabel(adopted.local.role) +
+                    '). Назначьте роль в разделе «Пользователи», чтобы она действовала на всех устройствах',
+                    'warn', 8000);
+                }, 1200);
+              }
+            } else {
+              toast('Добро пожаловать, ' + serverUser.fullName.split(' ')[0] + '!', 'success');
+            }
             ctx.navigate(canAccess(serverUser, 'dashboard') ? 'dashboard' : 'cash');
             return;
           } catch (serverErr) {
             var networkDown = !serverErr.status;
+            if (serverErr.code === 'username-taken') {
+              toast('Логин уже занят на сервере с другим паролем — работаем на этом устройстве, попросите администратора сбросить пароль', 'warn', 6400);
+            }
             try {
               var localUser = await loginUser(username, password);
               toast(networkDown ? 'Сервер недоступен — вход выполнен по локальным данным' : 'Вход выполнен по локальным данным', 'info', 4200);
