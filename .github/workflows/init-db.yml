@@ -41,6 +41,14 @@ on:
         description: 'Роль нового логина (admin/dev/seller)'
         type: string
         default: 'admin'
+      sync_points:
+        description: 'Перенести точки на заготовки (логин = пароль)'
+        type: boolean
+        default: false
+      apply:
+        description: 'При переносе точек: записать (иначе только план)'
+        type: boolean
+        default: false
       list_users:
         description: 'Только показать логины из базы'
         type: boolean
@@ -105,6 +113,12 @@ jobs:
             echo "вход «$pair» новым паролем: HTTP $LOGIN_CODE (роль $(jq -r '.user.role // "-"' /tmp/login.json 2>/dev/null))"
           done
 
+      - name: Перенос точек на заготовки
+        if: inputs.sync_points
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          node scripts/sync-points.mjs --url "$URL" --key "poskontrol-init-2026-11-29" ${{ inputs.apply && '--apply' || '' }} 2>&1 | tee /tmp/points.txt
+
       - name: Создать логин
         if: inputs.create_user != ''
         run: |
@@ -155,6 +169,8 @@ jobs:
             cat /tmp/users.json 2>/dev/null || true
             echo ""
             head -c 1500 /tmp/create.json 2>/dev/null || true
+            echo ""
+            cat /tmp/points.txt 2>/dev/null || true
             echo ""
             cat /tmp/reset.json 2>/dev/null || true
             echo ""

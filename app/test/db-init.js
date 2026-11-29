@@ -358,6 +358,51 @@ function call(worker, env, path_, init) {
     ok('создание без ключа → 403', noKeyCreate.status === 403, noKeyCreate.status);
   }
 
+  console.log('\n11. Перенос точек на заготовки (логин = пароль)');
+  {
+    const db = makeDB();
+    const env = makeEnv(db);
+    // настоящий аккаунт с точкой и заготовка без точки — один и тот же человек
+    db.addUser('real-alina', { id: 'real-alina', username: 'alina_', fullName: 'Шойнова Алина', role: 'seller', pointId: 'p1', pointIds: ['p1'] });
+    db.addUser('seed-alina', { id: 'seed-alina', username: 'alina', fullName: 'Шойнова  Алина ', role: 'seller', pointId: null, pointIds: [] });
+    db.addUser('seed-nobody', { id: 'seed-nobody', username: 'nobody', fullName: 'Никто Никтович', role: 'seller', pointId: null, pointIds: [] });
+
+    const dry = await call(worker, env, '/api/init?key=' + INIT_KEY, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'assign-points', usernames: ['alina', 'nobody'] })
+    });
+    const dryData = await dry.json();
+    ok('план без применения → 200', dry.status === 200, dry.status);
+    ok('в плане один человек', dryData.planned === 1, dryData.planned);
+    ok('ничего не записано', dryData.applied === 0 && (db.readUser('seed-alina').pointIds || []).length === 0);
+    ok('ФИО с лишними пробелами и регистром сопоставилось', (dryData.plan[0] || {}).from === 'alina_', dryData.plan);
+    ok('без однофамильца попал в unmatched', (dryData.unmatched || []).length === 1, dryData.unmatched);
+
+    const applied = await call(worker, env, '/api/init?key=' + INIT_KEY, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'assign-points', usernames: ['alina', 'nobody'], apply: true })
+    });
+    const appliedData = await applied.json();
+    ok('применение → 200', applied.status === 200, applied.status);
+    ok('обновлена одна запись', appliedData.applied === 1, appliedData.applied);
+    ok('у заготовки появилась точка', JSON.stringify(db.readUser('seed-alina').pointIds) === '["p1"]', db.readUser('seed-alina').pointIds);
+    ok('pointId тоже проставлен', db.readUser('seed-alina').pointId === 'p1', db.readUser('seed-alina').pointId);
+    ok('настоящий аккаунт не тронут', JSON.stringify(db.readUser('real-alina').pointIds) === '["p1"]');
+
+    const again = await call(worker, env, '/api/init?key=' + INIT_KEY, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'assign-points', usernames: ['alina'] })
+    });
+    const againData = await again.json();
+    ok('повтор не плодит работы', againData.planned === 0 && againData.alreadyHavePoints === 1, againData);
+
+    const noList = await call(worker, env, '/api/init?key=' + INIT_KEY, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'assign-points' })
+    });
+    ok('без списка логинов → 400', noList.status === 400, noList.status);
+  }
+
   console.log('\n=== Итог: ' + passed + ' успешно, ' + failed + ' с ошибками ===');
   process.exit(failed ? 1 : 0);
 })();
