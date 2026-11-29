@@ -19,6 +19,13 @@ import urllib.error
 import urllib.request
 
 SEED = 'app/cloudflare/seed.sql'
+# Cloudflare отбивает запросы без внятного User-Agent (403 без тела), поэтому
+# представляемся как обычный клиент проверки.
+HEADERS = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'User-Agent': 'curl/8.5.0 POS-Control-Check/1.0',
+}
 
 
 def seed_users():
@@ -42,7 +49,7 @@ def login(url, username, password):
     request = urllib.request.Request(
         url + '/api/login',
         data=body,
-        headers={'Content-Type': 'application/json', 'Accept': 'application/json'},
+        headers=HEADERS,
         method='POST',
     )
     try:
@@ -88,7 +95,7 @@ def main():
     if admin_tokens:
         request = urllib.request.Request(
             url + '/api/bootstrap',
-            headers={'Authorization': 'Bearer ' + admin_tokens[0], 'Accept': 'application/json'},
+            headers=dict(HEADERS, Authorization='Bearer ' + admin_tokens[0]),
         )
         try:
             with urllib.request.urlopen(request, timeout=45) as response:
