@@ -95,11 +95,8 @@ jobs:
 
       - name: ZIP для iPhone и один HTML-файл
         run: |
-          cd app
-          (cd ios-build && zip -qr "../dist/$ZIP" . -x '*.DS_Store')
-          cp dist/index.html "../builds/$HTML" 2>/dev/null || cp dist/index.html "dist/$HTML"
-          ls -lh "dist/$ZIP"
-          ls -lh "../builds/$HTML" 2>/dev/null || true
+          python3 scripts/make-artifacts.py "$VERSION" 2>&1 | tee /tmp/zip.log
+          ls -lh "app/dist/$ZIP" "builds/$HTML"
 
       - name: Windows (.exe) — пробуем, ошибка не валит сборку
         if: inputs.windows
