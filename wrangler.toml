@@ -38,10 +38,10 @@ INIT_KEY = "poskontrol-init-2026-11-29"
 # Пока привязки нет — воркер публикуется, но отвечает
 # «Не подключена база D1 (binding DB)». Это ожидаемо.
 #
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "poskontrol-v2"
-# database_id = "ВСТАВЬТЕ-ID-БАЗЫ"
+[[d1_databases]]
+binding = "DB"
+database_name = "poskontrol"
+database_id = "385f53af-390c-4a4c-a336-de96761b530d"
 # ---------------------------------------------------------------------------
 
 [observability]
