@@ -3,44 +3,47 @@
 Приложение уже лежит готовым к хостингу: папка `app/ios-build/` (в ней `vercel.json`, `manifest.json`, `sw.js`,
 service worker и иконки). Сайт и приложение — **один и тот же код**, разница только в способе доставки.
 
-> Важно: данные в браузере хранятся **отдельно от телефона** (у каждого сайта своя локальная база).
-> Чтобы сайт, Android и iPhone видели одни и те же продажи, включите синхронизацию:
-> Настройки → Сервер и синхронизация → адрес `https://pos-kontrol-api.my-tt-accaunt235.workers.dev`
+> Важно: локальная база в браузере своя, но **сервер синхронизации уже встроен** в приложение
+> (`https://pos-kontrol-api.my-tt-accaunt235.workers.dev`), поэтому достаточно войти своим логином —
+> и сайт, Android и iPhone показывают одни и те же продажи. Вводить адрес не нужно
 > (подробно — `docs/cloudflare/ШАГИ-CLOUDFLARE.md`).
 
 ---
 
-## Состояние: сайт задеплоен ✅ (остался один переключатель)
+## Состояние: сайт работает ✅
 
 | Параметр | Значение |
 |---|---|
-| Проект | **pos-kontrol** в Vercel (`prj_IEQ MPm8LMvBZ7VoErqRAVMHXscqA`) |
+| Проект | **pos-kontrol** в Vercel (`prj_IEQMPm8LMvBZ7VoErqRAVMHXscqA`) |
 | Адрес | **https://pos-kontrol.vercel.app** |
 | Репозиторий | `Aleksandr-pro/POS-SYSTEM`, production-ветка `main` |
 | Root Directory | `app/ios-build` (Framework — Other, сборка не нужна) |
-| Последний деплой | `dpl_Dghr2NSGGtPikTGwwgYwdRARzfqZ`, статус READY, Build Completed |
-| Автообновление | включено: каждый пуш в `main` пересобирает сайт |
+| Версия на сайте | **3.5.1** — сервер синхронизации встроен, адрес вводить не нужно |
+| Последний деплой | `dpl_9bLBgNSF2Ls1A3STyZT4MbCHdJ2d` (коммит `52c43b1`), статус READY |
+| Защита Vercel | выключена — `core.js` и `index.html` отдаются без входа |
+| Автообновление | включено: каждый пуш в `main` пересобирает сайт за ~30 секунд |
 
-### ⚠️ Сейчас сайт закрыт авторизацией Vercel
+Проверено: `https://pos-kontrol.vercel.app/core.js` отдаётся публично и содержит
+`version: '3.5.1'` и `serverUrl: 'https://pos-kontrol-api.my-tt-accaunt235.workers.dev'`.
 
-Открытие ссылки показывает страницу «Log in to Vercel» — у проекта включена защита
-**Deployment Protection → Vercel Authentication** (по умолчанию для командных проектов).
-Пока её не выключить, продавцы не смогут зайти. Выключается один раз:
+> Если Vercel когда-нибудь снова включит **Deployment Protection → Vercel Authentication**
+> (показывает «Log in to Vercel»), выключается один раз:
+> https://vercel.com/alexandrs-projects-40ccc9eb/pos-kontrol/settings/deployment-protection →
+> **Vercel Authentication** → **Only Preview Deployments** (или **Disabled**) → **Save**.
 
-1. https://vercel.com/alexandrs-projects-40ccc9eb/pos-kontrol/settings/deployment-protection
-2. **Vercel Authentication** → выбрать **Only Preview Deployments** (рекомендую)
-   или **Disabled**
-3. **Save**
+### На iPhone / iPad
 
-После этого `https://pos-kontrol.vercel.app` открывается без входа, и на iPhone его можно
-поставить «На экран „Домой“» (Safari → Поделиться → На экран «Домой»).
-
-> Если защиту оставить — понадобится свой домен: при `all_except_custom_domains`
-> Vercel не закрывает деплои, привязанные к собственному домену.
+Открыть ссылку в Safari → «Поделиться» → «На экран „Домой“». Адрес сервера вводить не нужно:
+он уже в приложении, достаточно войти своим логином.
 
 ---
 
-## Вариант 1. Я делаю сам (нужен один клик от вас)
+## Если сайт придётся создавать заново (переезд, новый аккаунт)
+
+Ниже — исторические варианты настройки. Сейчас всё уже сделано, читать нужно только
+при пересоздании проекта.
+
+## Вариант 1. Силами агента (нужен доступ GitHub-приложения)
 
 Vercel не видит репозиторий, пока его GitHub-приложение не получило доступ. Это настройка на стороне GitHub:
 
