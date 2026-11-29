@@ -1,0 +1,22 @@
+=================== /tmp/apks/new.apk
+-rw-r--r-- 1 runner runner 484K Nov 29 18:35 /tmp/apks/new.apk
+--- badging
+package: name='kz.poskontrol.app' versionCode='30' versionName='3.4.12' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'
+minSdkVersion:'23'
+targetSdkVersion:'34'
+uses-permission: name='android.permission.INTERNET'
+--- подпись
+V3.0 Signer: certificate DN: CN=POS Kontrol, OU=Sales, O=POS Kontrol, L=Aktobe, ST=Aktobe, C=KZ
+V3.0 Signer: certificate SHA-256 digest: 6ae4223bc3b9664d4f5d468882c03dfc1e5f842bc1fd8c4e507bceb5e22dccac
+V3.0 Signer: certificate SHA-1 digest: 4e30e3f05a566e19b2b66be7bce4d262417314de
+=================== /tmp/apks/old.apk
+-rw-r--r-- 1 runner runner 476K Nov 29 18:35 /tmp/apks/old.apk
+--- badging
+package: name='kz.poskontrol.app' versionCode='30' versionName='3.4.12' platformBuildVersionName='14' platformBuildVersionCode='34' compileSdkVersion='34' compileSdkVersionCodename='14'
+minSdkVersion:'23'
+targetSdkVersion:'34'
+uses-permission: name='android.permission.INTERNET'
+--- подпись
+V3.0 Signer: certificate DN: CN=POS Kontrol, OU=Sales, O=POS Kontrol, L=Aktobe, ST=Aktobe, C=KZ
+V3.0 Signer: certificate SHA-256 digest: 6ae4223bc3b9664d4f5d468882c03dfc1e5f842bc1fd8c4e507bceb5e22dccac
+V3.0 Signer: certificate SHA-1 digest: 4e30e3f05a566e19b2b66be7bce4d262417314de
