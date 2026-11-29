@@ -273,6 +273,10 @@
           if (collection === 'users' && !fresh.pass) fresh.pass = null;
           DB[collection].push(fresh);
           applied++;
+        } else if (collection === 'stock' && typeof mergeStockRows === 'function') {
+          // склад: объединяем журнал движений, остаток пересчитываем из него
+          DB[collection][existing.index] = mergeStockRows(existing.row, incoming);
+          applied++;
         } else {
           var localStamp = existing.row.updatedAt || existing.row.createdAt || 0;
           if (stamp > localStamp) {
