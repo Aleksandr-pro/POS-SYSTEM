@@ -1,4 +1,4 @@
-# POS Контроль — 3.5.3
+# POS Контроль — 3.5.4
 
 POS-система для магазинов: продажи, расходы, прибыль, склад, поставки, рабочее время продавцов и аналитика.
 Работает **офлайн** на каждом устройстве, а при подключённом сервере — синхронизируется между всеми точками
@@ -6,7 +6,7 @@ POS-система для магазинов: продажи, расходы, п
 
 | | |
 |---|---|
-| Версия | **3.5.3** (29.11.2026) |
+| Версия | **3.5.4** (29.11.2026) |
 | Платформы | Windows (.exe), Android (.apk), iPhone / iPad (PWA через Safari), веб (один .html) |
 | Стек | чистый JavaScript (ES5-совместимый), без сборщиков и CDN; Capacitor + Electron для нативных оболочек |
 | Бэкенд | Cloudflare Worker `pos-kontrol-api` + база D1 `poskontrol` |
@@ -72,7 +72,7 @@ POS-система для магазинов: продажи, расходы, п
 | Windows 10/11 | `POS-Kontrol-3.4.12-Windows.exe` — 74 МБ, лежит на Google Диске (ссылка в [builds/README.md](builds/README.md)) → «Подробнее» → «Выполнить в любом случае». Подробнее: [docs/install/Windows-как-запустить.md](docs/install/Windows-как-запустить.md) |
 | Android | Открыть [builds/POS-Kontrol-3.4.12.apk](builds/POS-Kontrol-3.4.12.apk) на телефоне и установить |
 | iPhone / iPad | Открыть ссылку сайта **в Safari** → «Поделиться» → «На экран „Домой“». Подробнее: [docs/install/iPhone-пошаговая-установка.md](docs/install/iPhone-пошаговая-установка.md) |
-| Компьютер без установки | Открыть [builds/POS-Контроль-3.5.3.html](builds/POS-Контроль-3.5.3.html) в Chrome |
+| Компьютер без установки | Открыть [builds/POS-Контроль-3.5.4.html](builds/POS-Контроль-3.5.4.html) в Chrome |
 
 Общая база для всех точек — по инструкции [docs/cloudflare/ШАГИ-CLOUDFLARE.md](docs/cloudflare/ШАГИ-CLOUDFLARE.md).
 
@@ -94,7 +94,7 @@ python3 build.py          # собирает web/ и dist/index.html
 npm run serve             # http://localhost:8080
 
 npm run test:stock        # 41 проверка сходимости склада и кассы (Node, без браузера)
-npm run test:server       # 23 проверки встроенного сервера (Node)
+npm run test:server       # 29 проверок встроенного сервера и прокси сайта (Node)
 npm run test:adopt        # 32 проверки переноса старых аккаунтов на сервер (Node)
 npm run test:points       # 27 проверок назначения точек сотрудникам (Node)
 npm run test:e2e          # 31 проверка в реальном Chromium

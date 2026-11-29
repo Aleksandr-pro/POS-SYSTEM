@@ -3167,7 +3167,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.5.3',
+  version: '3.5.4',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -7244,13 +7244,32 @@ if (typeof module !== 'undefined' && module.exports) {
   'use strict';
 
   var CONFIG_KEY = 'poskontrol_server';
-  /* Сервер встроен в сборку: адрес не нужно вводить никому.
+  /* Прямой адрес Worker на Cloudflare — встроен в сборку.
      Источник — APP_CONFIG.serverUrl, здесь запасное значение на случай отдельной загрузки api.js. */
-  var DEFAULT_SERVER_URL = (function () {
+  var DIRECT_SERVER_URL = (function () {
     var fromConfig = (typeof APP_CONFIG !== 'undefined' && APP_CONFIG && APP_CONFIG.serverUrl) || '';
     var url = fromConfig || 'https://pos-kontrol-api.my-tt-accaunt235.workers.dev';
     return String(url).trim().replace(/\/+$/, '');
   })();
+
+  /**
+   * Если приложение открыто с обычного домена (например, сайт на Vercel),
+   * ходим на этот же домен: Vercel проксирует /api/* на Worker. Это избавляет
+   * от CORS и от блокировок домена workers.dev в мобильных сетях.
+   * На телефоне в APK, из файла и на localhost — только прямой адрес.
+   */
+  var SITE_BASE = (function () {
+    try {
+      var loc = window.location;
+      if (!loc || !/^https?:$/.test(String(loc.protocol))) return '';
+      if (window.Capacitor) return '';
+      var host = String(loc.hostname || '');
+      if (!host || host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return '';
+      return String(loc.origin || '').replace(/\/+$/, '');
+    } catch (e) { return ''; }
+  })();
+
+  var DEFAULT_SERVER_URL = SITE_BASE || DIRECT_SERVER_URL;
   var SYNC_COLLECTIONS = ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'settings'];
   var memoryConfig = null;
   var syncTimer = null;
@@ -7337,7 +7356,21 @@ if (typeof module !== 'undefined' && module.exports) {
     var cfg = serverConfig();
     var base = options.baseUrl || cfg.url;
     if (!base) throw new Error('Адрес сервера не указан');
-    var url = base.replace(/\/+$/, '') + path;
+
+    try {
+      return await requestOnce(path, options, base);
+    } catch (err) {
+      // прокси сайта не сработал (или сайт без прокси) — идём к Worker напрямую
+      if (err && err.networkError && SITE_BASE && base === SITE_BASE && DIRECT_SERVER_URL && DIRECT_SERVER_URL !== base) {
+        return await requestOnce(path, options, DIRECT_SERVER_URL);
+      }
+      throw err;
+    }
+  }
+
+  async function requestOnce(path, options, base) {
+    var cfg = serverConfig();
+    var url = String(base).replace(/\/+$/, '') + path;
 
     var headers = { 'Content-Type': 'application/json' };
     var token = options.token !== undefined ? options.token : cfg.token;
@@ -7364,7 +7397,10 @@ if (typeof module !== 'undefined' && module.exports) {
       var message = err && err.name === 'AbortError'
         ? 'Сервер не ответил вовремя. Проверьте интернет и адрес сервера'
         : 'Нет связи с сервером. Проверьте интернет и адрес';
-      throw new Error(message);
+      var networkError = new Error(message);
+      networkError.networkError = true;
+      networkError.host = (function () { try { return String(url).split('/')[2] || ''; } catch (e) { return ''; } })();
+      throw networkError;
     }
     if (timer) clearTimeout(timer);
 
@@ -7380,6 +7416,31 @@ if (typeof module !== 'undefined' && module.exports) {
       throw error;
     }
     return data;
+  }
+
+  /**
+   * Диагностика связи: проверяет и прокси сайта, и прямой адрес Worker.
+   * Нужна, когда «нет связи» — сразу видно, что именно не отвечает.
+   */
+  async function diagnose() {
+    var out = { site: null, direct: null };
+    if (SITE_BASE) {
+      try {
+        var viaSite = await requestOnce('/api/health', { auth: false, timeout: 12000 }, SITE_BASE);
+        out.site = { ok: !!(viaSite && viaSite.ok), users: viaSite && viaSite.users, version: viaSite && viaSite.version };
+      } catch (e) {
+        out.site = { ok: false, error: e.message + (e.status ? ' (' + e.status + ')' : '') };
+      }
+    }
+    try {
+      var direct = await requestOnce('/api/health', { auth: false, timeout: 12000 }, DIRECT_SERVER_URL);
+      out.direct = { ok: !!(direct && direct.ok), users: direct && direct.users, version: direct && direct.version };
+    } catch (e) {
+      out.direct = { ok: false, error: e.message + (e.status ? ' (' + e.status + ')' : '') };
+    }
+    out.siteBase = SITE_BASE;
+    out.directUrl = DIRECT_SERVER_URL;
+    return out;
   }
 
   async function testServer(url) {
@@ -7698,7 +7759,7 @@ if (typeof module !== 'undefined' && module.exports) {
       if (trimmed) setTimeout(function () { syncNow({ silent: true }); }, 1200);
       return summary;
     } catch (err) {
-      lastError = err.message;
+      lastError = err.networkError && err.host ? err.message + ' (' + err.host + ')' : err.message;
       if (err.status === 401) {
         saveServerConfig({ token: '' });
         lastError = 'Сессия сервера истекла — войдите заново';
@@ -8149,8 +8210,11 @@ if (typeof module !== 'undefined' && module.exports) {
     isServerConfigured: isServerConfigured,
     isDefaultServer: isDefaultServer,
     defaultServerUrl: DEFAULT_SERVER_URL,
+    directServerUrl: DIRECT_SERVER_URL,
+    siteBase: SITE_BASE,
     serverUrl: serverUrl,
     testServer: testServer,
+    diagnose: diagnose,
     apiRequest: apiRequest,
     syncNow: syncNow,
     scheduleSync: scheduleSync,
@@ -14945,7 +15009,8 @@ window.addEventListener('pos:storage-error', function () {
               'Если аккаунт был создан на этом устройстве раньше, при входе он перенесётся на сервер сам — пересоздавать не нужно.</span></div>') +
         '<div class="field"><label for="srvUrl">Адрес сервера</label>' +
           '<input class="input" id="srvUrl" placeholder="' + esc(api.defaultServerUrl || '') + '" value="' + esc(cfg.url || '') + '" spellcheck="false">' +
-          '<div class="hint">Менять адрес нужно только если поднимаете собственный сервер — иначе оставьте как есть.</div></div>' +
+          '<div class="hint">Менять адрес нужно только если поднимаете собственный сервер — иначе оставьте как есть. ' +
+            (api.siteBase ? 'Сайт сам передаёт запросы на сервер, поэтому блокировки и CORS не мешают.' : '') + '</div></div>' +
         '<div class="form-grid">' +
           '<div class="field"><label for="srvUser">Логин на сервере</label>' +
             '<input class="input" id="srvUser" value="' + esc(user.username) + '" autocomplete="username"></div>' +
@@ -14971,7 +15036,8 @@ window.addEventListener('pos:storage-error', function () {
     return '<div class="card settings-section" id="serverCard">' + head +
       '<div class="about-list">' +
         '<div class="about-row"><span class="k">Сервер</span><span class="v truncate">' + esc(st.url) +
-          (st.defaultServer ? ' <span class="badge neutral">' + icon('cloud', 11) + ' встроенный</span>' : '') + '</span></div>' +
+          (st.defaultServer ? ' <span class="badge neutral">' + icon('cloud', 11) + ' встроенный</span>' : '') +
+          (st.defaultServer && api.siteBase && st.url === api.siteBase ? ' <span class="tiny muted">через сайт</span>' : '') + '</span></div>' +
         '<div class="about-row"><span class="k">Аккаунт</span><span class="v">' + esc((cfg.user && cfg.user.fullName) || user.fullName) + ' · ' + roleLabel((cfg.user && cfg.user.role) || user.role) + '</span></div>' +
         '<div class="about-row"><span class="k">Последняя синхронизация</span><span class="v">' + lastSync + '</span></div>' +
         '<div class="about-row"><span class="k">В очереди</span><span class="v">' + (st.pending ? st.pending + ' ' + plural(st.pending, 'запись', 'записи', 'записей') : 'нет изменений') + '</span></div>' +
@@ -15017,6 +15083,26 @@ window.addEventListener('pos:storage-error', function () {
       var url = readUrl();
       if (!url) { note('Укажите адрес сервера', 'error'); return; }
       setButtonBusy(btn, true, 'Проверяем…');
+      if (api.diagnose) {
+        try {
+          var d = await api.diagnose();
+          var rows = [];
+          function line(label, res) {
+            if (!res) return '<b>' + label + ':</b> —';
+            return res.ok
+              ? '<b>' + label + ':</b> доступен · версия ' + (res.version || '—') + ' · пользователей: ' + (res.users === null || res.users === undefined ? '—' : res.users)
+              : '<b>' + label + ':</b> ' + esc(res.error || 'нет ответа');
+          }
+          if (d.site) rows.push(line('Через сайт', d.site));
+          rows.push(line('Напрямую', d.direct));
+          var anyOk = (d.site && d.site.ok) || (d.direct && d.direct.ok);
+          note(rows.join('<br>'), anyOk ? 'success' : 'error');
+        } catch (err) {
+          note(err.message, 'error');
+        }
+        setButtonBusy(btn, false);
+        return;
+      }
       try {
         var info = await api.testServer(url);
         note('Сервер доступен · версия ' + (info.version || '—') + ' · пользователей: ' + (info.users === null || info.users === undefined ? '—' : info.users), 'success');

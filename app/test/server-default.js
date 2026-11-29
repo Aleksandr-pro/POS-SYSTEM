@@ -23,7 +23,8 @@ function ok(name, cond, extra) {
 }
 
 /* ---------- песочница: localStorage переживает «перезагрузку» ---------- */
-function makeEnv(store) {
+function makeEnv(store, extra) {
+  extra = extra || {};
   const memory = store || {};
   const calls = { fetch: [] };
   const sandbox = {
@@ -60,7 +61,8 @@ function makeEnv(store) {
       addEventListener() {},
       visibilityState: 'visible'
     },
-    navigator: { userAgent: 'node', onLine: true },
+    navigator: { userAgent: 'node', onLine: extra.onLine === false ? false : true },
+    location: extra.location || { protocol: 'file:', hostname: '', origin: 'null' },
     crypto: undefined,
     CustomEvent: function (type, init) { this.type = type; this.detail = (init || {}).detail; },
     fetch: function (url, options) {
@@ -76,6 +78,7 @@ function makeEnv(store) {
   sandbox.self = sandbox;
   sandbox.globalThis = sandbox;
   sandbox.window.addEventListener = function () {};
+  if (extra.failFetch) sandbox.fetch = extra.failFetch;
   sandbox.window.removeEventListener = function () {};
   sandbox.window.dispatchEvent = function () {};
   vm.createContext(sandbox);
@@ -87,6 +90,8 @@ function makeEnv(store) {
 
 const read = (env, expr) => vm.runInContext(expr, env.sandbox);
 const run = (env, code) => vm.runInContext(code, env.sandbox);
+
+const failingSiteEnvCalls = [];
 
 (async function main() {
   console.log('\n=== Встроенный сервер синхронизации ===');
@@ -162,6 +167,41 @@ const run = (env, code) => vm.runInContext(code, env.sandbox);
   brokenStore['poskontrol_server'] = '{это не json';
   ok('битый конфиг → встроенный адрес',
     read(makeEnv(brokenStore), 'POS_API.serverConfig().url') === baked);
+
+  /* ---------- 9. Сайт: запросы идут на свой домен, с запасным прямым адресом ---------- */
+  console.log('\n9. На сайте — через свой домен, с запасным адресом Worker');
+  const siteEnv = makeEnv({}, {
+    location: { protocol: 'https:', hostname: 'pos-kontrol.vercel.app', origin: 'https://pos-kontrol.vercel.app' }
+  });
+  ok('на сайте адрес по умолчанию — свой домен',
+    read(siteEnv, 'POS_API.serverConfig().url') === 'https://pos-kontrol.vercel.app',
+    read(siteEnv, 'POS_API.serverConfig().url'));
+  ok('прямой адрес Worker сохранён отдельно',
+    read(siteEnv, 'POS_API.directServerUrl') === baked && baked.indexOf('workers.dev') !== -1);
+  await read(siteEnv, 'POS_API.testServer()');
+  ok('проверка связи идёт через свой домен',
+    siteEnv.calls.fetch[0].url === 'https://pos-kontrol.vercel.app/api/health',
+    siteEnv.calls.fetch[0].url);
+
+  // прокси сайта упал → приложение само идёт к Worker напрямую
+  const failingSiteEnv = makeEnv({}, {
+    location: { protocol: 'https:', hostname: 'pos-kontrol.vercel.app', origin: 'https://pos-kontrol.vercel.app' },
+    failFetch: function (url, options) {
+      if (String(url).indexOf('pos-kontrol.vercel.app') !== -1) return Promise.reject(new Error('blocked'));
+      failingSiteEnvCalls.push(String(url));
+      return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ ok: true, version: 'test', users: 1 })) });
+    }
+  });
+  const directCall = await read(failingSiteEnv, 'POS_API.testServer()');
+  ok('при обрыве прокси запрос ушёл напрямую', !!directCall && directCall.ok === true);
+  ok('это был именно адрес Worker',
+    failingSiteEnvCalls.length === 1 && failingSiteEnvCalls[0].indexOf('workers.dev/api/health') !== -1,
+    failingSiteEnvCalls[0] || 'нет запроса');
+
+  // локальный сервер разработки — только прямой адрес
+  const localEnv = makeEnv({}, { location: { protocol: 'http:', hostname: 'localhost', origin: 'http://localhost:8080' } });
+  ok('на localhost прокси не используется',
+    read(localEnv, 'POS_API.serverConfig().url') === baked && read(localEnv, 'POS_API.siteBase') === '');
 
   console.log('\n=== Итог: ' + passed + ' успешно, ' + failed + ' с ошибками ===');
   process.exit(failed ? 1 : 0);
