@@ -23,6 +23,10 @@ on:
         description: 'Пробовать собрать Windows (.exe)'
         type: boolean
         default: true
+      probe:
+        description: 'Собрать тестовую копию под другим именем пакета (ставится рядом)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -92,6 +96,14 @@ jobs:
         run: |
           cp /tmp/apk.log /tmp/apk-build.log 2>/dev/null || echo "лог не создан" > /tmp/apk-build.log
           bash scripts/publish-status.sh /tmp/apk-build.log build-apk.log || true
+          if [ -f /tmp/apk-probe.log ]; then bash scripts/publish-status.sh /tmp/apk-probe.log apk-probe.log || true; fi
+
+      - name: Тестовая копия под другим пакетом
+        if: inputs.probe
+        run: |
+          PACKAGE_SUFFIX=".probe" VERSION_NAME="$VERSION" bash app/android-build/build_apk.sh 2>&1 | tee /tmp/apk-probe.log | tail -5
+          ls -lh app/dist/*probe*.apk
+          sha256sum app/dist/*probe*.apk
 
       - name: ZIP для iPhone и один HTML-файл
         run: |
@@ -116,6 +128,9 @@ jobs:
             "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/status
           mkdir -p /tmp/status/artifacts
           cp "app/dist/$APK" /tmp/status/artifacts/
+          if ls app/dist/*probe*.apk >/dev/null 2>&1; then
+            cp app/dist/*probe*.apk /tmp/status/artifacts/
+          fi
           cp "app/dist/$ZIP" /tmp/status/artifacts/
           if [ -f "builds/$HTML" ]; then cp "builds/$HTML" /tmp/status/artifacts/; fi
           if ls app/desktop/release/*.exe >/dev/null 2>&1; then
