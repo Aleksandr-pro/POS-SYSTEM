@@ -1,0 +1,30 @@
+=== окружение ===
+SDK=/usr/local/lib/android/sdk JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64
+openjdk version "25.0.5.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
+34.0.0
+35.0.0
+35.0.1
+36.0.0
+36.1.0
+android-34
+android-34-ext10
+android-34-ext11
+android-34-ext12
+android-34-ext8
+=== сборка ===
++ set -euo pipefail
++++ dirname app/android-build/build_apk.sh
+++ cd app/android-build
+++ pwd
++ ROOT=/home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build
+++ cd /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/..
+++ pwd
++ PROJECT=/home/runner/work/POS-SYSTEM/POS-SYSTEM/app
++ '[' -z /usr/lib/jvm/temurin-25-jdk-amd64 ']'
++ SDK=/usr/local/lib/android/sdk
++ '[' -z '' ']'
+++ ls -d '/usr/local/lib/android/sdk/android-*' /usr/local/lib/android/sdk/build-tools/34.0.0 /usr/local/lib/android/sdk/build-tools/35.0.0 /usr/local/lib/android/sdk/build-tools/35.0.1 /usr/local/lib/android/sdk/build-tools/36.0.0 /usr/local/lib/android/sdk/build-tools/36.1.0 /usr/local/lib/android/sdk/build-tools/37.0.0
+++ sort -V
+++ tail -1
++ BT=/usr/local/lib/android/sdk/build-tools/37.0.0
