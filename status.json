@@ -1,12 +1,12 @@
 {
-  "checkedAt": "2026-11-29T12:42:23Z",
+  "checkedAt": "2026-11-29T12:46:00Z",
   "url": "https://pos-system.my-tt-accaunt235.workers.dev",
   "healthHttp": 200,
   "health": {
     "ok": true,
     "app": "POS Контроль API",
     "version": "1.0.0",
-    "time": 1795956143259,
+    "time": 1795956360486,
     "users": 70,
     "hasSecret": true,
     "db": true,
@@ -365,5 +365,13 @@
         "Ангелина"
       ]
     }
+  },
+  "site": {
+    "ok": true,
+    "app": "POS Контроль API",
+    "version": "1.0.0",
+    "time": 1795956375747,
+    "users": 70,
+    "hasSecret": true
   }
 }
