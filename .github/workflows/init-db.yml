@@ -85,7 +85,7 @@ jobs:
             | curl -s -o /tmp/reset.json -w '%{http_code}' -X POST "$URL/api/init?key=poskontrol-init-2026-11-29" \
               -H 'content-type: application/json' -d @- || echo 000)"
           echo "сброс пароля «$USER_NAME»: HTTP $CODE"
-          cat /tmp/reset.json
+          cat /tmp/reset.json || true
           echo ""
           for pair in "$USER_NAME"; do
             LOGIN_CODE="$(jq -n --arg u "$pair" --arg p "$PASS" '{username:$u, password:$p}' \
@@ -119,13 +119,13 @@ jobs:
           {
             echo "адрес: $URL"
             echo "время: $(date -u +%FT%TZ)"
-            cat /tmp/health.json 2>/dev/null
+            cat /tmp/health.json 2>/dev/null || true
             echo ""
-            cat /tmp/init.json 2>/dev/null
+            cat /tmp/init.json 2>/dev/null || true
             echo ""
-            cat /tmp/users.json 2>/dev/null
+            cat /tmp/users.json 2>/dev/null || true
             echo ""
-            cat /tmp/reset.json 2>/dev/null
+            cat /tmp/reset.json 2>/dev/null || true
             echo ""
           } > /tmp/init-log.txt
           bash scripts/publish-status.sh /tmp/init-log.txt init.log
