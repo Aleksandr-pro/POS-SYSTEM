@@ -6,7 +6,7 @@
 #   2. вставляет схему таблиц;
 #   3. заливает сотрудников (те же логины и пароли) и пять точек продаж;
 #   4. ставит секрет JWT_SECRET;
-#   5. публикует воркер pos-kontrol-api-v2;
+#   5. публикует воркер pos-system;
 #   6. проверяет /api/health и вход администратора и продавца.
 #
 # Один раз нужно добавить в Settings → Secrets and variables → Actions:
@@ -50,7 +50,7 @@ jobs:
     timeout-minutes: 20
 
     env:
-      WORKER_NAME: pos-kontrol-api-v2
+      WORKER_NAME: pos-system
       DB_NAME: poskontrol-v2
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '27984dc27e8bc3c7c661d371c9233e75' }}

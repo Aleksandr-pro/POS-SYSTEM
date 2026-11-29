@@ -117,4 +117,4 @@ echo "── 6. Публикация воркера ─────────�
 $WRANGLER deploy $deploy_flags
 
 echo "── Готово ──────────────────────────────────────────"
-echo "Проверка: https://pos-kontrol-api-v2.my-tt-accaunt235.workers.dev/api/health"
+echo "Проверка: https://pos-system.my-tt-accaunt235.workers.dev/api/health"

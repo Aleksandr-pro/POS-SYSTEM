@@ -12,7 +12,7 @@
 #
 # Ручной вариант: cd app/cloudflare && wrangler deploy (там свой wrangler.toml).
 # ============================================================================
-name = "pos-kontrol-api-v2"
+name = "pos-system"
 main = "app/cloudflare/worker.js"
 compatibility_date = "2024-11-01"
 

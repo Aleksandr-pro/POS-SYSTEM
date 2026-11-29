@@ -41,7 +41,7 @@ npm run test:server   # адрес сервера и прокси сайта
 
 | | |
 |---|---|
-| Воркер | `pos-kontrol-api-v2` |
+| Воркер | `pos-system` |
 | База | `poskontrol-v2`, привязка `DB` |
 | Секрет | `JWT_SECRET` (в корневом `wrangler.toml` в `[vars]`) |
 | Проверка | `GET /api/health` |

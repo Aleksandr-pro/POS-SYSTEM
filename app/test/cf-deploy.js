@@ -32,7 +32,7 @@ function tmpCopy(text) {
 }
 
 const COMMENTED = [
-  'name = "pos-kontrol-api-v2"',
+  'name = "pos-system"',
   'main = "app/cloudflare/worker.js"',
   '',
   '[vars]',
@@ -53,7 +53,7 @@ const COMMENTED = [
 ].join('\n');
 
 const ACTIVE = [
-  'name = "pos-kontrol-api-v2"',
+  'name = "pos-system"',
   'main = "app/cloudflare/worker.js"',
   '',
   '[[d1_databases]]',
@@ -77,7 +77,7 @@ const UUID = 'aaaabbbb-cccc-dddd-eeee-ffff00001111';
     ok('id подставлен', text.indexOf('database_id = "' + UUID + '"') !== -1);
     ok('имя базы на месте', /database_name = "poskontrol-v2"/.test(text));
     ok('binding = DB', /binding = "DB"/.test(text));
-    ok('остальной конфиг цел', /name = "pos-kontrol-api-v2"/.test(text) && /enabled = true/.test(text));
+    ok('остальной конфиг цел', /name = "pos-system"/.test(text) && /enabled = true/.test(text));
 
     const parsed = require('node:child_process').execFileSync('node', ['-e', `
       const fs = require('fs');
