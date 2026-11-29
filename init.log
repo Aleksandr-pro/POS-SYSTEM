@@ -1,7 +1,19 @@
 адрес: https://pos-system.my-tt-accaunt235.workers.dev
-время: 2026-11-29T12:41:35Z
-{"ok":true,"app":"POS Контроль API","version":"1.0.0","time":1795956092247,"users":69,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health"],"bindings":["DB","INIT_KEY","JWT_SECRET"]}
+время: 2026-11-29T12:52:53Z
+{"ok":true,"app":"POS Контроль API","version":"1.0.0","time":1795956769857,"users":70,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health"],"bindings":["DB","INIT_KEY","JWT_SECRET"]}
 {"error":"Неверный ключ инициализации"}
 
-{"ok":true,"id":"user-init-gm9oopof","username":"owner","role":"admin","pointIds":[]}
+
+file:///home/runner/work/POS-SYSTEM/POS-SYSTEM/scripts/sync-points.mjs:16
+const fs = require('fs');
+           ^
+
+ReferenceError: require is not defined in ES module scope, you can use import instead
+    at file:///home/runner/work/POS-SYSTEM/POS-SYSTEM/scripts/sync-points.mjs:16:12
+    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)
+    at async node:internal/modules/esm/loader:647:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.22.3
+
 
