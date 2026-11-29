@@ -6,7 +6,9 @@
 #   - вход продавца (alina/alina) и владельца (owner/owner);
 #   - сколько записей о сотрудниках и точках реально лежит в базе.
 #
-# Токены в логи не печатаются — только коды ответов и количество записей.
+# Результат кладётся в ветку server-status (файл status.json), чтобы его можно
+# было прочитать без панели Cloudflare и без скачивания логов.
+# Токены в отчёт не попадают — только коды ответов и количество записей.
 # ============================================================================
 name: "Проверка сервера"
 
@@ -19,7 +21,7 @@ on:
         default: 'https://pos-system.my-tt-accaunt235.workers.dev'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   check:
@@ -27,61 +29,124 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - name: Адрес из настроек
-        run: echo "URL=${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}" >> "$GITHUB_ENV"
-
       - name: Здоровье сервера
         run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          echo "URL=$URL" >> "$GITHUB_ENV"
           echo "Сервер: $URL"
           CODE="$(curl -s -o /tmp/health.json -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors "$URL/api/health" || echo 000)"
           echo "HTTP $CODE"
           cat /tmp/health.json || true
           echo ""
-          if [ "$CODE" = "200" ]; then
-            echo "USERS=$(jq -r '.users // "?"' /tmp/health.json)" >> "$GITHUB_ENV"
-            echo "VERSION=$(jq -r '.version // "?"' /tmp/health.json)" >> "$GITHUB_ENV"
-          fi
+          {
+            echo "{"
+            echo "  \"checkedAt\": \"$(date -u +%FT%TZ)\","
+            echo "  \"url\": \"$URL\","
+            echo "  \"healthHttp\": $CODE,"
+            echo "  \"health\": $(cat /tmp/health.json 2>/dev/null || echo null)"
+          } > /tmp/status.json
 
       - name: Вход продавца и владельца
         run: |
-          set -euo pipefail
-          login() {
-            local user="$1" password="$2"
-            local code
-            code="$(curl -s -o /tmp/login.json -w '%{http_code}' -X POST "$URL/api/login" \
-              -H 'content-type: application/json' \
-              -d "{\"username\":\"$user\",\"password\":\"$password\"}" || echo 000)"
-            echo "вход «$user»: HTTP $code"
-            if [ "$code" = "200" ]; then
-              echo " role=$(jq -r '.user.role // "?"' /tmp/login.json)"
-              echo "TOKEN_$user=$(jq -r '.token // ""' /tmp/login.json)" >> "$GITHUB_ENV"
-            fi
-            echo "$code"
-          }
-          login alina alina > /tmp/code_alina.txt || true
-          login owner owner > /tmp/code_owner.txt || true
+          set -uo pipefail
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          ALINA_CODE="$(curl -s -o /tmp/l_alina.json -w '%{http_code}' -X POST "$URL/api/login" \
+            -H 'content-type: application/json' -d '{"username":"alina","password":"alina"}' || echo 000)"
+          OWNER_CODE="$(curl -s -o /tmp/l_owner.json -w '%{http_code}' -X POST "$URL/api/login" \
+            -H 'content-type: application/json' -d '{"username":"owner","password":"owner"}' || echo 000)"
+          echo "вход alina: HTTP $ALINA_CODE"
+          echo "вход owner: HTTP $OWNER_CODE"
+          {
+            echo "  \"loginAlinaHttp\": $ALINA_CODE,"
+            echo "  \"loginOwnerHttp\": $OWNER_CODE,"
+            echo "  \"alinaError\": $(jq -r '.error // ""' /tmp/l_alina.json 2>/dev/null | jq -R . || echo '""'),"
+            echo "  \"ownerError\": $(jq -r '.error // ""' /tmp/l_owner.json 2>/dev/null | jq -R . || echo '""'),"
+            echo "  \"ownerRole\": $(jq -r '.user.role // ""' /tmp/l_owner.json 2>/dev/null | jq -R . || echo '""')"
+          } >> /tmp/status.json
+          echo "}" >> /tmp/status.json
+          # токен владельца (или продавца) — только в окружение этого шага
+          if [ "$OWNER_CODE" = "200" ]; then
+            jq -r '.token // empty' /tmp/l_owner.json > /tmp/token.txt
+          elif [ "$ALINA_CODE" = "200" ]; then
+            jq -r '.token // empty' /tmp/l_alina.json > /tmp/token.txt
+          else
+            : > /tmp/token.txt
+          fi
+          cat /tmp/status.json
 
-      - name: Что лежит в базе
+      - name: Состав базы
         run: |
-          set -euo pipefail
-          TOKEN="${TOKEN_owner:-${TOKEN_alina:-}}"
+          set -uo pipefail
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          TOKEN="$(cat /tmp/token.txt 2>/dev/null || true)"
           if [ -z "$TOKEN" ]; then
             echo "Войти не удалось — база, похоже, ещё не залита."
-            echo "::warning::Сервер отвечает, но вход не проходит. Нужно выполнить шаги развёртывания базы."
+            echo '{"note":"вход не проходит: база не залита или пароли другие"}' > /tmp/content.json
             exit 0
           fi
-          curl -fsS "$URL/api/bootstrap" -H "Authorization: Bearer $TOKEN" -o /tmp/bootstrap.json
-          echo "пользователей на сервере: $(jq '.changes.users | length // 0' /tmp/bootstrap.json)"
-          echo "точек продаж: $(jq '.changes.points | length // 0' /tmp/bootstrap.json)"
-          echo ""
-          echo "логины (по алфавиту):"
-          jq -r '.changes.users | map(.username) | sort | @json' /tmp/bootstrap.json
+          curl -fsS "$URL/api/bootstrap" -H "Authorization: Bearer $TOKEN" -o /tmp/bootstrap.json || echo '{}' > /tmp/bootstrap.json
+          echo "пользователей: $(jq '.changes.users | length // 0' /tmp/bootstrap.json)"
+          echo "точек: $(jq '.changes.points | length // 0' /tmp/bootstrap.json)"
+          echo "логины: $(jq -c '.changes.users | map(.username) | sort' /tmp/bootstrap.json)"
+          {
+            echo "{"
+            echo "  \"users\": $(jq '.changes.users | length // 0' /tmp/bootstrap.json),"
+            echo "  \"points\": $(jq '.changes.points | length // 0' /tmp/bootstrap.json),"
+            echo "  \"logins\": $(jq -c '.changes.users | map(.username) | sort' /tmp/bootstrap.json)"
+            echo "}"
+          } > /tmp/content.json
+
+      - name: Собрать отчёт
+        run: |
+          python3 - <<'PY'
+          import json
+          status = json.load(open('/tmp/status.json'))
+          try:
+              content = json.load(open('/tmp/content.json'))
+          except Exception:
+              content = {"note": "нет данных"}
+          status['content'] = content
+          json.dump(status, open('/tmp/report.json', 'w'), ensure_ascii=False, indent=2)
+          print(json.dumps(status, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Опубликовать в ветку server-status
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pub
+          cp /tmp/report.json /tmp/pub/status.json 2>/dev/null || echo '{}' > /tmp/pub/status.json
+          cd /tmp/pub
+          git init -q -b server-status
+          git config user.email "actions@github.com"
+          git config user.name "Проверка сервера"
+          git add status.json
+          git commit -q -m "проверка $(date -u +%FT%TZ)"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" server-status
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Итог
+        if: always()
         run: |
-          echo "## Сервер: $URL" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "| | |" >> "$GITHUB_STEP_SUMMARY"
-          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
-          echo "| Версия API | ${VERSION:-нет ответа} |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| Сотрудников в базе | ${USERS:-нет ответа} |" >> "$GITHUB_STEP_SUMMARY"
+          python3 - > /tmp/summary.md <<'PY'
+          import json
+          try:
+              s = json.load(open('/tmp/report.json'))
+          except Exception:
+              print('нет отчёта'); raise SystemExit
+          h = s.get('health') or {}
+          c = s.get('content') or {}
+          print('## Сервер: ' + str(s.get('url')))
+          print('')
+          print('| Что | Значение |')
+          print('|---|---|')
+          print('| health HTTP | %s |' % s.get('healthHttp'))
+          print('| ok / версия | %s / %s |' % (h.get('ok'), h.get('version')))
+          print('| сотрудников в базе | %s |' % h.get('users'))
+          print('| вход alina | %s |' % s.get('loginAlinaHttp'))
+          print('| вход owner | %s (%s) |' % (s.get('loginOwnerHttp'), s.get('ownerRole')))
+          print('| записей о сотрудниках | %s |' % c.get('users'))
+          print('| точек продаж | %s |' % c.get('points'))
+          PY
+          cat /tmp/summary.md >> "$GITHUB_STEP_SUMMARY"
