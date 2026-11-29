@@ -44,7 +44,7 @@ Getting User settings...
   If you think this is a bug, please open an issue at: [4mhttps://github.com/cloudflare/workers-sdk/issues/new/choose[0m
 
 
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-18-42_763.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-20-30_189.log"
 --- в JSON ---
 
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
@@ -72,7 +72,7 @@ Getting User settings...
   If you think this is a bug, please open an issue at: [4mhttps://github.com/cloudflare/workers-sdk/issues/new/choose[0m
 
 
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-18-44_876.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-20-32_726.log"
 
 === воркеры ===
 сборка конфига — ок
@@ -99,7 +99,7 @@ Getting User settings...
     },
     {
       "created_on": "2026-11-29T11:15:14.667274Z",
-      "modified_on": "2026-11-29T12:15:10.184936Z",
+      "modified_on": "2026-11-29T12:19:33.061405Z",
       "id": "pos-system",
       "tag": "409880a124344124bb865e02702682fc",
       "tags": [],
@@ -119,3 +119,13 @@ Getting User settings...
         "traces": {
           "enabled": false,
       
+=== pos-system: settings ===
+привязки:
+  plain_text · INIT_KEY · poskontrol-init-2026-11-29
+  plain_text · JWT_SECRET · SML4TNto907sFUakoF9J8OOyOPLlCWFSxaSUqZOR1WumEtQg
+
+=== pos-kontrol-api: settings ===
+привязки:
+  d1 · DB · 385f53af-390c-4a4c-a336-de96761b530d
+  plain_text · JWT_SECRET · SML4TNto907sFUakoF9J8OOyOPLlCWFSxaSUqZOR1WumEtQg
+
