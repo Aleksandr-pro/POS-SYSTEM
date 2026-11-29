@@ -1,13 +1,13 @@
 {
-  "checkedAt": "2026-11-29T12:38:33Z",
+  "checkedAt": "2026-11-29T12:42:23Z",
   "url": "https://pos-system.my-tt-accaunt235.workers.dev",
   "healthHttp": 200,
   "health": {
     "ok": true,
     "app": "POS Контроль API",
     "version": "1.0.0",
-    "time": 1795955913475,
-    "users": 69,
+    "time": 1795956143259,
+    "users": 70,
     "hasSecret": true,
     "db": true,
     "dbBinding": "DB",
@@ -24,15 +24,19 @@
     ]
   },
   "loginAlinaHttp": 200,
-  "loginOwnerHttp": 401,
+  "loginOwnerHttp": 200,
   "alinaError": "",
-  "ownerError": "Неверное имя пользователя или пароль",
-  "ownerRole": "",
+  "ownerError": "",
+  "ownerRole": "admin",
   "content": {
     "tried": 34,
-    "okCount": 33,
-    "failedCount": 1,
+    "okCount": 34,
+    "failedCount": 0,
     "ok": [
+      {
+        "username": "owner",
+        "role": "admin"
+      },
       {
         "username": "yerkenaz_1",
         "role": "seller"
@@ -166,15 +170,9 @@
         "role": "seller"
       }
     ],
-    "failed": [
-      {
-        "username": "owner",
-        "http": 401,
-        "error": "Неверное имя пользователя или пароль"
-      }
-    ],
+    "failed": [],
     "codes": {
-      "owner": 401,
+      "owner": 200,
       "yerkenaz_1": 200,
       "veronika_": 200,
       "alina": 200,
@@ -209,6 +207,163 @@
       "almina_04": 200,
       "kamilla0": 200
     },
-    "content": {}
+    "content": {
+      "users": 70,
+      "points": 20,
+      "pointsList": [
+        {
+          "name": "Гипс Sky",
+          "code": null
+        },
+        {
+          "name": "Косички Керуен",
+          "code": null
+        },
+        {
+          "name": "Гипс. My kids",
+          "code": null
+        },
+        {
+          "name": "Dalida plaza",
+          "code": null
+        },
+        {
+          "name": "Elegant park",
+          "code": null
+        },
+        {
+          "name": "Керуен",
+          "code": null
+        },
+        {
+          "name": "Sky",
+          "code": null
+        },
+        {
+          "name": "My Kids",
+          "code": null
+        },
+        {
+          "name": "Скай. Гипс",
+          "code": null
+        },
+        {
+          "name": "Скай. Косички",
+          "code": null
+        },
+        {
+          "name": "Уральск. Гипс",
+          "code": null
+        },
+        {
+          "name": "Уральск. Косички",
+          "code": null
+        },
+        {
+          "name": "Косички. Керуен",
+          "code": null
+        },
+        {
+          "name": "Гипс. Керуен",
+          "code": null
+        },
+        {
+          "name": "Аквагримм",
+          "code": null
+        },
+        {
+          "name": "Керуен",
+          "code": null
+        },
+        {
+          "name": "Косички керуен",
+          "code": null
+        },
+        {
+          "name": "Керуен",
+          "code": null
+        },
+        {
+          "name": "Аквагрим керуен",
+          "code": null
+        },
+        {
+          "name": "Косички керуен",
+          "code": null
+        }
+      ],
+      "logins": [
+        "200730",
+        "2007300",
+        "adikona",
+        "adikonaa",
+        "adiya_a0",
+        "adiya_a04",
+        "admin2025",
+        "aissulu_04",
+        "aissulu_4",
+        "aleksei12",
+        "alina",
+        "alina_",
+        "allina",
+        "almina_004",
+        "almina_04",
+        "aneli0818",
+        "aneli0819",
+        "angelina",
+        "arina1",
+        "arina_t",
+        "aruzhka",
+        "aruzhka_1",
+        "dasha",
+        "dasha_1",
+        "dashaa",
+        "dashaaa",
+        "erkenur",
+        "erkenur_",
+        "fatimagips",
+        "fatimagips_",
+        "fatimagips_04",
+        "fatimagipss",
+        "inaoflow",
+        "inaoflow_1",
+        "kamilla0",
+        "kamilla04",
+        "kamillagips",
+        "kamillagips_",
+        "karlygash_04",
+        "karlygash_4",
+        "kazimoldir",
+        "kazimoldir_",
+        "neli08",
+        "neli09",
+        "neli17",
+        "neli_04",
+        "nurdana",
+        "nurdana_0",
+        "nurdana_1",
+        "nurdana_2",
+        "owner",
+        "qaraqat",
+        "qaraqat_",
+        "saltanat",
+        "saltanat_2",
+        "shakhnaz",
+        "shakhnaz6",
+        "snezhanas",
+        "snezhanass",
+        "testus",
+        "testus",
+        "tolganau",
+        "tolganau_2",
+        "ulpandostanova",
+        "ulpandostanova_1",
+        "veronika_",
+        "veronika_1",
+        "yerkenaz_1",
+        "yerkenaz_2",
+        "Ангелина"
+      ]
+    }
   }
 }
