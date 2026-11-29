@@ -7,13 +7,32 @@
   'use strict';
 
   var CONFIG_KEY = 'poskontrol_server';
-  /* Сервер встроен в сборку: адрес не нужно вводить никому.
+  /* Прямой адрес Worker на Cloudflare — встроен в сборку.
      Источник — APP_CONFIG.serverUrl, здесь запасное значение на случай отдельной загрузки api.js. */
-  var DEFAULT_SERVER_URL = (function () {
+  var DIRECT_SERVER_URL = (function () {
     var fromConfig = (typeof APP_CONFIG !== 'undefined' && APP_CONFIG && APP_CONFIG.serverUrl) || '';
     var url = fromConfig || 'https://pos-kontrol-api.my-tt-accaunt235.workers.dev';
     return String(url).trim().replace(/\/+$/, '');
   })();
+
+  /**
+   * Если приложение открыто с обычного домена (например, сайт на Vercel),
+   * ходим на этот же домен: Vercel проксирует /api/* на Worker. Это избавляет
+   * от CORS и от блокировок домена workers.dev в мобильных сетях.
+   * На телефоне в APK, из файла и на localhost — только прямой адрес.
+   */
+  var SITE_BASE = (function () {
+    try {
+      var loc = window.location;
+      if (!loc || !/^https?:$/.test(String(loc.protocol))) return '';
+      if (window.Capacitor) return '';
+      var host = String(loc.hostname || '');
+      if (!host || host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return '';
+      return String(loc.origin || '').replace(/\/+$/, '');
+    } catch (e) { return ''; }
+  })();
+
+  var DEFAULT_SERVER_URL = SITE_BASE || DIRECT_SERVER_URL;
   var SYNC_COLLECTIONS = ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'settings'];
   var memoryConfig = null;
   var syncTimer = null;
@@ -100,7 +119,21 @@
     var cfg = serverConfig();
     var base = options.baseUrl || cfg.url;
     if (!base) throw new Error('Адрес сервера не указан');
-    var url = base.replace(/\/+$/, '') + path;
+
+    try {
+      return await requestOnce(path, options, base);
+    } catch (err) {
+      // прокси сайта не сработал (или сайт без прокси) — идём к Worker напрямую
+      if (err && err.networkError && SITE_BASE && base === SITE_BASE && DIRECT_SERVER_URL && DIRECT_SERVER_URL !== base) {
+        return await requestOnce(path, options, DIRECT_SERVER_URL);
+      }
+      throw err;
+    }
+  }
+
+  async function requestOnce(path, options, base) {
+    var cfg = serverConfig();
+    var url = String(base).replace(/\/+$/, '') + path;
 
     var headers = { 'Content-Type': 'application/json' };
     var token = options.token !== undefined ? options.token : cfg.token;
@@ -127,7 +160,10 @@
       var message = err && err.name === 'AbortError'
         ? 'Сервер не ответил вовремя. Проверьте интернет и адрес сервера'
         : 'Нет связи с сервером. Проверьте интернет и адрес';
-      throw new Error(message);
+      var networkError = new Error(message);
+      networkError.networkError = true;
+      networkError.host = (function () { try { return String(url).split('/')[2] || ''; } catch (e) { return ''; } })();
+      throw networkError;
     }
     if (timer) clearTimeout(timer);
 
@@ -143,6 +179,31 @@
       throw error;
     }
     return data;
+  }
+
+  /**
+   * Диагностика связи: проверяет и прокси сайта, и прямой адрес Worker.
+   * Нужна, когда «нет связи» — сразу видно, что именно не отвечает.
+   */
+  async function diagnose() {
+    var out = { site: null, direct: null };
+    if (SITE_BASE) {
+      try {
+        var viaSite = await requestOnce('/api/health', { auth: false, timeout: 12000 }, SITE_BASE);
+        out.site = { ok: !!(viaSite && viaSite.ok), users: viaSite && viaSite.users, version: viaSite && viaSite.version };
+      } catch (e) {
+        out.site = { ok: false, error: e.message + (e.status ? ' (' + e.status + ')' : '') };
+      }
+    }
+    try {
+      var direct = await requestOnce('/api/health', { auth: false, timeout: 12000 }, DIRECT_SERVER_URL);
+      out.direct = { ok: !!(direct && direct.ok), users: direct && direct.users, version: direct && direct.version };
+    } catch (e) {
+      out.direct = { ok: false, error: e.message + (e.status ? ' (' + e.status + ')' : '') };
+    }
+    out.siteBase = SITE_BASE;
+    out.directUrl = DIRECT_SERVER_URL;
+    return out;
   }
 
   async function testServer(url) {
@@ -461,7 +522,7 @@
       if (trimmed) setTimeout(function () { syncNow({ silent: true }); }, 1200);
       return summary;
     } catch (err) {
-      lastError = err.message;
+      lastError = err.networkError && err.host ? err.message + ' (' + err.host + ')' : err.message;
       if (err.status === 401) {
         saveServerConfig({ token: '' });
         lastError = 'Сессия сервера истекла — войдите заново';
@@ -912,8 +973,11 @@
     isServerConfigured: isServerConfigured,
     isDefaultServer: isDefaultServer,
     defaultServerUrl: DEFAULT_SERVER_URL,
+    directServerUrl: DIRECT_SERVER_URL,
+    siteBase: SITE_BASE,
     serverUrl: serverUrl,
     testServer: testServer,
+    diagnose: diagnose,
     apiRequest: apiRequest,
     syncNow: syncNow,
     scheduleSync: scheduleSync,

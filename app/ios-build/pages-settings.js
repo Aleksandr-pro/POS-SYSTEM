@@ -37,7 +37,8 @@
               'Если аккаунт был создан на этом устройстве раньше, при входе он перенесётся на сервер сам — пересоздавать не нужно.</span></div>') +
         '<div class="field"><label for="srvUrl">Адрес сервера</label>' +
           '<input class="input" id="srvUrl" placeholder="' + esc(api.defaultServerUrl || '') + '" value="' + esc(cfg.url || '') + '" spellcheck="false">' +
-          '<div class="hint">Менять адрес нужно только если поднимаете собственный сервер — иначе оставьте как есть.</div></div>' +
+          '<div class="hint">Менять адрес нужно только если поднимаете собственный сервер — иначе оставьте как есть. ' +
+            (api.siteBase ? 'Сайт сам передаёт запросы на сервер, поэтому блокировки и CORS не мешают.' : '') + '</div></div>' +
         '<div class="form-grid">' +
           '<div class="field"><label for="srvUser">Логин на сервере</label>' +
             '<input class="input" id="srvUser" value="' + esc(user.username) + '" autocomplete="username"></div>' +
@@ -63,7 +64,8 @@
     return '<div class="card settings-section" id="serverCard">' + head +
       '<div class="about-list">' +
         '<div class="about-row"><span class="k">Сервер</span><span class="v truncate">' + esc(st.url) +
-          (st.defaultServer ? ' <span class="badge neutral">' + icon('cloud', 11) + ' встроенный</span>' : '') + '</span></div>' +
+          (st.defaultServer ? ' <span class="badge neutral">' + icon('cloud', 11) + ' встроенный</span>' : '') +
+          (st.defaultServer && api.siteBase && st.url === api.siteBase ? ' <span class="tiny muted">через сайт</span>' : '') + '</span></div>' +
         '<div class="about-row"><span class="k">Аккаунт</span><span class="v">' + esc((cfg.user && cfg.user.fullName) || user.fullName) + ' · ' + roleLabel((cfg.user && cfg.user.role) || user.role) + '</span></div>' +
         '<div class="about-row"><span class="k">Последняя синхронизация</span><span class="v">' + lastSync + '</span></div>' +
         '<div class="about-row"><span class="k">В очереди</span><span class="v">' + (st.pending ? st.pending + ' ' + plural(st.pending, 'запись', 'записи', 'записей') : 'нет изменений') + '</span></div>' +
@@ -109,6 +111,26 @@
       var url = readUrl();
       if (!url) { note('Укажите адрес сервера', 'error'); return; }
       setButtonBusy(btn, true, 'Проверяем…');
+      if (api.diagnose) {
+        try {
+          var d = await api.diagnose();
+          var rows = [];
+          function line(label, res) {
+            if (!res) return '<b>' + label + ':</b> —';
+            return res.ok
+              ? '<b>' + label + ':</b> доступен · версия ' + (res.version || '—') + ' · пользователей: ' + (res.users === null || res.users === undefined ? '—' : res.users)
+              : '<b>' + label + ':</b> ' + esc(res.error || 'нет ответа');
+          }
+          if (d.site) rows.push(line('Через сайт', d.site));
+          rows.push(line('Напрямую', d.direct));
+          var anyOk = (d.site && d.site.ok) || (d.direct && d.direct.ok);
+          note(rows.join('<br>'), anyOk ? 'success' : 'error');
+        } catch (err) {
+          note(err.message, 'error');
+        }
+        setButtonBusy(btn, false);
+        return;
+      }
       try {
         var info = await api.testServer(url);
         note('Сервер доступен · версия ' + (info.version || '—') + ' · пользователей: ' + (info.users === null || info.users === undefined ? '—' : info.users), 'success');
