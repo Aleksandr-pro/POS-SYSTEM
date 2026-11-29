@@ -28,9 +28,15 @@
 
     if (!st.configured) {
       return '<div class="card settings-section" id="serverCard">' + head +
+        (st.offlineOnly
+          ? '<div class="form-note warn">' + icon('alert', 15) +
+              '<span>Сервер отключён вручную — данные хранятся только на этом устройстве. ' +
+              '<button type="button" class="link-btn" id="srvRestore">Вернуть встроенный сервер</button></span></div>'
+          : '<div class="form-note info">' + icon('info', 15) +
+              '<span><b>Сервер уже встроен в приложение</b> — адрес вводить не нужно. Войдите логином и паролем, которые выдал администратор.</span></div>') +
         '<div class="field"><label for="srvUrl">Адрес сервера</label>' +
-          '<input class="input" id="srvUrl" placeholder="https://pos-kontrol.ваш-аккаунт.workers.dev" value="' + esc(cfg.url || '') + '" spellcheck="false">' +
-          '<div class="hint">Адрес выдаётся после публикации Worker на Cloudflare — инструкция в файле docs/CLOUDFLARE.md</div></div>' +
+          '<input class="input" id="srvUrl" placeholder="' + esc(api.defaultServerUrl || '') + '" value="' + esc(cfg.url || '') + '" spellcheck="false">' +
+          '<div class="hint">Менять адрес нужно только если поднимаете собственный сервер — иначе оставьте как есть.</div></div>' +
         '<div class="form-grid">' +
           '<div class="field"><label for="srvUser">Логин на сервере</label>' +
             '<input class="input" id="srvUser" value="' + esc(user.username) + '" autocomplete="username"></div>' +
@@ -55,7 +61,8 @@
 
     return '<div class="card settings-section" id="serverCard">' + head +
       '<div class="about-list">' +
-        '<div class="about-row"><span class="k">Сервер</span><span class="v truncate">' + esc(st.url) + '</span></div>' +
+        '<div class="about-row"><span class="k">Сервер</span><span class="v truncate">' + esc(st.url) +
+          (st.defaultServer ? ' <span class="badge neutral">' + icon('cloud', 11) + ' встроенный</span>' : '') + '</span></div>' +
         '<div class="about-row"><span class="k">Аккаунт</span><span class="v">' + esc((cfg.user && cfg.user.fullName) || user.fullName) + ' · ' + roleLabel((cfg.user && cfg.user.role) || user.role) + '</span></div>' +
         '<div class="about-row"><span class="k">Последняя синхронизация</span><span class="v">' + lastSync + '</span></div>' +
         '<div class="about-row"><span class="k">В очереди</span><span class="v">' + (st.pending ? st.pending + ' ' + plural(st.pending, 'запись', 'записи', 'записей') : 'нет изменений') + '</span></div>' +
@@ -87,6 +94,13 @@
       var input = root.querySelector('#srvUrl');
       return input ? input.value.trim() : api.serverConfig().url;
     }
+
+    var restore = root.querySelector('#srvRestore');
+    if (restore) restore.addEventListener('click', function () {
+      api.saveServerConfig({ url: api.defaultServerUrl, token: '', user: null, lastSync: 0 });
+      toast('Встроенный сервер включён', 'success');
+      ctx.rerender();
+    });
 
     var test = root.querySelector('#srvTest');
     if (test) test.addEventListener('click', async function () {

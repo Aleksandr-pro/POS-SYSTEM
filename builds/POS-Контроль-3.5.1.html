@@ -3167,11 +3167,14 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.5.0',
+  version: '3.5.1',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
-  expenseTtlDays: 7
+  expenseTtlDays: 7,
+  /* Сервер синхронизации по умолчанию — встроен в сборку,
+     чтобы никто не вводил адрес вручную. Меняется в настройках при необходимости. */
+  serverUrl: 'https://pos-kontrol-api.my-tt-accaunt235.workers.dev'
 };
 
 var DB = null;
@@ -7241,6 +7244,13 @@ if (typeof module !== 'undefined' && module.exports) {
   'use strict';
 
   var CONFIG_KEY = 'poskontrol_server';
+  /* Сервер встроен в сборку: адрес не нужно вводить никому.
+     Источник — APP_CONFIG.serverUrl, здесь запасное значение на случай отдельной загрузки api.js. */
+  var DEFAULT_SERVER_URL = (function () {
+    var fromConfig = (typeof APP_CONFIG !== 'undefined' && APP_CONFIG && APP_CONFIG.serverUrl) || '';
+    var url = fromConfig || 'https://pos-kontrol-api.my-tt-accaunt235.workers.dev';
+    return String(url).trim().replace(/\/+$/, '');
+  })();
   var SYNC_COLLECTIONS = ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'settings'];
   var memoryConfig = null;
   var syncTimer = null;
@@ -7269,8 +7279,13 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   function normalizeConfig(cfg) {
+    var url = cfg.url ? String(cfg.url).replace(/\/+$/, '') : '';
+    var offlineOnly = cfg.offlineOnly === true;
+    // пока сервер не отключён вручную — используем встроенный адрес
+    if (!url && !offlineOnly) url = DEFAULT_SERVER_URL;
     return {
-      url: cfg.url ? String(cfg.url).replace(/\/+$/, '') : '',
+      url: url,
+      offlineOnly: offlineOnly,
       token: cfg.token || '',
       user: cfg.user || null,
       lastSync: Number(cfg.lastSync) || 0,
@@ -7285,9 +7300,21 @@ if (typeof module !== 'undefined' && module.exports) {
 
   function saveServerConfig(patch) {
     var next = Object.assign(serverConfig(), patch || {});
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'url')) {
+      var clean = String(patch.url === null || patch.url === undefined ? '' : patch.url).trim().replace(/\/+$/, '');
+      next.url = clean;
+      // пустой адрес = осознанный отказ от сервера, иначе вернётся встроенный
+      next.offlineOnly = !clean;
+    }
+    if (!next.url && !next.offlineOnly) next.url = DEFAULT_SERVER_URL;
     memoryConfig = next;
     storageSet(CONFIG_KEY, JSON.stringify(next));
     return next;
+  }
+
+  function isDefaultServer() {
+    var cfg = serverConfig();
+    return !!cfg.url && cfg.url === DEFAULT_SERVER_URL;
   }
 
   function isServerConfigured() {
@@ -7741,6 +7768,7 @@ if (typeof module !== 'undefined' && module.exports) {
     var result = await apiRequest('/api/login', {
       method: 'POST',
       auth: false,
+      timeout: 15000,
       body: { username: username, password: password }
     });
     saveServerConfig({
@@ -7762,6 +7790,7 @@ if (typeof module !== 'undefined' && module.exports) {
     var result = await apiRequest('/api/register', {
       method: 'POST',
       auth: false,
+      timeout: 15000,
       body: { fullName: data.fullName, username: data.username, password: data.password }
     });
     saveServerConfig({
@@ -7839,6 +7868,9 @@ if (typeof module !== 'undefined' && module.exports) {
     return {
       configured: !!(cfg.url && cfg.token),
       url: cfg.url,
+      defaultUrl: DEFAULT_SERVER_URL,
+      defaultServer: !!cfg.url && cfg.url === DEFAULT_SERVER_URL,
+      offlineOnly: !!cfg.offlineOnly,
       hasToken: !!cfg.token,
       lastSync: cfg.lastSync || 0,
       lastSyncAt: (DB._sync && DB._sync.lastSyncAt) || 0,
@@ -7855,6 +7887,8 @@ if (typeof module !== 'undefined' && module.exports) {
     serverConfig: serverConfig,
     saveServerConfig: saveServerConfig,
     isServerConfigured: isServerConfigured,
+    isDefaultServer: isDefaultServer,
+    defaultServerUrl: DEFAULT_SERVER_URL,
     serverUrl: serverUrl,
     testServer: testServer,
     apiRequest: apiRequest,
@@ -8624,9 +8658,11 @@ window.addEventListener('pos:storage-error', function () {
     var cfg = api.serverConfig();
     var connected = api.isServerConfigured();
     var hasUrl = !!cfg.url;
+    var builtIn = hasUrl && api.isDefaultServer && api.isDefaultServer();
+    var label = connected ? 'Облако подключено'
+      : (builtIn ? 'Встроенный сервер' : (hasUrl ? 'Сервер указан' : 'Локальный режим'));
     return '<div class="auth-server">' +
-      '<span class="badge ' + (connected ? 'success' : 'neutral') + '">' + icon('cloud', 13) + ' ' +
-        (connected ? 'Облако подключено' : (hasUrl ? 'Сервер указан' : 'Локальный режим')) + '</span>' +
+      '<span class="badge ' + (connected ? 'success' : 'neutral') + '">' + icon('cloud', 13) + ' ' + label + '</span>' +
       '<span class="tiny muted truncate" style="flex:1;min-width:0">' +
         esc(hasUrl ? cfg.url.replace(/^https?:\/\//, '') : 'данные хранятся на этом устройстве') + '</span>' +
       '<button type="button" class="link-btn" id="srvStripBtn">' + (hasUrl ? 'Изменить' : 'Подключить сервер') + '</button>' +
@@ -8644,10 +8680,11 @@ window.addEventListener('pos:storage-error', function () {
         title: 'Сервер синхронизации',
         body: '<div style="display:flex;flex-direction:column;gap:12px">' +
           '<div class="field"><label for="mSrvUrl">Адрес сервера</label>' +
-            '<input class="input" id="mSrvUrl" placeholder="https://pos-kontrol.ваш-аккаунт.workers.dev" value="' + esc(cfg.url || '') + '" spellcheck="false"></div>' +
-          '<div class="hint" id="mSrvNote">Вставьте адрес Worker, опубликованного на Cloudflare. Без сервера приложение работает офлайн на этом устройстве.</div>' +
+            '<input class="input" id="mSrvUrl" placeholder="' + esc(api.defaultServerUrl || '') + '" value="' + esc(cfg.url || '') + '" spellcheck="false"></div>' +
+          '<div class="hint" id="mSrvNote">Сервер уже встроен в приложение — вводить адрес не нужно, просто войдите под своим логином. Менять его стоит только если поднимаете собственный сервер.</div>' +
           '<div class="flex gap-8 wrap">' +
             '<button type="button" class="btn btn-secondary btn-sm" id="mSrvTest">Проверить связь</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" id="mSrvDefault">Вернуть встроенный</button>' +
             '<button type="button" class="btn btn-ghost btn-sm" id="mSrvClear">Отключить</button>' +
           '</div>' +
         '</div>',
@@ -8672,6 +8709,12 @@ window.addEventListener('pos:storage-error', function () {
               note(err.message, 'var(--danger)');
             }
             setButtonBusy(b, false);
+          });
+          el.querySelector('#mSrvDefault').addEventListener('click', function () {
+            api.saveServerConfig({ url: api.defaultServerUrl, token: '', user: null, lastSync: 0 });
+            close();
+            toast('Используется встроенный сервер', 'success');
+            if (onChanged) onChanged();
           });
           el.querySelector('#mSrvClear').addEventListener('click', function () {
             api.serverLogout();
@@ -8791,8 +8834,13 @@ window.addEventListener('pos:storage-error', function () {
         setButtonBusy(btn, true, 'Входим…');
         var api = window.POS_API;
         var serverUrl = api ? api.serverConfig().url : '';
+        var online = !api || api.isOnline();
 
-        if (serverUrl) {
+        if (serverUrl && !online) {
+          toast('Нет интернета — вход по локальным данным, изменения отправятся позже', 'info', 4200);
+        }
+
+        if (serverUrl && online) {
           try {
             var serverUser = await api.serverLogin(username, password);
             toast('Добро пожаловать, ' + serverUser.fullName.split(' ')[0] + '!', 'success');
@@ -9045,8 +9093,9 @@ window.addEventListener('pos:storage-error', function () {
         setButtonBusy(btn, true, 'Создаём аккаунт…');
         var api = window.POS_API;
         var serverUrl = api ? api.serverConfig().url : '';
+        var online = !api || api.isOnline();
 
-        if (serverUrl) {
+        if (serverUrl && online) {
           try {
             var serverUser = await api.serverRegister({ fullName: fullName, username: username, password: password });
             toast('Аккаунт создан на сервере. Ваша роль: ' + roleLabel(serverUser.role), 'success', 4600);
@@ -14427,9 +14476,15 @@ window.addEventListener('pos:storage-error', function () {
 
     if (!st.configured) {
       return '<div class="card settings-section" id="serverCard">' + head +
+        (st.offlineOnly
+          ? '<div class="form-note warn">' + icon('alert', 15) +
+              '<span>Сервер отключён вручную — данные хранятся только на этом устройстве. ' +
+              '<button type="button" class="link-btn" id="srvRestore">Вернуть встроенный сервер</button></span></div>'
+          : '<div class="form-note info">' + icon('info', 15) +
+              '<span><b>Сервер уже встроен в приложение</b> — адрес вводить не нужно. Войдите логином и паролем, которые выдал администратор.</span></div>') +
         '<div class="field"><label for="srvUrl">Адрес сервера</label>' +
-          '<input class="input" id="srvUrl" placeholder="https://pos-kontrol.ваш-аккаунт.workers.dev" value="' + esc(cfg.url || '') + '" spellcheck="false">' +
-          '<div class="hint">Адрес выдаётся после публикации Worker на Cloudflare — инструкция в файле docs/CLOUDFLARE.md</div></div>' +
+          '<input class="input" id="srvUrl" placeholder="' + esc(api.defaultServerUrl || '') + '" value="' + esc(cfg.url || '') + '" spellcheck="false">' +
+          '<div class="hint">Менять адрес нужно только если поднимаете собственный сервер — иначе оставьте как есть.</div></div>' +
         '<div class="form-grid">' +
           '<div class="field"><label for="srvUser">Логин на сервере</label>' +
             '<input class="input" id="srvUser" value="' + esc(user.username) + '" autocomplete="username"></div>' +
@@ -14454,7 +14509,8 @@ window.addEventListener('pos:storage-error', function () {
 
     return '<div class="card settings-section" id="serverCard">' + head +
       '<div class="about-list">' +
-        '<div class="about-row"><span class="k">Сервер</span><span class="v truncate">' + esc(st.url) + '</span></div>' +
+        '<div class="about-row"><span class="k">Сервер</span><span class="v truncate">' + esc(st.url) +
+          (st.defaultServer ? ' <span class="badge neutral">' + icon('cloud', 11) + ' встроенный</span>' : '') + '</span></div>' +
         '<div class="about-row"><span class="k">Аккаунт</span><span class="v">' + esc((cfg.user && cfg.user.fullName) || user.fullName) + ' · ' + roleLabel((cfg.user && cfg.user.role) || user.role) + '</span></div>' +
         '<div class="about-row"><span class="k">Последняя синхронизация</span><span class="v">' + lastSync + '</span></div>' +
         '<div class="about-row"><span class="k">В очереди</span><span class="v">' + (st.pending ? st.pending + ' ' + plural(st.pending, 'запись', 'записи', 'записей') : 'нет изменений') + '</span></div>' +
@@ -14486,6 +14542,13 @@ window.addEventListener('pos:storage-error', function () {
       var input = root.querySelector('#srvUrl');
       return input ? input.value.trim() : api.serverConfig().url;
     }
+
+    var restore = root.querySelector('#srvRestore');
+    if (restore) restore.addEventListener('click', function () {
+      api.saveServerConfig({ url: api.defaultServerUrl, token: '', user: null, lastSync: 0 });
+      toast('Встроенный сервер включён', 'success');
+      ctx.rerender();
+    });
 
     var test = root.querySelector('#srvTest');
     if (test) test.addEventListener('click', async function () {

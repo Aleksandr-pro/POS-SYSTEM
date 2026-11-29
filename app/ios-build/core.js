@@ -3,11 +3,14 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.5.0',
+  version: '3.5.1',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
-  expenseTtlDays: 7
+  expenseTtlDays: 7,
+  /* Сервер синхронизации по умолчанию — встроен в сборку,
+     чтобы никто не вводил адрес вручную. Меняется в настройках при необходимости. */
+  serverUrl: 'https://pos-kontrol-api.my-tt-accaunt235.workers.dev'
 };
 
 var DB = null;

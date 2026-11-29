@@ -1,4 +1,4 @@
-# POS Контроль — 3.5.0
+# POS Контроль — 3.5.1
 
 POS-система для магазинов: продажи, расходы, прибыль, склад, поставки, рабочее время продавцов и аналитика.
 Работает **офлайн** на каждом устройстве, а при подключённом сервере — синхронизируется между всеми точками
@@ -6,7 +6,7 @@ POS-система для магазинов: продажи, расходы, п
 
 | | |
 |---|---|
-| Версия | **3.5.0** (29.11.2026) |
+| Версия | **3.5.1** (29.11.2026) |
 | Платформы | Windows (.exe), Android (.apk), iPhone / iPad (PWA через Safari), веб (один .html) |
 | Стек | чистый JavaScript (ES5-совместимый), без сборщиков и CDN; Capacitor + Electron для нативных оболочек |
 | Бэкенд | Cloudflare Worker `pos-kontrol-api` + база D1 `poskontrol` |
@@ -72,9 +72,14 @@ POS-система для магазинов: продажи, расходы, п
 | Windows 10/11 | `POS-Kontrol-3.4.12-Windows.exe` — 74 МБ, лежит на Google Диске (ссылка в [builds/README.md](builds/README.md)) → «Подробнее» → «Выполнить в любом случае». Подробнее: [docs/install/Windows-как-запустить.md](docs/install/Windows-как-запустить.md) |
 | Android | Открыть [builds/POS-Kontrol-3.4.12.apk](builds/POS-Kontrol-3.4.12.apk) на телефоне и установить |
 | iPhone / iPad | Открыть ссылку сайта **в Safari** → «Поделиться» → «На экран „Домой“». Подробнее: [docs/install/iPhone-пошаговая-установка.md](docs/install/iPhone-пошаговая-установка.md) |
-| Компьютер без установки | Открыть [builds/POS-Контроль-3.4.12.html](builds/POS-Контроль-3.4.12.html) в Chrome |
+| Компьютер без установки | Открыть [builds/POS-Контроль-3.5.1.html](builds/POS-Контроль-3.5.1.html) в Chrome |
 
 Общая база для всех точек — по инструкции [docs/cloudflare/ШАГИ-CLOUDFLARE.md](docs/cloudflare/ШАГИ-CLOUDFLARE.md).
+
+**Сервер уже встроен.** Адрес `https://pos-kontrol-api.my-tt-accaunt235.workers.dev` лежит в сборке
+(`app/src/core.js` → `APP_CONFIG.serverUrl`), поэтому никому не нужно его вводить: при первом запуске
+достаточно зарегистрироваться или войти своим логином и паролем — данные сразу идут в общую базу.
+Свой сервер можно указать в настройках, а «Отключить» переводит устройство в локальный режим.
 
 ### Разработчику
 
@@ -84,6 +89,7 @@ python3 build.py          # собирает web/ и dist/index.html
 npm run serve             # http://localhost:8080
 
 npm run test:stock        # 41 проверка сходимости склада и кассы (Node, без браузера)
+npm run test:server       # 23 проверки встроенного сервера синхронизации (Node)
 npm run test:e2e          # 31 проверка в реальном Chromium
 npm run test:sandbox      # работа в песочнице без localStorage
 ```

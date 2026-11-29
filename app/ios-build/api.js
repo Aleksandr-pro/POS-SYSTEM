@@ -7,6 +7,13 @@
   'use strict';
 
   var CONFIG_KEY = 'poskontrol_server';
+  /* Сервер встроен в сборку: адрес не нужно вводить никому.
+     Источник — APP_CONFIG.serverUrl, здесь запасное значение на случай отдельной загрузки api.js. */
+  var DEFAULT_SERVER_URL = (function () {
+    var fromConfig = (typeof APP_CONFIG !== 'undefined' && APP_CONFIG && APP_CONFIG.serverUrl) || '';
+    var url = fromConfig || 'https://pos-kontrol-api.my-tt-accaunt235.workers.dev';
+    return String(url).trim().replace(/\/+$/, '');
+  })();
   var SYNC_COLLECTIONS = ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'settings'];
   var memoryConfig = null;
   var syncTimer = null;
@@ -35,8 +42,13 @@
   }
 
   function normalizeConfig(cfg) {
+    var url = cfg.url ? String(cfg.url).replace(/\/+$/, '') : '';
+    var offlineOnly = cfg.offlineOnly === true;
+    // пока сервер не отключён вручную — используем встроенный адрес
+    if (!url && !offlineOnly) url = DEFAULT_SERVER_URL;
     return {
-      url: cfg.url ? String(cfg.url).replace(/\/+$/, '') : '',
+      url: url,
+      offlineOnly: offlineOnly,
       token: cfg.token || '',
       user: cfg.user || null,
       lastSync: Number(cfg.lastSync) || 0,
@@ -51,9 +63,21 @@
 
   function saveServerConfig(patch) {
     var next = Object.assign(serverConfig(), patch || {});
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'url')) {
+      var clean = String(patch.url === null || patch.url === undefined ? '' : patch.url).trim().replace(/\/+$/, '');
+      next.url = clean;
+      // пустой адрес = осознанный отказ от сервера, иначе вернётся встроенный
+      next.offlineOnly = !clean;
+    }
+    if (!next.url && !next.offlineOnly) next.url = DEFAULT_SERVER_URL;
     memoryConfig = next;
     storageSet(CONFIG_KEY, JSON.stringify(next));
     return next;
+  }
+
+  function isDefaultServer() {
+    var cfg = serverConfig();
+    return !!cfg.url && cfg.url === DEFAULT_SERVER_URL;
   }
 
   function isServerConfigured() {
@@ -507,6 +531,7 @@
     var result = await apiRequest('/api/login', {
       method: 'POST',
       auth: false,
+      timeout: 15000,
       body: { username: username, password: password }
     });
     saveServerConfig({
@@ -528,6 +553,7 @@
     var result = await apiRequest('/api/register', {
       method: 'POST',
       auth: false,
+      timeout: 15000,
       body: { fullName: data.fullName, username: data.username, password: data.password }
     });
     saveServerConfig({
@@ -605,6 +631,9 @@
     return {
       configured: !!(cfg.url && cfg.token),
       url: cfg.url,
+      defaultUrl: DEFAULT_SERVER_URL,
+      defaultServer: !!cfg.url && cfg.url === DEFAULT_SERVER_URL,
+      offlineOnly: !!cfg.offlineOnly,
       hasToken: !!cfg.token,
       lastSync: cfg.lastSync || 0,
       lastSyncAt: (DB._sync && DB._sync.lastSyncAt) || 0,
@@ -621,6 +650,8 @@
     serverConfig: serverConfig,
     saveServerConfig: saveServerConfig,
     isServerConfigured: isServerConfigured,
+    isDefaultServer: isDefaultServer,
+    defaultServerUrl: DEFAULT_SERVER_URL,
     serverUrl: serverUrl,
     testServer: testServer,
     apiRequest: apiRequest,
