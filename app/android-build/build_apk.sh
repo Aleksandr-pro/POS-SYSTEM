@@ -111,12 +111,32 @@ find "$BUILD/classes" -name "*.class" > "$BUILD/classes.txt"
 
 echo "== 7. Сборка APK =="
 cp "$BUILD/base.apk" "$BUILD/unsigned.apk"
-cd "$BUILD/dex"
-zip -q -X "$BUILD/unsigned.apk" classes.dex
-cd "$ROOT"
+ls -l "$BUILD/dex" || true
+if [ ! -f "$BUILD/dex/classes.dex" ]; then
+  echo "ОШИБКА: d8 не создал $BUILD/dex/classes.dex — ставить такой APK нельзя"
+  exit 1
+fi
+# Кладём dex через python: у zip на раннере это иногда проходило «молча»,
+# и в APK оставался только base.apk от aapt2 без единого класса.
+python3 - "$BUILD/unsigned.apk" "$BUILD/dex/classes.dex" <<'PYDEX'
+import sys, zipfile
+apk, dex = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(apk, 'a', zipfile.ZIP_STORED) as z:
+    if 'classes.dex' in z.namelist():
+        print('   classes.dex уже есть')
+    else:
+        z.write(dex, 'classes.dex')
+        print('   classes.dex добавлен, записей:', len(z.namelist()))
+PYDEX
 
 echo "== 8. zipalign =="
 "$BT/zipalign" -p -f 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"
+python3 - "$BUILD/aligned.apk" <<'PYCHK'
+import sys, zipfile
+names = zipfile.ZipFile(sys.argv[1]).namelist()
+assert 'classes.dex' in names, 'в aligned.apk нет classes.dex'
+print('   проверка: classes.dex на месте, записей', len(names))
+PYCHK
 
 echo "== 9. Ключ для подписи =="
 KEYSTORE="$ROOT/poskontrol.keystore"
@@ -143,6 +163,13 @@ APK_NAME="${APK_NAME:-POS-Kontrol-$VERSION_NAME${PACKAGE_SUFFIX:-}.apk}"
   "$BUILD/aligned.apk"
 
 echo "== 11. Проверка подписи =="
+python3 - "$OUT/$APK_NAME" <<'PYFINAL'
+import sys, zipfile
+names = zipfile.ZipFile(sys.argv[1]).namelist()
+if 'classes.dex' not in names:
+    sys.exit('ОШИБКА: в подписанном APK нет classes.dex')
+print('   финальная проверка: classes.dex в APK есть, записей', len(names))
+PYFINAL
 "$BT/apksigner" verify --verbose --print-certs "$OUT/$APK_NAME" | head -14
 
 echo
