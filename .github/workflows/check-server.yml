@@ -1,0 +1,87 @@
+# ============================================================================
+# Проверка сервера «снаружи» — запускается вручную из вкладки Actions.
+#
+# Нужна, чтобы видеть состояние сервера, не заходя в панель Cloudflare:
+#   - /api/health: отвечает ли воркер, сколько сотрудников в базе;
+#   - вход продавца (alina/alina) и владельца (owner/owner);
+#   - сколько записей о сотрудниках и точках реально лежит в базе.
+#
+# Токены в логи не печатаются — только коды ответов и количество записей.
+# ============================================================================
+name: "Проверка сервера"
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Адрес сервера'
+        type: string
+        default: 'https://pos-system.my-tt-accaunt235.workers.dev'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Адрес из настроек
+        run: echo "URL=${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}" >> "$GITHUB_ENV"
+
+      - name: Здоровье сервера
+        run: |
+          echo "Сервер: $URL"
+          CODE="$(curl -s -o /tmp/health.json -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors "$URL/api/health" || echo 000)"
+          echo "HTTP $CODE"
+          cat /tmp/health.json || true
+          echo ""
+          if [ "$CODE" = "200" ]; then
+            echo "USERS=$(jq -r '.users // "?"' /tmp/health.json)" >> "$GITHUB_ENV"
+            echo "VERSION=$(jq -r '.version // "?"' /tmp/health.json)" >> "$GITHUB_ENV"
+          fi
+
+      - name: Вход продавца и владельца
+        run: |
+          set -euo pipefail
+          login() {
+            local user="$1" password="$2"
+            local code
+            code="$(curl -s -o /tmp/login.json -w '%{http_code}' -X POST "$URL/api/login" \
+              -H 'content-type: application/json' \
+              -d "{\"username\":\"$user\",\"password\":\"$password\"}" || echo 000)"
+            echo "вход «$user»: HTTP $code"
+            if [ "$code" = "200" ]; then
+              echo " role=$(jq -r '.user.role // "?"' /tmp/login.json)"
+              echo "TOKEN_$user=$(jq -r '.token // ""' /tmp/login.json)" >> "$GITHUB_ENV"
+            fi
+            echo "$code"
+          }
+          login alina alina > /tmp/code_alina.txt || true
+          login owner owner > /tmp/code_owner.txt || true
+
+      - name: Что лежит в базе
+        run: |
+          set -euo pipefail
+          TOKEN="${TOKEN_owner:-${TOKEN_alina:-}}"
+          if [ -z "$TOKEN" ]; then
+            echo "Войти не удалось — база, похоже, ещё не залита."
+            echo "::warning::Сервер отвечает, но вход не проходит. Нужно выполнить шаги развёртывания базы."
+            exit 0
+          fi
+          curl -fsS "$URL/api/bootstrap" -H "Authorization: Bearer $TOKEN" -o /tmp/bootstrap.json
+          echo "пользователей на сервере: $(jq '.changes.users | length // 0' /tmp/bootstrap.json)"
+          echo "точек продаж: $(jq '.changes.points | length // 0' /tmp/bootstrap.json)"
+          echo ""
+          echo "логины (по алфавиту):"
+          jq -r '.changes.users | map(.username) | sort | @json' /tmp/bootstrap.json
+
+      - name: Итог
+        run: |
+          echo "## Сервер: $URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| | |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Версия API | ${VERSION:-нет ответа} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Сотрудников в базе | ${USERS:-нет ответа} |" >> "$GITHUB_STEP_SUMMARY"
