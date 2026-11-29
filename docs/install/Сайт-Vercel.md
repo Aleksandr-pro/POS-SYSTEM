@@ -10,6 +10,15 @@ service worker и иконки). Сайт и приложение — **один
 
 ---
 
+## Состояние на 29.11.2026
+
+Проект в Vercel уже создан: **pos-kontrol** (`prj_IEQMPm8LMvBZ7VoErqRAVMHXscqA`),
+подключён к репозиторию `Aleksandr-pro/POS-SYSTEM`, ветка production — `main`,
+**Root Directory — `app/ios-build`**, Framework — Other.
+Осталось получить первый рабочий деплой (см. варианты ниже).
+
+---
+
 ## Вариант 1. Я делаю сам (нужен один клик от вас)
 
 Vercel не видит репозиторий, пока его GitHub-приложение не получило доступ. Это настройка на стороне GitHub:
