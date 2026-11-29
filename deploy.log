@@ -36,7 +36,7 @@ Getting User settings...
 │ My.tt.accaunt235@gmail.com's Account │ 27984dc27e8bc3c7c661d371c9233e75 │
 └──────────────────────────────────────┴──────────────────────────────────┘
 🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-58-44_766.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-04-39_344.log"
 ::error::Список баз D1 недоступен — скорее всего нет права D1:Edit
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
@@ -80,8 +80,8 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-58-45_548.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-58-45_548.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-04-40_487.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-04-40_487.log"
 Базы poskontrol-v2 ещё нет — создаём
 Базы poskontrol-v2 ещё нет — создаём
 
@@ -121,29 +121,29 @@ Error: write EPIPE
 📎 It looks like you are authenticating Wrangler via a custom API token set in an environment variable.
 Please ensure it has the correct permissions for this operation.
 
+Getting User settings...
 📎 It looks like you are authenticating Wrangler via a custom API token set in an environment variable.
 Please ensure it has the correct permissions for this operation.
 
 Getting User settings...
-Getting User settings...
+ℹ️  The API Token is read from the CLOUDFLARE_API_TOKEN environment variable.
 ℹ️  The API Token is read from the CLOUDFLARE_API_TOKEN environment variable.
 👋 You are logged in with an Account API Token, associated with the account My.tt.accaunt235@gmail.com's Account.
-ℹ️  The API Token is read from the CLOUDFLARE_API_TOKEN environment variable.
 👋 You are logged in with an Account API Token, associated with the account My.tt.accaunt235@gmail.com's Account.
 ┌──────────────────────────────────────┬──────────────────────────────────┐
 │ Account Name                         │ Account ID                       │
 ├──────────────────────────────────────┼──────────────────────────────────┤
 │ My.tt.accaunt235@gmail.com's Account │ 27984dc27e8bc3c7c661d371c9233e75 │
 └──────────────────────────────────────┴──────────────────────────────────┘
-🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
 ┌──────────────────────────────────────┬──────────────────────────────────┐
 │ Account Name                         │ Account ID                       │
 ├──────────────────────────────────────┼──────────────────────────────────┤
 │ My.tt.accaunt235@gmail.com's Account │ 27984dc27e8bc3c7c661d371c9233e75 │
 └──────────────────────────────────────┴──────────────────────────────────┘
 🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-58-46_302.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-58-46_302.log"
+🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-04-41_519.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-04-41_519.log"
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
@@ -186,8 +186,8 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-58-50_088.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-58-50_088.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-04-45_640.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-04-45_640.log"
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
@@ -230,8 +230,8 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-58-53_837.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-58-53_837.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-04-49_825.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-04-49_825.log"
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
@@ -274,8 +274,8 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-58-57_587.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-58-57_587.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-04-53_484.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-04-53_484.log"
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
@@ -318,8 +318,8 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-59-01_297.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-59-01_297.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-04-57_571.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-04-57_571.log"
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
@@ -362,7 +362,7 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-59-05_061.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_11-59-05_061.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-05-01_639.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-11-29_12-05-01_639.log"
 ::error::Не удалось получить database_id для poskontrol-v2
 ::error::Не удалось получить database_id для poskontrol-v2
