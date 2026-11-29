@@ -1,12 +1,12 @@
 {
-  "checkedAt": "2026-11-29T12:46:00Z",
+  "checkedAt": "2026-11-29T12:56:19Z",
   "url": "https://pos-system.my-tt-accaunt235.workers.dev",
   "healthHttp": 200,
   "health": {
     "ok": true,
     "app": "POS Контроль API",
     "version": "1.0.0",
-    "time": 1795956360486,
+    "time": 1795956979557,
     "users": 70,
     "hasSecret": true,
     "db": true,
@@ -35,140 +35,182 @@
     "ok": [
       {
         "username": "owner",
-        "role": "admin"
+        "role": "admin",
+        "points": 0
       },
       {
         "username": "yerkenaz_1",
-        "role": "seller"
+        "role": "seller",
+        "points": 2
       },
       {
         "username": "veronika_",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "alina",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "kamillagips",
-        "role": "seller"
+        "role": "seller",
+        "points": 2
       },
       {
         "username": "aissulu_04",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "qaraqat",
-        "role": "seller"
+        "role": "seller",
+        "points": 2
       },
       {
         "username": "allina",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "nurdana",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "fatimagips",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "200730",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "kazimoldir",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "erkenur",
-        "role": "seller"
+        "role": "seller",
+        "points": 0
       },
       {
         "username": "ulpandostanova",
-        "role": "seller"
+        "role": "seller",
+        "points": 0
       },
       {
         "username": "aruzhka",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "snezhanass",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "saltanat",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "shakhnaz6",
-        "role": "seller"
+        "role": "seller",
+        "points": 2
       },
       {
         "username": "dashaa",
-        "role": "seller"
+        "role": "seller",
+        "points": 2
       },
       {
         "username": "adikona",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "dashaaa",
-        "role": "seller"
+        "role": "seller",
+        "points": 2
       },
       {
         "username": "arina1",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "karlygash_04",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "testus",
-        "role": "seller"
+        "role": "seller",
+        "points": 0
       },
       {
         "username": "nurdana_2",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "adiya_a04",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "fatimagipss",
-        "role": "seller"
+        "role": "seller",
+        "points": 0
       },
       {
         "username": "neli17",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "neli08",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "inaoflow",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "aneli0818",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "tolganau",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       },
       {
         "username": "almina_04",
-        "role": "seller"
+        "role": "seller",
+        "points": 0
       },
       {
         "username": "kamilla0",
-        "role": "seller"
+        "role": "seller",
+        "points": 1
       }
+    ],
+    "withoutPoints": [
+      "owner",
+      "erkenur",
+      "ulpandostanova",
+      "testus",
+      "fatimagipss",
+      "almina_04"
     ],
     "failed": [],
     "codes": {
@@ -370,7 +412,7 @@
     "ok": true,
     "app": "POS Контроль API",
     "version": "1.0.0",
-    "time": 1795956375747,
+    "time": 1795956998157,
     "users": 70,
     "hasSecret": true
   }
