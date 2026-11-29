@@ -1,19 +1,49 @@
 адрес: https://pos-system.my-tt-accaunt235.workers.dev
-время: 2026-11-29T12:52:53Z
-{"ok":true,"app":"POS Контроль API","version":"1.0.0","time":1795956769857,"users":70,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health"],"bindings":["DB","INIT_KEY","JWT_SECRET"]}
+время: 2026-11-29T12:54:01Z
+{"ok":true,"app":"POS Контроль API","version":"1.0.0","time":1795956839044,"users":70,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health"],"bindings":["DB","INIT_KEY","JWT_SECRET"]}
 {"error":"Неверный ключ инициализации"}
 
 
-file:///home/runner/work/POS-SYSTEM/POS-SYSTEM/scripts/sync-points.mjs:16
-const fs = require('fs');
-           ^
-
-ReferenceError: require is not defined in ES module scope, you can use import instead
-    at file:///home/runner/work/POS-SYSTEM/POS-SYSTEM/scripts/sync-points.mjs:16:12
-    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)
-    at async node:internal/modules/esm/loader:647:26
-    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
-
-Node.js v24.22.3
+заготовок в seed.sql: 34
+режим: только план
+ответ: HTTP 200
+к переносу: 28, применено: 0
+  yerkenaz_1 ← yerkenaz_2 (Еркеназ): 2 точ.
+  veronika_ ← veronika_1 (Вероника): 1 точ.
+  alina ← alina_ (Шойнова Алина): 1 точ.
+  kamillagips ← kamillagips_ (Kamillagips): 2 точ.
+  aissulu_04 ← aissulu_4 (Aissulu): 1 точ.
+  qaraqat ← qaraqat_ (Каракат Шындаулет): 2 точ.
+  allina ← angelina (Ангелина): 1 точ.
+  nurdana ← nurdana_0 (Нурдана Калыбай): 1 точ.
+  fatimagips ← fatimagips_ (Фатима): 1 точ.
+  200730 ← 2007300 (Айнэлля Нагметова): 1 точ.
+  kazimoldir ← kazimoldir_ (қази мөлдір): 1 точ.
+  aruzhka ← aruzhka_1 (Аружан Мараткызы): 1 точ.
+  snezhanass ← snezhanas (Снежана Иванюк): 1 точ.
+  saltanat ← saltanat_2 (Салтанат Дияс): 1 точ.
+  shakhnaz6 ← shakhnaz (Шахназ Акуан): 2 точ.
+  dashaa ← dasha (Дарья): 2 точ.
+  adikona ← adikonaa (Адия): 1 точ.
+  dashaaa ← dasha (Дарья): 2 точ.
+  arina1 ← arina_t (Арина Турланова): 1 точ.
+  karlygash_04 ← karlygash_4 (karlygash): 1 точ.
+  nurdana_2 ← nurdana_1 (Нурдана): 1 точ.
+  adiya_a04 ← adiya_a0 (Адия Адилбай): 1 точ.
+  neli17 ← neli_04 (Айнэлля): 1 точ.
+  neli08 ← neli09 (Neli08): 1 точ.
+  inaoflow ← inaoflow_1 (Инабат Русланкызы): 1 точ.
+  aneli0818 ← aneli0819 (Aneli0818): 1 точ.
+  tolganau ← tolganau_2 (tolganau): 1 точ.
+  kamilla0 ← kamilla04 (Камилла Касымканкызы): 1 точ.
+без пары (назначить вручную): 7
+  erkenur — Еркенұр Ерсайын
+  ulpandostanova — Ulpan Dostanova
+  testus — ТЕСТОВЫЙ ПОЛЬЗОВАТЕЛЬ
+  fatimagipss — Артур фатима
+  almina_04 — almina issanova
+  testus — ТЕСТОВЫЙ ПОЛЬЗОВАТЕЛЬ
+  owner — owner
+уже с точками: 0
 
 
