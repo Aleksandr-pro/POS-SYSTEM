@@ -74,6 +74,7 @@
       roleMismatch +
       (st.error ? '<div class="form-note warn">' + icon('alert', 15) + '<span>' + esc(st.error) + '</span></div>' : '') +
       '<label class="check" style="margin-top:4px"><input type="checkbox" id="srvAuto"' + (st.autoSync ? ' checked' : '') + '><span>Синхронизировать автоматически</span></label>' +
+      '<label class="check"><input type="checkbox" id="srvReadOnly"' + (st.readOnly ? ' checked' : '') + '><span>Только чтение — ничего не отправлять на сервер</span></label>' +
       '<div class="flex gap-8 wrap">' +
         '<button type="button" class="btn btn-primary" id="srvSync">' + icon('sync', 16) + ' Синхронизировать</button>' +
         '<button type="button" class="btn btn-secondary" id="srvTest">' + icon('cloud', 16) + ' Проверить связь</button>' +
@@ -190,6 +191,15 @@
     if (auto) auto.addEventListener('change', function () {
       api.saveServerConfig({ autoSync: this.checked });
       toast(this.checked ? 'Автосинхронизация включена' : 'Автосинхронизация выключена', 'info');
+    });
+
+    var readOnly = root.querySelector('#srvReadOnly');
+    if (readOnly) readOnly.addEventListener('change', function () {
+      var on = this.checked;
+      api.saveServerConfig({ readOnly: on });
+      note(on
+        ? 'Только чтение: данные с сервера приходят, а с устройства на сервер ничего не уходит.'
+        : 'Отправка данных на сервер снова включена.', 'info');
     });
 
     var off = root.querySelector('#srvOff');
@@ -1195,10 +1205,12 @@
                 '<div class="divider" style="margin:6px 0"></div>' +
                 '<div class="flex gap-8 wrap">' +
                   '<button type="button" class="btn btn-primary" id="backupDownload">' + icon('download', 16) + ' Скачать копию (JSON)</button>' +
+                  '<button type="button" class="btn btn-secondary" id="pullServer">' + icon('cloud', 16) + ' Взять данные с сервера</button>' +
                   '<button type="button" class="btn btn-secondary" id="backupUpload">' + icon('upload', 16) + ' Восстановить</button>' +
                   '<input type="file" id="backupFile" accept=".json,application/json" hidden>' +
                 '</div>' +
                 '<div class="form-note info">' + icon('shield', 15) + '<span>Резервная копия включает пользователей, продажи, склад, время и фотографии. Храните файл в безопасном месте — в нём есть хеши паролей.</span></div>' +
+                '<div class="form-note">' + icon('cloud', 15) + '<span><b>«Взять данные с сервера»</b> — заменяет данные на этом устройстве тем, что лежит на сервере (как на сайте). На сервер ничего не отправляется и ничего там не удаляется. Перед заменой сохраняется резервная копия на устройстве.</span></div>' +
               '</div>' +
 
               '<div class="card settings-section">' +
@@ -1341,6 +1353,43 @@
       }
 
       /* резервные копии */
+      var pullBtn = root.querySelector('#pullServer');
+      if (pullBtn) {
+        pullBtn.addEventListener('click', async function () {
+          if (!(window.POS_API && POS_API.isServerConfigured())) {
+            toast('Сначала подключите сервер в настройках', 'warn');
+            return;
+          }
+          var agree = await confirmDialog({
+            title: 'Взять данные с сервера?',
+            confirmText: 'Заменить данные',
+            message: 'Данные на этом устройстве будут <b>заменены</b> тем, что хранится на сервере — ' +
+              'то есть приложение станет таким же, как сайт.<br><br>' +
+              'На сервере <b>ничего не изменится</b>: ни удаления, ни добавления не отправляются. ' +
+              'Резервная копия текущих данных сохранится на устройстве.'
+          });
+          if (!agree) return;
+
+          setButtonBusy(pullBtn, true, 'Читаем сервер…');
+          try {
+            try {
+              localStorage.setItem('poskontrol_pull_backup', JSON.stringify(exportBackup()));
+            } catch (e) { /* места может не быть — не мешаем */ }
+
+            var res = await api.applyServerSnapshot();
+            var parts = [];
+            [['points', 'точки'], ['users', 'пользователи'], ['products', 'товары'], ['sales', 'продажи'], ['stock', 'склад']]
+              .forEach(function (pair) {
+                if (res.report[pair[0]] !== undefined) parts.push(pair[1] + ': ' + res.report[pair[0]]);
+              });
+            toast('Данные взяты с сервера — ' + parts.join(', '), 'success', 6000);
+            renderApp('settings', ctx.user);
+          } catch (err) {
+            toast('Не удалось: ' + err.message, 'error', 6000);
+            setButtonBusy(pullBtn, false);
+          }
+        });
+      }
       root.querySelector('#backupDownload').addEventListener('click', function () {
         var stamp = fmtDate(Date.now()).replace(/\./g, '-') + '_' + fmtTime(Date.now()).replace(':', '-');
         PosXlsx.downloadJson('pos_backup_' + stamp + '.json', exportBackup());
