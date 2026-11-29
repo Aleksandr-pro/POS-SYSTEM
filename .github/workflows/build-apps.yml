@@ -1,0 +1,130 @@
+# ============================================================================
+# Сборки приложения из текущего кода: APK для Android, ZIP сайта для iPhone,
+# один файл HTML для компьютера. По желанию — Windows.
+#
+# Зачем: сайт обновляется сам через Vercel, а APK/файлы нужно пересобирать.
+# Здесь это делает GitHub (в его ubuntu-образе уже есть JDK 17 и Android SDK),
+# а готовые файлы складываются в ветку server-status → папка artifacts/.
+# Поэтому из панели Vercel сборка не запускается и лимит деплоев не тратится.
+#
+# Запуск: Actions → «Сборки: APK, iPhone, HTML» → Run workflow.
+# Ссылки на файлы появятся в конце лога и в Step Summary.
+# ============================================================================
+name: "Сборки: APK, iPhone, HTML"
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия (например 3.6.1)'
+        type: string
+        default: '3.6.1'
+      windows:
+        description: 'Пробовать собрать Windows (.exe)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Версия и подготовка
+        run: |
+          VERSION="${{ inputs.version || '3.6.1' }}"
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          echo "APK=POS-Kontrol-${VERSION}.apk" >> $GITHUB_ENV
+          echo "ZIP=POS-Kontrol-${VERSION}-iOS.zip" >> $GITHUB_ENV
+          echo "HTML=POS-Контроль-${VERSION}.html" >> $GITHUB_ENV
+          echo "версия: $VERSION"
+
+      - name: Собрать веб-часть
+        run: |
+          cd app
+          python3 build.py
+          ls -lh dist/index.html | head -2
+
+      - name: Android SDK
+        run: |
+          export ANDROID_SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_SDK=$ANDROID_SDK" >> $GITHUB_ENV
+          echo "SDK: $ANDROID_SDK"
+          ls "$ANDROID_SDK" || true
+          if [ ! -d "$ANDROID_SDK/platforms/android-34" ]; then
+            echo "ставлю платформу android-34"
+            yes | "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" > /tmp/sdk.log 2>&1 || tail -5 /tmp/sdk.log
+          fi
+          ls "$ANDROID_SDK/platforms" || true
+          ls "$ANDROID_SDK/build-tools" || true
+
+      - name: Собрать APK
+        run: |
+          if [ -z "${ANDROID_SDK:-}" ]; then export ANDROID_SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"; fi
+          java -version 2>&1 | head -2
+          VERSION_NAME="$VERSION" bash app/android-build/build_apk.sh
+          ls -lh "app/dist/$APK"
+          sha256sum "app/dist/$APK"
+
+      - name: ZIP для iPhone и один HTML-файл
+        run: |
+          cd app
+          (cd ios-build && zip -qr "../dist/$ZIP" . -x '*.DS_Store')
+          cp dist/index.html "../builds/$HTML" 2>/dev/null || cp dist/index.html "dist/$HTML"
+          ls -lh "dist/$ZIP"
+          ls -lh "../builds/$HTML" 2>/dev/null || true
+
+      - name: Windows (.exe) — пробуем, ошибка не валит сборку
+        if: inputs.windows
+        continue-on-error: true
+        run: |
+          cd app/desktop
+          npm install --no-audit --no-fund > /tmp/npm-desktop.log 2>&1 || tail -5 /tmp/npm-desktop.log
+          npx electron-builder --win portable --x64 > /tmp/win.log 2>&1 || tail -20 /tmp/win.log
+          ls -lh release/ 2>/dev/null || echo "Windows-сборка не получилась (это не критично)"
+
+      - name: Опубликовать файлы в ветку server-status
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          git clone --depth 1 --branch server-status \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/status
+          mkdir -p /tmp/status/artifacts
+          cp "app/dist/$APK" /tmp/status/artifacts/
+          cp "app/dist/$ZIP" /tmp/status/artifacts/
+          if [ -f "builds/$HTML" ]; then cp "builds/$HTML" /tmp/status/artifacts/; fi
+          if ls app/desktop/release/*.exe >/dev/null 2>&1; then
+            for exe in app/desktop/release/*.exe; do cp "$exe" /tmp/status/artifacts/; done
+          fi
+          cd /tmp/status
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "сборки $VERSION" || echo "нечего коммитить"
+          git push origin server-status
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Сборки $VERSION" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          ls -lh artifacts/ | tail -6 | while read -r line; do
+            echo "- $line" >> $GITHUB_STEP_SUMMARY
+          done
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Скачать: https://github.com/${GITHUB_REPOSITORY}/tree/server-status/artifacts" >> $GITHUB_STEP_SUMMARY
+
+      - name: Сводка
+        if: always()
+        run: |
+          echo "=== Файлы в app/dist ==="
+          ls -lh app/dist 2>/dev/null | tail -5
+          echo "=== builds ==="
+          ls -lh builds 2>/dev/null | tail -3

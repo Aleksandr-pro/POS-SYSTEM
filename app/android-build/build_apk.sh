@@ -13,13 +13,27 @@ PROJECT="$(cd "$ROOT/.." && pwd)"
 if [ -z "${JAVA_HOME:-}" ]; then
   JAVA_HOME="$(ls -d /home/user/.cache/jdk/jdk-17* 2>/dev/null | head -1)"
 fi
-SDK="${ANDROID_SDK:-/home/user/.cache/android-sdk}"
-BT="$SDK/android-14"
-PLATFORM="$SDK/android-34/android.jar"
+# SDK берём из окружения (в CI это $ANDROID_HOME), иначе — из домашнего кэша сборки
+SDK="${ANDROID_SDK:-${ANDROID_HOME:-/home/user/.cache/android-sdk}}"
+
+# Каталог build-tools и платформы ищем сами: в разных SDK они названы по-разному
+# (android-14 против 34.0.0), а прибивать путь гвоздями — источник «не собирается».
+if [ -z "${BT:-}" ]; then
+  BT="$(ls -d "$SDK"/android-* "$SDK"/build-tools/* 2>/dev/null | sort -V | tail -1)"
+fi
+if [ -z "${PLATFORM:-}" ]; then
+  PLATFORM="$(ls -d "$SDK"/android-*/android.jar "$SDK"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -1)"
+fi
+if [ -z "${BT:-}" ] || [ -z "${PLATFORM:-}" ]; then
+  echo "Не найден Android SDK: BT='${BT:-}' PLATFORM='${PLATFORM:-}' (SDK=$SDK)" >&2
+  exit 1
+fi
 BUILD="$ROOT/build"
 OUT="$PROJECT/dist"
 MIN_SDK=23
-TARGET_SDK=34
+TARGET_SDK="${TARGET_SDK:-34}"
+VERSION_NAME="${VERSION_NAME:-3.6.1}"
+VERSION_CODE="${VERSION_CODE:-361}"
 
 export PATH="$JAVA_HOME/bin:$PATH"
 
@@ -54,8 +68,8 @@ echo "== 4. aapt2: линковка (манифест + ресурсы + assets)
   --java "$BUILD/gen" \
   --min-sdk-version $MIN_SDK \
   --target-sdk-version $TARGET_SDK \
-  --version-code 30 \
-  --version-name "3.4.12" \
+  --version-code "$VERSION_CODE" \
+  --version-name "$VERSION_NAME" \
   --auto-add-overlay \
   -v \
   "$BUILD/res.zip"
@@ -93,7 +107,7 @@ if [ ! -f "$KEYSTORE" ]; then
 fi
 
 echo "== 10. apksigner =="
-APK_NAME="POS-Kontrol-3.4.12.apk"
+APK_NAME="${APK_NAME:-POS-Kontrol-$VERSION_NAME.apk}"
 "$BT/apksigner" sign \
   --ks "$KEYSTORE" \
   --ks-key-alias poskontrol \
