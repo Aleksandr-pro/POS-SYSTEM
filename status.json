@@ -1,12 +1,12 @@
 {
-  "checkedAt": "2026-11-29T12:25:00Z",
+  "checkedAt": "2026-11-29T12:26:59Z",
   "url": "https://pos-system.my-tt-accaunt235.workers.dev",
   "healthHttp": 200,
   "health": {
     "ok": true,
     "app": "POS Контроль API",
     "version": "1.0.0",
-    "time": 1795955100795,
+    "time": 1795955219161,
     "users": 69,
     "hasSecret": true,
     "db": true,
@@ -28,5 +28,13 @@
   "alinaError": "",
   "ownerError": "Неверное имя пользователя или пароль",
   "ownerRole": "",
-  "content": null
+  "content": {
+    "http": 403,
+    "bytes": 729,
+    "users": 0,
+    "points": 0,
+    "logins": [],
+    "error": null,
+    "note": "bootstrap вернул пустой набор коллекций"
+  }
 }
