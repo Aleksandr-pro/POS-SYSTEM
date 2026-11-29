@@ -24,32 +24,71 @@ function ok(name, condition, extra) {
   else { failed++; console.log('  ✗ ' + name + (extra === undefined ? '' : ' — ' + JSON.stringify(extra))); }
 }
 
-/** Заглушка D1: запоминает запросы и умеет отвечать на countUsers */
+/** Заглушка D1: хранит записи в памяти и умеет отвечать на countUsers */
 function makeDB() {
   const log = [];
   const tables = new Set();
+  const users = [];
   let userRows = 0;
 
-  return {
+  const db = {
     log,
+    users,
     addUsers: (n) => { userRows += n; },
+    /** Положить запись пользователя напрямую, как будто она уже в базе */
+    addUser(id, record) {
+      users.push({ id: id, data: JSON.stringify(record) });
+      userRows++;
+    },
+    readUser(id) {
+      const row = users.find((item) => item.id === id);
+      return row ? JSON.parse(row.data) : null;
+    },
     prepare(sql) {
+      let args = [];
       return {
-        bind() { return this; },
+        bind(...values) { args = values; return this; },
         async run() {
           log.push(sql);
           if (/^create table/i.test(sql)) tables.add(sql.split(/\s+/)[2]);
           if (/insert into records/i.test(sql) && /'users'/i.test(sql)) userRows++;
+          if (/^update records set data=/i.test(sql)) {
+            const record = JSON.parse(args[0]);
+            const row = users.find((item) => item.id === args[2]);
+            if (row) row.data = JSON.stringify(record);
+          }
           return { success: true };
         },
-        async all() { return { results: [] }; },
+        async all() {
+          if (/from records/i.test(sql) && /collection='users'/i.test(sql)) {
+            let rows = users.slice();
+            if (/lower\(json_extract/.test(sql)) {
+              const wanted = String(args[0] || '').toLowerCase();
+              rows = rows.filter((row) => {
+                try { return String(JSON.parse(row.data).username || '').toLowerCase() === wanted; }
+                catch (e) { return false; }
+              });
+            }
+            return { results: rows };
+          }
+          return { results: [] };
+        },
         async first() {
           if (/count\(\*\)/i.test(sql)) return { n: userRows };
+          // поиск пользователя по логину (вход)
+          if (/lower\(json_extract/i.test(sql)) {
+            const wanted = String(args[0] || '').toLowerCase();
+            return users.find((row) => {
+              try { return String(JSON.parse(row.data).username || '').toLowerCase() === wanted; }
+              catch (e) { return false; }
+            }) || null;
+          }
           return null;
         }
       };
     }
   };
+  return db;
 }
 
 function makeEnv(db) {
@@ -222,6 +261,60 @@ function call(worker, env, path_, init) {
       const response = await call(worker, env, '/api/health');
       ok('привязка ' + name + ' тоже принимается', response.status === 200, name);
     }
+  }
+
+  console.log('\n9. Сброс пароля по ключу инициализации');
+  {
+    const db = makeDB();
+    // Дубль записи с другим паролем — так и было в живой базе: вход попадал в старую копию
+    db.addUser('user-owner-1', { id: 'user-owner-1', username: 'owner', fullName: 'Владелец', role: 'admin', pass: 'old-hash' });
+    db.addUser('user-owner-2', { id: 'user-owner-2', username: 'owner', fullName: 'Владелец', role: 'admin', pass: 'other-hash' });
+    const env = makeEnv(db);
+
+    const reset = await call(worker, env, '/api/init?key=' + INIT_KEY, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'set-password', username: 'owner', password: 'owner' })
+    });
+    const resetData = await reset.json();
+    ok('сброс пароля → 200', reset.status === 200, reset.status);
+    ok('обновлены все записи с этим логином', resetData.records === 2, resetData.records);
+    ok('обе копии получили новый хеш',
+      db.readUser('user-owner-1').pass === db.readUser('user-owner-2').pass &&
+      db.readUser('user-owner-1').pass !== 'old-hash');
+    ok('химия пароля в формате pbkdf2', String(db.readUser('user-owner-1').pass).indexOf('pbkdf2$') === 0);
+
+    const login = await call(worker, env, '/api/login', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'owner', password: 'owner' })
+    });
+    ok('после сброса вход работает', login.status === 200, login.status);
+
+    const wrong = await call(worker, env, '/api/login', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'owner', password: 'не-тот' })
+    });
+    ok('с неверным паролем не пускает', wrong.status === 401, wrong.status);
+
+    const unknown = await call(worker, env, '/api/init?key=' + INIT_KEY, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'set-password', username: 'нет-такого', password: 'x' })
+    });
+    ok('неизвестный логин → 404', unknown.status === 404, unknown.status);
+
+    const noKey = await call(worker, env, '/api/init', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'set-password', username: 'owner' })
+    });
+    ok('без ключа инициализации → 403', noKey.status === 403, noKey.status);
+
+    const list = await call(worker, env, '/api/init?key=' + INIT_KEY, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'list-users' })
+    });
+    const listData = await list.json();
+    ok('список логинов → 200', list.status === 200, list.status);
+    ok('в списке обе записи', listData.count === 2, listData.count);
+    ok('пароли в список не попадают', JSON.stringify(listData).indexOf('pbkdf2') === -1);
   }
 
   console.log('\n=== Итог: ' + passed + ' успешно, ' + failed + ' с ошибками ===');

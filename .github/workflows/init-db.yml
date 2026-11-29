@@ -1,18 +1,16 @@
 # ============================================================================
-# Заливка чистой базы через сам воркер — без Cloudflare API и без токена.
+# Работа с базой через сам воркер — без Cloudflare API и без токена.
 #
 # Нужна, когда у токена нет права D1 (Cloudflare отвечает Authentication error),
-# но воркер уже привязан к базе: SQL отправляется прямо воркеру, он выполняет
-# его через env.DB.
+# но воркер уже привязан к базе: запросы отправляются прямо воркеру, он сам
+# выполняет их через env.DB.
 #
-# Что делает:
-#   1. проверяет /api/health;
-#   2. отправляет schema.sql и seed.sql пачками на POST /api/init;
-#   3. печатает, сколько применилось и сколько сотрудников в базе;
-#   4. пробует вход alina/alina и owner/owner.
+# Что умеет:
+#   1. сбросить пароль любому логину (и всем дублям записи сразу);
+#   2. показать список логинов и ролей без паролей;
+#   3. залить чистую базу схемой и сотрудниками (на непустой базе — 409).
 #
 # Запуск: Actions → «База: залить схему и сотрудников» → Run workflow.
-# Повторный запуск безопасен: на непустой базе воркер отвечает 409.
 # ============================================================================
 name: "База: залить схему и сотрудников"
 
@@ -23,8 +21,20 @@ on:
         description: 'Адрес воркера'
         type: string
         default: 'https://pos-system.my-tt-accaunt235.workers.dev'
+      set_user:
+        description: 'Сбросить пароль этому логину (пусто — не сбрасывать)'
+        type: string
+        default: ''
+      set_pass:
+        description: 'Новый пароль для сброса'
+        type: string
+        default: ''
+      list_users:
+        description: 'Только показать логины из базы'
+        type: boolean
+        default: false
       force:
-        description: 'Выполнить даже если база не пустая (опасно)'
+        description: 'Заливать даже если база не пустая (опасно)'
         type: boolean
         default: false
 
@@ -56,12 +66,41 @@ jobs:
             exit 1
           fi
 
+      - name: Список логинов из базы
+        if: inputs.list_users && inputs.set_user == ''
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          curl -s -X POST "$URL/api/init?key=poskontrol-init-2026-11-29" \
+            -H 'content-type: application/json' -d '{"action":"list-users"}' \
+            -o /tmp/users.json
+          jq -r '"всего записей: \(.count)", (.users[] | "\(.role)\t\(.username)\t\(.id)\t\(.pointId // "без точки")")' /tmp/users.json
+
+      - name: Сбросить пароль
+        if: inputs.set_user != ''
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          USER_NAME="${{ inputs.set_user }}"
+          PASS="${{ inputs.set_pass || inputs.set_user }}"
+          CODE="$(jq -n --arg u "$USER_NAME" --arg p "$PASS" '{action:"set-password", username:$u, password:$p}' \
+            | curl -s -o /tmp/reset.json -w '%{http_code}' -X POST "$URL/api/init?key=poskontrol-init-2026-11-29" \
+              -H 'content-type: application/json' -d @- || echo 000)"
+          echo "сброс пароля «$USER_NAME»: HTTP $CODE"
+          cat /tmp/reset.json
+          echo ""
+          for pair in "$USER_NAME"; do
+            LOGIN_CODE="$(jq -n --arg u "$pair" --arg p "$PASS" '{username:$u, password:$p}' \
+              | curl -s -o /tmp/login.json -w '%{http_code}' -X POST "$URL/api/login" -H 'content-type: application/json' -d @- || echo 000)"
+            echo "вход «$pair» новым паролем: HTTP $LOGIN_CODE (роль $(jq -r '.user.role // "-"' /tmp/login.json 2>/dev/null))"
+          done
+
       - name: Залить схему и сотрудников
+        if: inputs.set_user == '' && !inputs.list_users
         run: |
           URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
           node scripts/db-init.mjs --url "$URL" --key "poskontrol-init-2026-11-29" ${{ inputs.force && '--force' || '' }}
 
       - name: Вход после заливки
+        if: inputs.set_user == '' && !inputs.list_users
         run: |
           URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
           for user in alina owner; do
@@ -83,6 +122,10 @@ jobs:
             cat /tmp/health.json 2>/dev/null
             echo ""
             cat /tmp/init.json 2>/dev/null
+            echo ""
+            cat /tmp/users.json 2>/dev/null
+            echo ""
+            cat /tmp/reset.json 2>/dev/null
             echo ""
           } > /tmp/init-log.txt
           bash scripts/publish-status.sh /tmp/init-log.txt init.log

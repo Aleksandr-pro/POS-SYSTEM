@@ -745,7 +745,18 @@ async function handleInit(request, env) {
   if (!env.DB) return json({ error: 'Не подключена база D1 (binding DB)' }, 500);
 
   const body = await request.json().catch(function () { return null; });
-  if (!body || !Array.isArray(body.statements)) {
+  if (!body) return json({ error: 'Некорректный запрос' }, 400);
+
+  // Сброс пароля по ключу инициализации: единственный способ вернуть вход,
+  // когда админский пароль забыт, а доступа к самой базе D1 нет.
+  if (body.action === 'set-password') {
+    return handleInitSetPassword(body, env);
+  }
+  if (body.action === 'list-users') {
+    return handleInitListUsers(env);
+  }
+
+  if (!Array.isArray(body.statements)) {
     return json({ error: 'Ожидается {"statements": ["SQL", …]}' }, 400);
   }
 
@@ -778,6 +789,66 @@ async function handleInit(request, env) {
     failed: failed,
     users: after
   }, failed.length ? 207 : 200);
+}
+
+
+/**
+ * Ставит пароль пользователю по ключу инициализации.
+ *
+ * Берёт ВСЕ записи с таким логином (в базе бывают дубли) — иначе вход может
+ * попасть в старую запись с другим паролем. Ровно так и вышло с owner:
+ * пароль сбрасывался на дубле.
+ */
+async function handleInitSetPassword(body, env) {
+  const username = String(body.username || '').trim();
+  const password = String(body.password || '');
+  if (!username || !password) {
+    return json({ error: 'Нужны username и password' }, 400);
+  }
+  const rows = await env.DB.prepare(
+    "SELECT id, data FROM records WHERE collection='users' AND lower(json_extract(data,'$.username'))=lower(?) AND deleted_at IS NULL"
+  ).bind(username).all();
+
+  const list = rows.results || [];
+  if (!list.length) return json({ error: 'Пользователь не найден', username: username }, 404);
+
+  const pass = await hashPassword(password, env);
+  let updated = 0;
+  const ids = [];
+  for (const row of list) {
+    let record;
+    try { record = JSON.parse(row.data); } catch (e) { continue; }
+    record.pass = pass;
+    record.updatedAt = nowMs();
+    await env.DB.prepare(
+      "UPDATE records SET data=?, updated_at=? WHERE collection='users' AND id=?"
+    ).bind(JSON.stringify(record), record.updatedAt, row.id).run();
+    updated++;
+    ids.push(row.id);
+  }
+  return json({ ok: true, username: username, records: updated, ids: ids });
+}
+
+/** Логины и роли без паролей — чтобы видеть, кто вообще есть в базе. */
+async function handleInitListUsers(env) {
+  const rows = await env.DB.prepare(
+    "SELECT id, data FROM records WHERE collection='users' AND deleted_at IS NULL ORDER BY id"
+  ).all();
+  const users = [];
+  for (const row of (rows.results || [])) {
+    try {
+      const record = JSON.parse(row.data);
+      users.push({
+        id: row.id,
+        username: record.username,
+        role: record.role,
+        fullName: record.fullName,
+        pointId: record.pointId || null,
+        pointIds: record.pointIds || []
+      });
+    } catch (e) { /* ignore */ }
+  }
+  return json({ ok: true, count: users.length, users: users });
 }
 
 /* ============================ роутер ============================ */
