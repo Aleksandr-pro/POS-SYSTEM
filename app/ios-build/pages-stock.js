@@ -405,7 +405,7 @@
       var rowsHtml = data.map(function (item) {
         var p = item.product, row = item.row;
         var qty = row ? row.qty : null;
-        var qtyCls = qty === null ? '' : (qty === 0 ? 'zero' : (qty <= 5 ? 'low' : ''));
+        var qtyCls = qty === null ? '' : (qty < 0 ? 'neg' : (qty === 0 ? 'zero' : (qty <= 5 ? 'low' : '')));
         return '<tr data-stock-row data-name="' + esc(p.name.toLowerCase()) + '" data-cat="' + esc(categoryName(p.categoryId).toLowerCase()) + '">' +
           '<td><div class="user-cell">' +
             '<div class="thumb" style="width:36px;height:36px;border-radius:9px;overflow:hidden;flex:0 0 auto;background:' + productGradient(p.name) + ';display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700">' +
@@ -433,7 +433,52 @@
         '</tr>';
       }).join('');
 
+      // сверка: касса ↔ склад за последние 30 дней (это тот самый случай «продано 2, списано 1»)
+      var auditFrom = dayKey(addDays(new Date(), -29));
+      var auditTo = dayKey(new Date());
+      var audit = stockAudit({ pointId: pointId, fromKey: auditFrom, toKey: auditTo });
+      var auditProblems = audit.balance.length + audit.sold.length;
+      var auditList = [];
+      audit.sold.slice(0, 5).forEach(function (x) {
+        auditList.push('<li><b>' + esc(x.name) + '</b> — продано по чекам <b>' + fmtNumber(x.soldInSales) +
+          ' шт</b>, списано со склада ' + fmtNumber(x.deducted) + ' шт' +
+          (x.diff > 0 ? ' (не хватает списания на ' + fmtNumber(x.diff) + ')' : ' (лишнее списание на ' + fmtNumber(-x.diff) + ')') + '</li>');
+      });
+      audit.balance.slice(0, 5).forEach(function (x) {
+        auditList.push('<li><b>' + esc(x.name) + '</b> — остаток ' + fmtNumber(x.qty) + ' шт, по журналу движений ' +
+          fmtNumber(x.ledger) + ' шт</li>');
+      });
+      if (audit.negative.length) {
+        auditList.push('<li>Минус на складе: <b>' + audit.negative.length + '</b> поз. — ' +
+          audit.negative.slice(0, 3).map(function (x) { return esc(x.name) + ' (' + x.qty + ')'; }).join(', ') +
+          (audit.negative.length > 3 ? ' и ещё ' + (audit.negative.length - 3) : '') +
+          '. Минус значит, что товар продали, а прихода не было — добавьте поставку или инвентаризацию.</li>');
+      }
+      var auditCard =
+        '<div class="card" style="margin-bottom:16px">' +
+          '<div class="card-head" style="padding-bottom:10px">' +
+            '<div><h3 style="display:flex;align-items:center;gap:8px">' +
+              (auditProblems
+                ? '<span style="color:var(--danger)">' + icon('alert', 18) + '</span> Сверка склада с кассой: есть расхождения'
+                : '<span style="color:var(--success, #16a34a)">' + icon('check', 18) + '</span> Склад и касса сходятся') +
+            '</h3><div class="sub">' +
+              (auditProblems
+                ? 'Продано по чекам и списано со склада должно совпадать. Найдено: ' + audit.sold.length + ' по продажам, ' + audit.balance.length + ' по остаткам.'
+                : 'Продажи, списания и остатки совпадают за ' + fmtDate(parseDayKey(auditFrom)) + ' — ' + fmtDate(parseDayKey(auditTo)) + '.') +
+            '</div></div>' +
+            (auditProblems && user.role === 'admin'
+              ? '<button type="button" class="btn btn-secondary btn-sm" id="stockAuditFix">' + icon('check', 15) + ' Исправить</button>'
+              : '') +
+          '</div>' +
+          (auditList.length
+            ? '<div class="card-body" style="padding-top:0"><ul class="audit-list small">' + auditList.join('') + '</ul>' +
+              (user.role !== 'admin' ? '<div class="form-note" style="margin-top:10px">' + icon('info', 15) + '<span>Исправляет администратор: он дополнит журнал движений, чтобы склад совпал с продажами.</span></div>' : '') +
+              '</div>'
+            : '') +
+        '</div>';
+
       container.innerHTML =
+        auditCard +
         '<div class="kpi-inline" style="margin-bottom:16px">' +
           '<div class="kpi-mini"><div class="l">Позиций на учёте</div><div class="v">' + s.positions + ' <span class="tiny muted">из ' + s.products + '</span></div></div>' +
           '<div class="kpi-mini"><div class="l">Всего единиц</div><div class="v">' + fmtNumber(s.total) + ' шт</div></div>' +
@@ -496,6 +541,21 @@
         container.querySelectorAll('[data-stock-row]').forEach(function (tr) {
           var hay = tr.getAttribute('data-name') + ' ' + tr.getAttribute('data-cat');
           tr.style.display = hay.indexOf(q) === -1 ? 'none' : '';
+        });
+      });
+      var auditFixBtn = container.querySelector('#stockAuditFix');
+      if (auditFixBtn) auditFixBtn.addEventListener('click', function () {
+        confirmDialog({
+          title: 'Исправить расхождения?',
+          message: 'В журнал движений будут добавлены корректирующие записи: недостающие списания по проданным товарам и выравнивание остатков. Существующие продажи и их суммы не меняются.',
+          confirmText: 'Исправить',
+          danger: false
+        }).then(function (yesRes) {
+          if (!yesRes) return;
+          var res = stockRepair({ pointId: pointId, fromKey: dayKey(addDays(new Date(), -29)), toKey: dayKey(new Date()) }, user);
+          toast('Готово: выровнено остатков — ' + res.fixed + ', дописано списаний — ' + res.adjusted, 'success', 4500);
+          render();
+          onChanged();
         });
       });
       container.querySelectorAll('[data-edit]').forEach(function (btn) {

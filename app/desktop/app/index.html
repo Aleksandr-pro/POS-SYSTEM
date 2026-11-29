@@ -689,6 +689,14 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .stock-qty { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; }
 .stock-qty.low { color: var(--warning); }
 .stock-qty.zero { color: var(--danger); }
+.stock-qty.neg { color: var(--danger); }
+.stock-qty.neg::after { content: ' ⚠'; font-size: 12px; }
+
+/* Сверка склада с кассой */
+.audit-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.audit-list li { line-height: 1.5; }
+.audit-list b { font-weight: 600; }
+
 .stock-btns { display: inline-flex; gap: 3px; }
 .history-list { display: flex; flex-direction: column; }
 .history-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-bottom: 1px dashed var(--line-soft); font-size: 12.5px; }
@@ -1477,6 +1485,41 @@ input, select, textarea, button { -webkit-appearance: none; appearance: none; }
 .ios-install .cls { position: absolute; top: 8px; right: 8px; }
 .ios-install .go { margin-top: 8px; }
 @media (min-width: 1021px) { .ios-install { display: none; } }
+
+/* ---------- Мастер установки на iPhone ---------- */
+.ios-get {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px;
+  border-radius: 99px; border: 1px solid var(--primary); background: var(--primary-soft);
+  color: var(--primary-700); font-size: 12.5px; font-weight: 650; white-space: nowrap;
+}
+.ios-get:active { transform: scale(.97); }
+@media (min-width: 1021px) { .ios-get { display: none; } }
+
+.ios-steps { display: flex; flex-direction: column; gap: 12px; }
+.ios-step { display: flex; gap: 12px; align-items: flex-start; }
+.ios-step .num {
+  width: 26px; height: 26px; border-radius: 50%; flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
+  background: var(--primary); color: #fff; font-size: 13px; font-weight: 700;
+}
+.ios-step .t { font-size: 13.5px; font-weight: 650; color: var(--ink); }
+.ios-step .d { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-top: 2px; }
+.ios-address { background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: 12px; padding: 12px; }
+.ios-address .lbl { font-size: 11.5px; color: var(--muted); margin-bottom: 8px; }
+.ios-address .row { display: flex; gap: 8px; }
+.ios-address .input { flex: 1; min-width: 0; font-size: 13px; }
+
+/* рамка «это браузер, а не приложение» — только iOS Safari вне режима приложения */
+.ios-browser-bar { display: none; }
+@media (max-width: 1020px) {
+  .ios-browser-bar {
+    display: flex; align-items: center; gap: 9px; padding: 9px 12px;
+    background: var(--warning-soft); color: #8a5a00; font-size: 12px; line-height: 1.35;
+    border-bottom: 1px solid rgba(0,0,0,.05);
+  }
+  .ios-browser-bar .ic { flex: 0 0 auto; color: var(--warning); }
+  .ios-browser-bar b { color: #6b4400; }
+  .ios-browser-bar .x { margin-left: auto; color: #8a5a00; opacity: .7; padding: 2px; }
+}
 
 </style>
 </head>
@@ -3124,7 +3167,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.4.12',
+  version: '3.5.0',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -3530,8 +3573,8 @@ function cleanupExpiredData() {
     }
   });
   DB.stock.forEach(function (row) {
-    if (Array.isArray(row.history) && row.history.length > 150) {
-      row.history = row.history.slice(0, 150);
+    if (Array.isArray(row.history) && row.history.length > STOCK_HISTORY_LIMIT) {
+      stockTrimHistory(row);   // старые дельты уходят в baseQty — остаток не «прыгает»
       changed = true;
     }
   });
@@ -3911,67 +3954,126 @@ function stockRow(pointId, productId) {
   return DB.stock.find(function (r) { return r.pointId === pointId && r.productId === productId; }) || null;
 }
 
-function setStockQty(pointId, productId, qty, note, actor, at) {
-  qty = Math.max(0, Math.round(Number(qty) || 0));
-  var stamp = Number(at) || Date.now();
+/* ============================================================
+   Журнал движений склада — единственный источник истины.
+
+   Правило: остаток меняется ТОЛЬКО через stockApply(). Дельта применяется точно,
+   остаток может уйти в минус — это честный дефицит, а не «тихо потерянная единица».
+   Раньше продажа двух штук при остатке 1 списывала одну и писала в журнал две —
+   отсюда и расхождения «в жизни продано 2, а программа говорит 1».
+
+   Инвариант строки склада:
+     row.qty === (row.baseQty || 0) + сумма всех row.history[].delta
+   При обрезке длинного журнала старые дельты складываются в baseQty, поэтому
+   инвариант держится всегда.
+   ============================================================ */
+var STOCK_HISTORY_LIMIT = 2000;
+
+function stockLedgerSum(row) {
+  var sum = 0;
+  var hist = row && row.history ? row.history : [];
+  for (var i = 0; i < hist.length; i++) sum += (Number(hist[i].delta) || 0);
+  return sum;
+}
+
+/** Расхождение между остатком и журналом. Должно быть 0. */
+function stockBalanceDiff(row) {
+  if (!row) return 0;
+  return (Number(row.qty) || 0) - ((Number(row.baseQty) || 0) + stockLedgerSum(row));
+}
+
+/** Обрезка журнала с сохранением суммы: старые дельты уходят в baseQty. */
+function stockTrimHistory(row) {
+  if (!row || !row.history || row.history.length <= STOCK_HISTORY_LIMIT) return;
+  var dropped = row.history.slice(STOCK_HISTORY_LIMIT);
+  var sum = 0;
+  for (var i = 0; i < dropped.length; i++) sum += (Number(dropped[i].delta) || 0);
+  row.baseQty = (Number(row.baseQty) || 0) + sum;
+  row.history = row.history.slice(0, STOCK_HISTORY_LIMIT);
+}
+
+/**
+ * Однократная миграция старых данных: у строк склада нет baseQty (входящего остатка),
+ * поэтому восстанавливаем его из остатка и журнала — так инвариант начинает держаться
+ * и дальше любые расхождения уже видны сверкой.
+ */
+function migrateStockLedger() {
+  var changed = 0;
+  (DB.stock || []).forEach(function (row) {
+    if (!Array.isArray(row.history)) row.history = [];
+    if (row.baseQty === undefined) {
+      row.baseQty = (Number(row.qty) || 0) - stockLedgerSum(row);
+      changed++;
+    }
+  });
+  if (changed) saveDB();
+  return changed;
+}
+
+/** Записать движение в журнал, не меняя остаток (используется только сверкой). */
+function stockAppendEntry(row, entry) {
+  row.history = Array.isArray(row.history) ? row.history : [];
+  row.history.unshift(entry);
+  stockTrimHistory(row);
+}
+
+/**
+ * Единственный способ изменить остаток.
+ * opts: { kind, note, by, at, saleId, supplyId, checkId, qtyAfter }
+ * kind: sale | sale-cancel | supply | supply-cancel | manual | check | repair
+ */
+function stockApply(pointId, productId, delta, opts) {
+  opts = opts || {};
+  var d = Math.round(Number(delta) || 0);
+  if (!d) return null;
   var row = stockRow(pointId, productId);
   if (!row) {
-    row = {
-      id: uid(),
-      pointId: pointId,
-      productId: productId,
-      qty: 0,
-      updatedAt: stamp,
-      history: []
-    };
+    row = { id: uid(), pointId: pointId, productId: productId, qty: 0, baseQty: 0, updatedAt: Date.now(), history: [] };
     DB.stock.push(row);
   }
-  var delta = qty - row.qty;
-  row.qty = qty;
-  row.updatedAt = stamp;
-  row.history = row.history || [];
-  row.history.unshift({
-    at: stamp,
-    delta: delta,
-    qtyAfter: qty,
-    note: note || (delta >= 0 ? 'Пополнение' : 'Списание'),
-    kind: 'manual',
-    by: actor ? actor.fullName : 'Система'
-  });
-  if (row.history.length > 150) row.history = row.history.slice(0, 150);
-  saveDB();
+  if (row.baseQty === undefined) row.baseQty = (Number(row.qty) || 0) - stockLedgerSum(row);
+  row.qty = (Number(row.qty) || 0) + d;
+  row.updatedAt = Date.now();
+  var entry = {
+    at: Number(opts.at) || Date.now(),
+    delta: d,
+    qtyAfter: opts.qtyAfter === undefined ? row.qty : Math.round(Number(opts.qtyAfter) || 0),
+    note: opts.note || (d >= 0 ? 'Пополнение' : 'Списание'),
+    kind: opts.kind || 'manual',
+    by: opts.by || 'Система'
+  };
+  if (opts.saleId) entry.saleId = opts.saleId;
+  if (opts.supplyId) entry.supplyId = opts.supplyId;
+  if (opts.checkId) entry.checkId = opts.checkId;
+  stockAppendEntry(row, entry);
   return row;
+}
+
+function setStockQty(pointId, productId, qty, note, actor, at) {
+  qty = Math.round(Number(qty) || 0);
+  var row = stockRow(pointId, productId);
+  var current = row ? (Number(row.qty) || 0) : 0;
+  var res = stockApply(pointId, productId, qty - current, {
+    kind: 'manual',
+    note: note || (qty >= current ? 'Пополнение' : 'Списание'),
+    by: actor ? actor.fullName : 'Система',
+    at: at
+  });
+  saveDB();
+  return res || row;
 }
 
 /* Движение остатка с типом: так фиксируются правки, сделанные прямо в отчёте склада */
 function stockMove(pointId, productId, delta, note, kind, actor, at, qtyAfterOverride) {
-  delta = Math.round(Number(delta) || 0);
-  if (!delta) return null;
-  var row = stockRow(pointId, productId);
-  if (!row) {
-    row = { id: uid(), pointId: pointId, productId: productId, qty: 0, updatedAt: Date.now(), history: [] };
-    DB.stock.push(row);
-  }
-  var applied = delta;
-  var next = row.qty + delta;
-  if (next < 0) { applied = -row.qty; next = 0; }
-  if (!applied) return row;
-  row.qty = next;
-  row.updatedAt = Date.now();
-  row.history = row.history || [];
-  row.history.unshift({
-    at: Number(at) || Date.now(),
-    delta: applied,
-    // для правки «остатка вчера» в истории остаётся цифра на начало дня,
-    // хотя на складе уже другие движения
-    qtyAfter: qtyAfterOverride === undefined ? next : Math.round(Number(qtyAfterOverride) || 0),
-    note: note,
+  var res = stockApply(pointId, productId, delta, {
     kind: kind || 'manual',
-    by: actor ? actor.fullName : 'Система'
+    note: note,
+    by: actor ? actor.fullName : 'Система',
+    at: at,
+    qtyAfter: qtyAfterOverride
   });
-  if (row.history.length > 150) row.history = row.history.slice(0, 150);
   saveDB();
-  return row;
+  return res;
 }
 
 /**
@@ -4158,23 +4260,13 @@ function addSupply(data, actor) {
   };
 
   items.forEach(function (item) {
-    var row = stockRow(pointId, item.productId);
-    if (!row) {
-      row = { id: uid(), pointId: pointId, productId: item.productId, qty: 0, updatedAt: Date.now(), history: [] };
-      DB.stock.push(row);
-    }
-    row.qty = Math.max(0, row.qty + item.qty);
-    row.updatedAt = Date.now();
-    row.history = row.history || [];
-    row.history.unshift({
-      at: Date.now(),
-      delta: item.qty,
-      qtyAfter: row.qty,
+    stockApply(pointId, item.productId, item.qty, {
+      kind: 'supply',
       note: 'Поставка ' + code,
       by: supply.userName,
+      at: supply.createdAt,
       supplyId: supply.id
     });
-    if (row.history.length > 150) row.history = row.history.slice(0, 150);
   });
 
   DB.supplies.push(supply);
@@ -4186,20 +4278,12 @@ function deleteSupply(supplyId, actor) {
   var supply = DB.supplies.find(function (x) { return x.id === supplyId; });
   if (!supply) return false;
   supply.items.forEach(function (item) {
-    var row = stockRow(supply.pointId, item.productId);
-    if (!row) return;
-    var take = Math.min(row.qty, item.qty);
-    row.qty = Math.max(0, row.qty - item.qty);
-    row.updatedAt = Date.now();
-    row.history = row.history || [];
-    row.history.unshift({
-      at: Date.now(),
-      delta: -take,
-      qtyAfter: row.qty,
+    stockApply(supply.pointId, item.productId, -Math.abs(item.qty || 0), {
+      kind: 'supply-cancel',
       note: 'Отмена поставки ' + supply.code,
-      by: actor ? actor.fullName : 'Система'
+      by: actor ? actor.fullName : 'Система',
+      supplyId: supply.id
     });
-    if (row.history.length > 150) row.history = row.history.slice(0, 150);
   });
   DB.supplies = DB.supplies.filter(function (x) { return x.id !== supplyId; });
   if (window.POS_API) window.POS_API.markDeleted('supplies', supplyId);
@@ -4353,6 +4437,189 @@ function stockDayReport(pointId, dateKeyStr) {
   return stockPeriodReport(pointId, dateKeyStr, dateKeyStr);
 }
 
+/* ============================================================
+   СВЕРКА: касса ↔ склад.
+
+   Две проверки:
+   1) остаток строки склада против журнала движений (должно быть ровно 0);
+   2) по каждому товару за период: продано по чекам против списано со склада.
+   Вторая — та самая: «в жизни продано 2, а программа списала 1».
+   ============================================================ */
+
+function isSaleStockMove(h) {
+  if (!h) return false;
+  if (h.kind === 'sale' || h.kind === 'sale-repair') return true;
+  if (h.saleId && (h.delta || 0) < 0) return true;
+  return /^Продажа\s*#/.test(String(h.note || ''));
+}
+
+function isSaleCancelStockMove(h) {
+  if (!h) return false;
+  if (h.kind === 'sale-cancel') return true;
+  return /^Отмена продажи|^Удаление продажи/.test(String(h.note || ''));
+}
+
+/** opts: { pointId, fromKey, toKey } — без pointId проверяются все точки */
+/* ---------- Слияние строк склада при синхронизации ----------
+   Раньше при синхронизации «побеждала» запись с большим updatedAt: устройство со старыми
+   данными могло затереть чужие списания, и остаток «сам» менялся.
+   Теперь строки сливаются по журналу движений: движения объединяются, остаток
+   пересчитывается из журнала. Одинаковые движения (по продаже/поставке) не дублируются. */
+
+function stockMoveKey(h) {
+  if (!h) return '';
+  if (h.saleId) return 'sale:' + h.saleId + ':' + (Number(h.delta) || 0);
+  if (h.supplyId) return 'supply:' + h.supplyId + ':' + (Number(h.delta) || 0);
+  return 'm:' + (Number(h.at) || 0) + ':' + (Number(h.delta) || 0) + ':' + (h.kind || '') + ':' + (h.note || '');
+}
+
+function mergeStockRows(local, incoming) {
+  var base = Math.max(Number(local && local.baseQty) || 0, Number(incoming && incoming.baseQty) || 0);
+  var seen = {}, out = [];
+  function add(h) {
+    if (!h || !h.delta) return;
+    var k = stockMoveKey(h);
+    if (seen[k]) return;
+    seen[k] = 1;
+    out.push(h);
+  }
+  ((incoming && incoming.history) || []).forEach(add);
+  ((local && local.history) || []).forEach(add);
+  out.sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); });
+  var sum = 0;
+  out.forEach(function (h) { sum += Number(h.delta) || 0; });
+
+  var row = Object.assign({}, local || {}, incoming || {});
+  row.baseQty = base;
+  row.history = out;
+  row.qty = base + sum;
+  row.updatedAt = Math.max(Number(local && local.updatedAt) || 0, Number(incoming && incoming.updatedAt) || 0);
+  stockTrimHistory(row);
+  return row;
+}
+
+function stockAudit(opts) {
+  opts = opts || {};
+  var pointId = opts.pointId || null;
+  var toKeyStr = opts.toKey || dayKey(new Date());
+  var fromKeyStr = opts.fromKey || toKeyStr;
+  var fromDate = startOfDay(parseDayKey(fromKeyStr) || new Date());
+  var toDate = endOfDay(parseDayKey(toKeyStr) || fromDate);
+  if (toDate < fromDate) { var sw = fromDate; fromDate = toDate; toDate = sw; }
+
+  var points = pointId ? [getPoint(pointId)] : DB.points.slice();
+  points = points.filter(Boolean);
+
+  var soldKey = {};
+  salesBetween(fromDate, toDate, pointId ? { pointId: pointId } : {}).forEach(function (s) {
+    if (s.cancelled) return;
+    (s.items || []).forEach(function (it) {
+      if (!it.productId) return;
+      var k = s.pointId + '|' + it.productId;
+      soldKey[k] = (soldKey[k] || 0) + Math.abs(it.qty || 0);
+    });
+  });
+
+  var movedKey = {}, balance = [], negative = [];
+  points.forEach(function (point) {
+    DB.stock.forEach(function (row) {
+      if (row.pointId !== point.id) return;
+      var product = getProduct(row.productId);
+      var name = product ? product.name : 'Товар удалён';
+      var diff = stockBalanceDiff(row);
+      if (diff) {
+        balance.push({
+          pointId: point.id, pointName: point.name,
+          productId: row.productId, name: name,
+          qty: Number(row.qty) || 0,
+          ledger: (Number(row.qty) || 0) - diff,
+          diff: diff
+        });
+      }
+      if ((Number(row.qty) || 0) < 0) {
+        negative.push({ pointId: point.id, pointName: point.name, productId: row.productId, name: name, qty: Number(row.qty) || 0 });
+      }
+      var net = 0;
+      (row.history || []).forEach(function (h) {
+        var at = Number(h.at) || 0;
+        if (at < fromDate || at > toDate) return;
+        if (isSaleStockMove(h)) net += -(Number(h.delta) || 0);
+        else if (isSaleCancelStockMove(h)) net -= Math.abs(Number(h.delta) || 0);
+      });
+      if (net) movedKey[point.id + '|' + row.productId] = (movedKey[point.id + '|' + row.productId] || 0) + net;
+    });
+  });
+
+  var sold = [], keys = {};
+  Object.keys(soldKey).forEach(function (k) { keys[k] = 1; });
+  Object.keys(movedKey).forEach(function (k) { keys[k] = 1; });
+  Object.keys(keys).forEach(function (k) {
+    var parts = k.split('|');
+    var byCash = soldKey[k] || 0;
+    var byStock = movedKey[k] || 0;
+    if (byCash === byStock) return;
+    var product = getProduct(parts[1]);
+    sold.push({
+      pointId: parts[0],
+      pointName: pointName ? pointName(parts[0]) : '',
+      productId: parts[1],
+      name: product ? product.name : 'Товар удалён',
+      soldInSales: byCash,
+      deducted: byStock,
+      diff: byCash - byStock
+    });
+  });
+
+  return {
+    ok: !balance.length && !sold.length,
+    from: dayKey(fromDate),
+    to: dayKey(toDate),
+    balance: balance,
+    sold: sold,
+    negative: negative
+  };
+}
+
+/**
+ * Починить найденные расхождения.
+ * 1) остаток не сходится с журналом → дописываем в журнал выравнивающую запись;
+ * 2) продано больше, чем списано → досписываем разницу (и наоборот — возвращаем).
+ */
+function stockRepair(opts, actor) {
+  opts = opts || {};
+  var audit = stockAudit(opts);
+  var fixed = 0, adjusted = 0;
+
+  audit.balance.forEach(function (item) {
+    var row = stockRow(item.pointId, item.productId);
+    if (!row) return;
+    stockAppendEntry(row, {
+      at: Date.now(),
+      delta: item.diff,
+      qtyAfter: row.qty,          // остаток не трогаем — приводим к нему журнал
+      note: 'Сверка: журнал приведён к остатку',
+      kind: 'repair',
+      by: actor ? actor.fullName : 'Система'
+    });
+    fixed++;
+  });
+
+  audit.sold.forEach(function (item) {
+    var note = item.diff > 0
+      ? 'Сверка: досписано ' + item.diff + ' шт (продажи без списания)'
+      : 'Сверка: возвращено ' + (-item.diff) + ' шт (списано больше, чем продано)';
+    stockApply(item.pointId, item.productId, -item.diff, {
+      kind: 'sale-repair',
+      note: note,
+      by: actor ? actor.fullName : 'Система'
+    });
+    adjusted++;
+  });
+
+  if (fixed || adjusted) saveDB();
+  return { fixed: fixed, adjusted: adjusted, audit: audit };
+}
+
 function suppliesBetween(from, to, opts) {
   opts = opts || {};
   return DB.supplies.filter(function (s) {
@@ -4441,23 +4708,18 @@ function createSale(data, actor) {
   };
   DB.sales.push(sale);
 
-  // списываем остатки там, где учёт ведётся
+  // списываем ровно столько, сколько продано, по каждой позиции чека
   sale.items.forEach(function (item) {
-    var row = stockRow(sale.pointId, item.productId);
-    if (row) {
-      row.qty = Math.max(0, row.qty - item.qty);
-      row.updatedAt = Date.now();
-      row.history = row.history || [];
-      row.history.unshift({
-        at: Date.now(),
-        delta: -item.qty,
-        qtyAfter: row.qty,
-        note: 'Продажа #' + sale.code,
-        by: actor.fullName
-      });
-      if (row.history.length > 150) row.history = row.history.slice(0, 150);
-    }
+    stockApply(sale.pointId, item.productId, -Math.abs(item.qty || 0), {
+      kind: 'sale',
+      note: 'Продажа #' + sale.code,
+      by: actor.fullName,
+      at: sale.createdAt,
+      saleId: sale.id
+    });
   });
+  sale.stockDeducted = true;
+  sale.stockRestored = false;
 
   saveDB();
   return sale;
@@ -4504,23 +4766,24 @@ function stockDeductAt(pointId, productId, qty, at, sale, actor) {
   var after = 0;
   hist.forEach(function (h) { if ((h.at || 0) >= at) after += (h.delta || 0); });
   var beforeQty = (row.qty || 0) - after;
-  var qtyAfter = Math.max(0, beforeQty - amount);
+  var qtyAfter = beforeQty - amount;   // без обрезки: минус честнее потерянной единицы
 
   hist.forEach(function (h) {
-    if ((h.at || 0) >= at) h.qtyAfter = Math.max(0, (h.qtyAfter || 0) + delta);
+    if ((h.at || 0) >= at) h.qtyAfter = (h.qtyAfter || 0) + delta;
   });
   hist.push({
     at: at,
     delta: delta,
     qtyAfter: qtyAfter,
     note: 'Продажа #' + sale.code + ' (внесена вручную)',
+    kind: 'sale',
     by: actor ? actor.fullName : '',
     saleId: sale.id
   });
   hist.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
-  if (hist.length > 150) hist = hist.slice(0, 150);
   row.history = hist;
-  row.qty = Math.max(0, (row.qty || 0) - amount);
+  stockTrimHistory(row);
+  row.qty = (row.qty || 0) - amount;
   row.updatedAt = Date.now();
   return true;
 }
@@ -4537,9 +4800,9 @@ function stockRestoreManualSale(sale) {
     var at = entry.at || sale.createdAt;
     row.history = row.history.filter(function (h) { return h !== entry; });
     row.history.forEach(function (h) {
-      if ((h.at || 0) >= at) h.qtyAfter = Math.max(0, (h.qtyAfter || 0) + amount);
+      if ((h.at || 0) >= at) h.qtyAfter = (h.qtyAfter || 0) + amount;
     });
-    row.qty = Math.max(0, (row.qty || 0) + amount);
+    row.qty = (row.qty || 0) + amount;
     row.updatedAt = Date.now();
   });
 }
@@ -4776,6 +5039,29 @@ function updateSale(saleId, patch, actor) {
   return { ok: true, sale: sale, change: change };
 }
 
+/** Вернуть на склад товары отменённой/удалённой продажи — ровно один раз. */
+function stockRestoreSale(sale, actor, reason) {
+  var restored = [];
+  if (!sale || sale.stockRestored) return restored;
+  if (sale.stockDeducted === false) {   // ручная продажа без списания — возвращать нечего
+    sale.stockRestored = true;
+    return restored;
+  }
+  (sale.items || []).forEach(function (item) {
+    var qty = Math.abs(item.qty || 0);
+    if (!qty) return;
+    stockApply(sale.pointId, item.productId, qty, {
+      kind: 'sale-cancel',
+      note: (reason || 'Отмена продажи') + ' #' + (sale.code || ''),
+      by: actor ? actor.fullName : 'Система',
+      saleId: sale.id
+    });
+    restored.push({ name: item.name, qty: qty });
+  });
+  sale.stockRestored = true;
+  return restored;
+}
+
 /**
  * Отмена продажи: запись не удаляется, остатки возвращаются на склад.
  */
@@ -4787,27 +5073,7 @@ function cancelSale(saleId, actor) {
     return { error: actor && actor.role === 'seller' ? 'Истекло время отмены (2 суток)' : 'Нет прав на отмену продажи' };
   }
 
-  var restored = [];
-  // ручная продажа задним числом склад не двигала — возвращать нечего
-  var manualNoStock = sale.manual && !sale.stockDeducted;
-  (sale.items || []).forEach(function (item) {
-    if (manualNoStock) return;
-    var row = stockRow(sale.pointId, item.productId);
-    if (!row) return;
-    row.qty += item.qty;
-    row.updatedAt = Date.now();
-    row.history = row.history || [];
-    row.history.unshift({
-      at: Date.now(),
-      delta: item.qty,
-      qtyAfter: row.qty,
-      note: 'Отмена продажи #' + (sale.code || ''),
-      by: actor ? actor.fullName : 'Система',
-      saleId: sale.id
-    });
-    if (row.history.length > 150) row.history = row.history.slice(0, 150);
-    restored.push({ name: item.name, qty: item.qty });
-  });
+  var restored = stockRestoreSale(sale, actor, 'Отмена продажи');
 
   sale.cancelled = true;
   sale.cancelledAt = Date.now();
@@ -4837,23 +5103,8 @@ function cancelSale(saleId, actor) {
 function deleteSale(saleId, restoreStock, actor) {
   var sale = DB.sales.find(function (s) { return s.id === saleId; });
   if (!sale) return;
-  if (restoreStock) {
-    sale.items.forEach(function (item) {
-      var row = stockRow(sale.pointId, item.productId);
-      if (row) {
-        row.qty += item.qty;
-        row.updatedAt = Date.now();
-        row.history = row.history || [];
-        row.history.unshift({
-          at: Date.now(),
-          delta: item.qty,
-          qtyAfter: row.qty,
-          note: 'Отмена продажи #' + (sale.code || ''),
-          by: actor ? actor.fullName : 'Система'
-        });
-      }
-    });
-  }
+  // возврат ровно один раз: если продажа уже отменена, второй раз склад не двигаем
+  if (restoreStock) stockRestoreSale(sale, actor, 'Удаление продажи');
   DB.sales = DB.sales.filter(function (s) { return s.id !== saleId; });
   if (window.POS_API) window.POS_API.markDeleted('sales', saleId);
   saveDB();
@@ -6694,7 +6945,9 @@ function mergePointInto(fromPoint, toPoint) {
     var target = stockRow(toPoint.id, row.productId);
     if (target && target.id !== row.id) {
       target.qty += row.qty;
-      target.history = (target.history || []).concat(row.history || []).sort(function (a, b) { return b.at - a.at; }).slice(0, 150);
+      target.baseQty = (Number(target.baseQty) || 0) + (Number(row.baseQty) || 0);
+      target.history = (target.history || []).concat(row.history || []).sort(function (a, b) { return b.at - a.at; });
+      stockTrimHistory(target);
       target.updatedAt = stamp;
       drop.push(row.id);
     } else {
@@ -6964,6 +7217,7 @@ function initCore() {
   cleanupLegacyDemoData();
   ensureTimestamps();
   ensureSaleChanges();
+  migrateStockLedger();
   migrateLegacyPointNames();
   migrateUnassignedProducts();
   initTheme();
@@ -7250,6 +7504,10 @@ if (typeof module !== 'undefined' && module.exports) {
           var fresh = Object.assign({}, incoming);
           if (collection === 'users' && !fresh.pass) fresh.pass = null;
           DB[collection].push(fresh);
+          applied++;
+        } else if (collection === 'stock' && typeof mergeStockRows === 'function') {
+          // склад: объединяем журнал движений, остаток пересчитываем из него
+          DB[collection][existing.index] = mergeStockRows(existing.row, incoming);
           applied++;
         } else {
           var localStamp = existing.row.updatedAt || existing.row.createdAt || 0;
@@ -11254,7 +11512,7 @@ window.addEventListener('pos:storage-error', function () {
       var rowsHtml = data.map(function (item) {
         var p = item.product, row = item.row;
         var qty = row ? row.qty : null;
-        var qtyCls = qty === null ? '' : (qty === 0 ? 'zero' : (qty <= 5 ? 'low' : ''));
+        var qtyCls = qty === null ? '' : (qty < 0 ? 'neg' : (qty === 0 ? 'zero' : (qty <= 5 ? 'low' : '')));
         return '<tr data-stock-row data-name="' + esc(p.name.toLowerCase()) + '" data-cat="' + esc(categoryName(p.categoryId).toLowerCase()) + '">' +
           '<td><div class="user-cell">' +
             '<div class="thumb" style="width:36px;height:36px;border-radius:9px;overflow:hidden;flex:0 0 auto;background:' + productGradient(p.name) + ';display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700">' +
@@ -11282,7 +11540,52 @@ window.addEventListener('pos:storage-error', function () {
         '</tr>';
       }).join('');
 
+      // сверка: касса ↔ склад за последние 30 дней (это тот самый случай «продано 2, списано 1»)
+      var auditFrom = dayKey(addDays(new Date(), -29));
+      var auditTo = dayKey(new Date());
+      var audit = stockAudit({ pointId: pointId, fromKey: auditFrom, toKey: auditTo });
+      var auditProblems = audit.balance.length + audit.sold.length;
+      var auditList = [];
+      audit.sold.slice(0, 5).forEach(function (x) {
+        auditList.push('<li><b>' + esc(x.name) + '</b> — продано по чекам <b>' + fmtNumber(x.soldInSales) +
+          ' шт</b>, списано со склада ' + fmtNumber(x.deducted) + ' шт' +
+          (x.diff > 0 ? ' (не хватает списания на ' + fmtNumber(x.diff) + ')' : ' (лишнее списание на ' + fmtNumber(-x.diff) + ')') + '</li>');
+      });
+      audit.balance.slice(0, 5).forEach(function (x) {
+        auditList.push('<li><b>' + esc(x.name) + '</b> — остаток ' + fmtNumber(x.qty) + ' шт, по журналу движений ' +
+          fmtNumber(x.ledger) + ' шт</li>');
+      });
+      if (audit.negative.length) {
+        auditList.push('<li>Минус на складе: <b>' + audit.negative.length + '</b> поз. — ' +
+          audit.negative.slice(0, 3).map(function (x) { return esc(x.name) + ' (' + x.qty + ')'; }).join(', ') +
+          (audit.negative.length > 3 ? ' и ещё ' + (audit.negative.length - 3) : '') +
+          '. Минус значит, что товар продали, а прихода не было — добавьте поставку или инвентаризацию.</li>');
+      }
+      var auditCard =
+        '<div class="card" style="margin-bottom:16px">' +
+          '<div class="card-head" style="padding-bottom:10px">' +
+            '<div><h3 style="display:flex;align-items:center;gap:8px">' +
+              (auditProblems
+                ? '<span style="color:var(--danger)">' + icon('alert', 18) + '</span> Сверка склада с кассой: есть расхождения'
+                : '<span style="color:var(--success, #16a34a)">' + icon('check', 18) + '</span> Склад и касса сходятся') +
+            '</h3><div class="sub">' +
+              (auditProblems
+                ? 'Продано по чекам и списано со склада должно совпадать. Найдено: ' + audit.sold.length + ' по продажам, ' + audit.balance.length + ' по остаткам.'
+                : 'Продажи, списания и остатки совпадают за ' + fmtDate(parseDayKey(auditFrom)) + ' — ' + fmtDate(parseDayKey(auditTo)) + '.') +
+            '</div></div>' +
+            (auditProblems && user.role === 'admin'
+              ? '<button type="button" class="btn btn-secondary btn-sm" id="stockAuditFix">' + icon('check', 15) + ' Исправить</button>'
+              : '') +
+          '</div>' +
+          (auditList.length
+            ? '<div class="card-body" style="padding-top:0"><ul class="audit-list small">' + auditList.join('') + '</ul>' +
+              (user.role !== 'admin' ? '<div class="form-note" style="margin-top:10px">' + icon('info', 15) + '<span>Исправляет администратор: он дополнит журнал движений, чтобы склад совпал с продажами.</span></div>' : '') +
+              '</div>'
+            : '') +
+        '</div>';
+
       container.innerHTML =
+        auditCard +
         '<div class="kpi-inline" style="margin-bottom:16px">' +
           '<div class="kpi-mini"><div class="l">Позиций на учёте</div><div class="v">' + s.positions + ' <span class="tiny muted">из ' + s.products + '</span></div></div>' +
           '<div class="kpi-mini"><div class="l">Всего единиц</div><div class="v">' + fmtNumber(s.total) + ' шт</div></div>' +
@@ -11345,6 +11648,21 @@ window.addEventListener('pos:storage-error', function () {
         container.querySelectorAll('[data-stock-row]').forEach(function (tr) {
           var hay = tr.getAttribute('data-name') + ' ' + tr.getAttribute('data-cat');
           tr.style.display = hay.indexOf(q) === -1 ? 'none' : '';
+        });
+      });
+      var auditFixBtn = container.querySelector('#stockAuditFix');
+      if (auditFixBtn) auditFixBtn.addEventListener('click', function () {
+        confirmDialog({
+          title: 'Исправить расхождения?',
+          message: 'В журнал движений будут добавлены корректирующие записи: недостающие списания по проданным товарам и выравнивание остатков. Существующие продажи и их суммы не меняются.',
+          confirmText: 'Исправить',
+          danger: false
+        }).then(function (yesRes) {
+          if (!yesRes) return;
+          var res = stockRepair({ pointId: pointId, fromKey: dayKey(addDays(new Date(), -29)), toKey: dayKey(new Date()) }, user);
+          toast('Готово: выровнено остатков — ' + res.fixed + ', дописано списаний — ' + res.adjusted, 'success', 4500);
+          render();
+          onChanged();
         });
       });
       container.querySelectorAll('[data-edit]').forEach(function (btn) {
@@ -15377,6 +15695,9 @@ window.addEventListener('pos:storage-error', function () {
               '<div class="topbar-crumb">POS Контроль · ' + roleLabel(user.role) + '</div></div>' +
           '</div>' +
           '<div class="topbar-right">' +
+            (isIOS() && !isStandalone()
+              ? '<button type="button" class="ios-get" id="iosGetBtn" title="Установить на iPhone">' + icon('download', 15) + ' Установить</button>'
+              : '') +
             '<button type="button" class="topbar-search" id="globalSearch" title="Поиск по системе (Ctrl+K)">' +
               icon('search', 16) + '<span>Поиск по системе</span><span class="kbd-hint">Ctrl K</span>' +
             '</button>' +
@@ -15392,6 +15713,11 @@ window.addEventListener('pos:storage-error', function () {
             '</button>' +
           '</div>' +
         '</header>' +
+        ((isIOS() && !isStandalone())
+          ? '<div class="ios-browser-bar" id="iosBar">' + icon('info', 15) +
+              '<span>Вы в <b>Safari</b>. Чтобы приложение открывалось как обычное — <b>«Поделиться» → «На экран „Домой“»</b>.</span>' +
+              '<button type="button" class="x" id="iosBarX" aria-label="Скрыть">' + icon('x', 14) + '</button></div>'
+          : '') +
         '<div id="pageRoot"></div>' +
       '</div>' +
       '<nav class="bottomnav">' + bottomItems +
@@ -15669,10 +15995,15 @@ window.addEventListener('pos:storage-error', function () {
         '<div class="ttl">Установить на iPhone</div>' +
         '<div class="txt">В Safari нажмите <b>«Поделиться»</b> (квадрат со стрелкой вверх) → ' +
           '<b>«На экран „Домой“»</b>. Приложение откроется без адресной строки и будет работать без интернета.</div>' +
+        '<button type="button" class="btn btn-secondary btn-sm go" id="iosHintGuide">Показать с картинками</button>' +
       '</div>' +
       '<button type="button" class="icon-btn cls" id="iosHintClose" aria-label="Закрыть">' + icon('x', 16) + '</button>';
     document.body.appendChild(box);
 
+    box.querySelector('#iosHintGuide').addEventListener('click', function () {
+      box.remove();
+      openIOSGuide();
+    });
     box.querySelector('#iosHintClose').addEventListener('click', function () {
       try { localStorage.setItem('poskontrol_ios_hint', 'off'); } catch (e) {}
       box.remove();
@@ -15696,6 +16027,56 @@ window.addEventListener('pos:storage-error', function () {
     }, 30 * 60 * 1000);
   }
 
+  /* ---------- iPhone: страница-инструкция и рамка в браузере ---------- */
+  function isAndroid() { return /Android/i.test(navigator.userAgent || ''); }
+
+  function openIOSGuide() {
+    var android = isAndroid();
+    var steps = [
+      { n: '1', t: 'Откройте эту ссылку в Safari', d: 'Именно Safari. Из Chrome, Telegram или WhatsApp добавление не работает — откройте ссылку ещё раз через Safari.' },
+      { n: '2', t: 'Нажмите кнопку «Поделиться»', d: 'Квадрат со стрелкой вверх — внизу по центру экрана. На iPad — вверху справа.' },
+      { n: '3', t: 'Выберите «На экран „Домой“»', d: 'Пролистайте список вниз. Если пункта нет — прокрутите ещё, он почти в самом низу.' },
+      { n: '4', t: 'Нажмите «Добавить»', d: 'На рабочем столе появится иконка POS Контроль. Открывайте приложение только через неё.' }
+    ];
+    var body =
+      '<div class="form-note info" style="margin-bottom:14px">' + icon('info', 15) +
+        '<span>После добавления на экран «Домой» приложение открывается на весь экран, без адресной строки, и работает без интернета.</span>' +
+      '</div>' +
+      '<div class="ios-steps">' + steps.map(function (st) {
+        return '<div class="ios-step"><span class="num">' + st.n + '</span><div><div class="t">' + st.t + '</div><div class="d">' + st.d + '</div></div></div>';
+      }).join('') + '</div>' +
+      (android
+        ? '<div class="form-note warn" style="margin-top:12px">' + icon('alert', 15) +
+            '<span>Вы открыли с Android или компьютера. Инструкция для iPhone — на телефоне Apple. На Android ставится APK-файл, на компьютере — .exe.</span></div>'
+        : '') +
+      '<div class="ios-address" style="margin-top:14px"><div class="lbl">Адрес приложения — скопируйте и пришлите сотрудникам</div>' +
+        '<div class="row"><input class="input" id="iosAddr" readonly value="' + esc(location.origin + location.pathname) + '">' +
+        '<button type="button" class="btn btn-secondary" id="iosCopy">' + icon('download', 15) + ' Копировать</button></div></div>';
+
+    openModal({
+      title: 'Установить на iPhone',
+      subtitle: 'Четыре шага — один раз',
+      size: 'md',
+      body: body,
+      footer: '<button type="button" class="btn btn-primary" data-close>Понятно</button>',
+      onMount: function (el) {
+        var btn = el.querySelector('#iosCopy');
+        var field = el.querySelector('#iosAddr');
+        if (btn) btn.addEventListener('click', function () {
+          field.select();
+          var done = false;
+          try { done = document.execCommand('copy'); } catch (e) {}
+          if (navigator.clipboard && !done) {
+            navigator.clipboard.writeText(field.value).then(function () { toast('Ссылка скопирована', 'success'); }).catch(function () { toast('Выделите и скопируйте адрес вручную', 'info'); });
+          } else {
+            toast(done ? 'Ссылка скопирована' : 'Выделите и скопируйте адрес вручную', done ? 'success' : 'info');
+          }
+        });
+      }
+    });
+  }
+  window.openIOSGuide = openIOSGuide;
+
   function bindDesktopChrome(user) {
     restoreSidebarState();
 
@@ -15704,6 +16085,15 @@ window.addEventListener('pos:storage-error', function () {
 
     var searchBtn = document.getElementById('globalSearch');
     if (searchBtn) searchBtn.addEventListener('click', openCommandPalette);
+
+    var iosGet = document.getElementById('iosGetBtn');
+    if (iosGet) iosGet.addEventListener('click', openIOSGuide);
+
+    var iosBarX = document.getElementById('iosBarX');
+    if (iosBarX) iosBarX.addEventListener('click', function () {
+      var bar = document.getElementById('iosBar');
+      if (bar) bar.remove();
+    });
 
     if (!window.__deskKeysBound) {
       window.__deskKeysBound = true;

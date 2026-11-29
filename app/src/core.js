@@ -3,7 +3,7 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.4.12',
+  version: '3.5.0',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -409,8 +409,8 @@ function cleanupExpiredData() {
     }
   });
   DB.stock.forEach(function (row) {
-    if (Array.isArray(row.history) && row.history.length > 150) {
-      row.history = row.history.slice(0, 150);
+    if (Array.isArray(row.history) && row.history.length > STOCK_HISTORY_LIMIT) {
+      stockTrimHistory(row);   // старые дельты уходят в baseQty — остаток не «прыгает»
       changed = true;
     }
   });
@@ -790,67 +790,126 @@ function stockRow(pointId, productId) {
   return DB.stock.find(function (r) { return r.pointId === pointId && r.productId === productId; }) || null;
 }
 
-function setStockQty(pointId, productId, qty, note, actor, at) {
-  qty = Math.max(0, Math.round(Number(qty) || 0));
-  var stamp = Number(at) || Date.now();
+/* ============================================================
+   Журнал движений склада — единственный источник истины.
+
+   Правило: остаток меняется ТОЛЬКО через stockApply(). Дельта применяется точно,
+   остаток может уйти в минус — это честный дефицит, а не «тихо потерянная единица».
+   Раньше продажа двух штук при остатке 1 списывала одну и писала в журнал две —
+   отсюда и расхождения «в жизни продано 2, а программа говорит 1».
+
+   Инвариант строки склада:
+     row.qty === (row.baseQty || 0) + сумма всех row.history[].delta
+   При обрезке длинного журнала старые дельты складываются в baseQty, поэтому
+   инвариант держится всегда.
+   ============================================================ */
+var STOCK_HISTORY_LIMIT = 2000;
+
+function stockLedgerSum(row) {
+  var sum = 0;
+  var hist = row && row.history ? row.history : [];
+  for (var i = 0; i < hist.length; i++) sum += (Number(hist[i].delta) || 0);
+  return sum;
+}
+
+/** Расхождение между остатком и журналом. Должно быть 0. */
+function stockBalanceDiff(row) {
+  if (!row) return 0;
+  return (Number(row.qty) || 0) - ((Number(row.baseQty) || 0) + stockLedgerSum(row));
+}
+
+/** Обрезка журнала с сохранением суммы: старые дельты уходят в baseQty. */
+function stockTrimHistory(row) {
+  if (!row || !row.history || row.history.length <= STOCK_HISTORY_LIMIT) return;
+  var dropped = row.history.slice(STOCK_HISTORY_LIMIT);
+  var sum = 0;
+  for (var i = 0; i < dropped.length; i++) sum += (Number(dropped[i].delta) || 0);
+  row.baseQty = (Number(row.baseQty) || 0) + sum;
+  row.history = row.history.slice(0, STOCK_HISTORY_LIMIT);
+}
+
+/**
+ * Однократная миграция старых данных: у строк склада нет baseQty (входящего остатка),
+ * поэтому восстанавливаем его из остатка и журнала — так инвариант начинает держаться
+ * и дальше любые расхождения уже видны сверкой.
+ */
+function migrateStockLedger() {
+  var changed = 0;
+  (DB.stock || []).forEach(function (row) {
+    if (!Array.isArray(row.history)) row.history = [];
+    if (row.baseQty === undefined) {
+      row.baseQty = (Number(row.qty) || 0) - stockLedgerSum(row);
+      changed++;
+    }
+  });
+  if (changed) saveDB();
+  return changed;
+}
+
+/** Записать движение в журнал, не меняя остаток (используется только сверкой). */
+function stockAppendEntry(row, entry) {
+  row.history = Array.isArray(row.history) ? row.history : [];
+  row.history.unshift(entry);
+  stockTrimHistory(row);
+}
+
+/**
+ * Единственный способ изменить остаток.
+ * opts: { kind, note, by, at, saleId, supplyId, checkId, qtyAfter }
+ * kind: sale | sale-cancel | supply | supply-cancel | manual | check | repair
+ */
+function stockApply(pointId, productId, delta, opts) {
+  opts = opts || {};
+  var d = Math.round(Number(delta) || 0);
+  if (!d) return null;
   var row = stockRow(pointId, productId);
   if (!row) {
-    row = {
-      id: uid(),
-      pointId: pointId,
-      productId: productId,
-      qty: 0,
-      updatedAt: stamp,
-      history: []
-    };
+    row = { id: uid(), pointId: pointId, productId: productId, qty: 0, baseQty: 0, updatedAt: Date.now(), history: [] };
     DB.stock.push(row);
   }
-  var delta = qty - row.qty;
-  row.qty = qty;
-  row.updatedAt = stamp;
-  row.history = row.history || [];
-  row.history.unshift({
-    at: stamp,
-    delta: delta,
-    qtyAfter: qty,
-    note: note || (delta >= 0 ? 'Пополнение' : 'Списание'),
-    kind: 'manual',
-    by: actor ? actor.fullName : 'Система'
-  });
-  if (row.history.length > 150) row.history = row.history.slice(0, 150);
-  saveDB();
+  if (row.baseQty === undefined) row.baseQty = (Number(row.qty) || 0) - stockLedgerSum(row);
+  row.qty = (Number(row.qty) || 0) + d;
+  row.updatedAt = Date.now();
+  var entry = {
+    at: Number(opts.at) || Date.now(),
+    delta: d,
+    qtyAfter: opts.qtyAfter === undefined ? row.qty : Math.round(Number(opts.qtyAfter) || 0),
+    note: opts.note || (d >= 0 ? 'Пополнение' : 'Списание'),
+    kind: opts.kind || 'manual',
+    by: opts.by || 'Система'
+  };
+  if (opts.saleId) entry.saleId = opts.saleId;
+  if (opts.supplyId) entry.supplyId = opts.supplyId;
+  if (opts.checkId) entry.checkId = opts.checkId;
+  stockAppendEntry(row, entry);
   return row;
+}
+
+function setStockQty(pointId, productId, qty, note, actor, at) {
+  qty = Math.round(Number(qty) || 0);
+  var row = stockRow(pointId, productId);
+  var current = row ? (Number(row.qty) || 0) : 0;
+  var res = stockApply(pointId, productId, qty - current, {
+    kind: 'manual',
+    note: note || (qty >= current ? 'Пополнение' : 'Списание'),
+    by: actor ? actor.fullName : 'Система',
+    at: at
+  });
+  saveDB();
+  return res || row;
 }
 
 /* Движение остатка с типом: так фиксируются правки, сделанные прямо в отчёте склада */
 function stockMove(pointId, productId, delta, note, kind, actor, at, qtyAfterOverride) {
-  delta = Math.round(Number(delta) || 0);
-  if (!delta) return null;
-  var row = stockRow(pointId, productId);
-  if (!row) {
-    row = { id: uid(), pointId: pointId, productId: productId, qty: 0, updatedAt: Date.now(), history: [] };
-    DB.stock.push(row);
-  }
-  var applied = delta;
-  var next = row.qty + delta;
-  if (next < 0) { applied = -row.qty; next = 0; }
-  if (!applied) return row;
-  row.qty = next;
-  row.updatedAt = Date.now();
-  row.history = row.history || [];
-  row.history.unshift({
-    at: Number(at) || Date.now(),
-    delta: applied,
-    // для правки «остатка вчера» в истории остаётся цифра на начало дня,
-    // хотя на складе уже другие движения
-    qtyAfter: qtyAfterOverride === undefined ? next : Math.round(Number(qtyAfterOverride) || 0),
-    note: note,
+  var res = stockApply(pointId, productId, delta, {
     kind: kind || 'manual',
-    by: actor ? actor.fullName : 'Система'
+    note: note,
+    by: actor ? actor.fullName : 'Система',
+    at: at,
+    qtyAfter: qtyAfterOverride
   });
-  if (row.history.length > 150) row.history = row.history.slice(0, 150);
   saveDB();
-  return row;
+  return res;
 }
 
 /**
@@ -1037,23 +1096,13 @@ function addSupply(data, actor) {
   };
 
   items.forEach(function (item) {
-    var row = stockRow(pointId, item.productId);
-    if (!row) {
-      row = { id: uid(), pointId: pointId, productId: item.productId, qty: 0, updatedAt: Date.now(), history: [] };
-      DB.stock.push(row);
-    }
-    row.qty = Math.max(0, row.qty + item.qty);
-    row.updatedAt = Date.now();
-    row.history = row.history || [];
-    row.history.unshift({
-      at: Date.now(),
-      delta: item.qty,
-      qtyAfter: row.qty,
+    stockApply(pointId, item.productId, item.qty, {
+      kind: 'supply',
       note: 'Поставка ' + code,
       by: supply.userName,
+      at: supply.createdAt,
       supplyId: supply.id
     });
-    if (row.history.length > 150) row.history = row.history.slice(0, 150);
   });
 
   DB.supplies.push(supply);
@@ -1065,20 +1114,12 @@ function deleteSupply(supplyId, actor) {
   var supply = DB.supplies.find(function (x) { return x.id === supplyId; });
   if (!supply) return false;
   supply.items.forEach(function (item) {
-    var row = stockRow(supply.pointId, item.productId);
-    if (!row) return;
-    var take = Math.min(row.qty, item.qty);
-    row.qty = Math.max(0, row.qty - item.qty);
-    row.updatedAt = Date.now();
-    row.history = row.history || [];
-    row.history.unshift({
-      at: Date.now(),
-      delta: -take,
-      qtyAfter: row.qty,
+    stockApply(supply.pointId, item.productId, -Math.abs(item.qty || 0), {
+      kind: 'supply-cancel',
       note: 'Отмена поставки ' + supply.code,
-      by: actor ? actor.fullName : 'Система'
+      by: actor ? actor.fullName : 'Система',
+      supplyId: supply.id
     });
-    if (row.history.length > 150) row.history = row.history.slice(0, 150);
   });
   DB.supplies = DB.supplies.filter(function (x) { return x.id !== supplyId; });
   if (window.POS_API) window.POS_API.markDeleted('supplies', supplyId);
@@ -1232,6 +1273,189 @@ function stockDayReport(pointId, dateKeyStr) {
   return stockPeriodReport(pointId, dateKeyStr, dateKeyStr);
 }
 
+/* ============================================================
+   СВЕРКА: касса ↔ склад.
+
+   Две проверки:
+   1) остаток строки склада против журнала движений (должно быть ровно 0);
+   2) по каждому товару за период: продано по чекам против списано со склада.
+   Вторая — та самая: «в жизни продано 2, а программа списала 1».
+   ============================================================ */
+
+function isSaleStockMove(h) {
+  if (!h) return false;
+  if (h.kind === 'sale' || h.kind === 'sale-repair') return true;
+  if (h.saleId && (h.delta || 0) < 0) return true;
+  return /^Продажа\s*#/.test(String(h.note || ''));
+}
+
+function isSaleCancelStockMove(h) {
+  if (!h) return false;
+  if (h.kind === 'sale-cancel') return true;
+  return /^Отмена продажи|^Удаление продажи/.test(String(h.note || ''));
+}
+
+/** opts: { pointId, fromKey, toKey } — без pointId проверяются все точки */
+/* ---------- Слияние строк склада при синхронизации ----------
+   Раньше при синхронизации «побеждала» запись с большим updatedAt: устройство со старыми
+   данными могло затереть чужие списания, и остаток «сам» менялся.
+   Теперь строки сливаются по журналу движений: движения объединяются, остаток
+   пересчитывается из журнала. Одинаковые движения (по продаже/поставке) не дублируются. */
+
+function stockMoveKey(h) {
+  if (!h) return '';
+  if (h.saleId) return 'sale:' + h.saleId + ':' + (Number(h.delta) || 0);
+  if (h.supplyId) return 'supply:' + h.supplyId + ':' + (Number(h.delta) || 0);
+  return 'm:' + (Number(h.at) || 0) + ':' + (Number(h.delta) || 0) + ':' + (h.kind || '') + ':' + (h.note || '');
+}
+
+function mergeStockRows(local, incoming) {
+  var base = Math.max(Number(local && local.baseQty) || 0, Number(incoming && incoming.baseQty) || 0);
+  var seen = {}, out = [];
+  function add(h) {
+    if (!h || !h.delta) return;
+    var k = stockMoveKey(h);
+    if (seen[k]) return;
+    seen[k] = 1;
+    out.push(h);
+  }
+  ((incoming && incoming.history) || []).forEach(add);
+  ((local && local.history) || []).forEach(add);
+  out.sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); });
+  var sum = 0;
+  out.forEach(function (h) { sum += Number(h.delta) || 0; });
+
+  var row = Object.assign({}, local || {}, incoming || {});
+  row.baseQty = base;
+  row.history = out;
+  row.qty = base + sum;
+  row.updatedAt = Math.max(Number(local && local.updatedAt) || 0, Number(incoming && incoming.updatedAt) || 0);
+  stockTrimHistory(row);
+  return row;
+}
+
+function stockAudit(opts) {
+  opts = opts || {};
+  var pointId = opts.pointId || null;
+  var toKeyStr = opts.toKey || dayKey(new Date());
+  var fromKeyStr = opts.fromKey || toKeyStr;
+  var fromDate = startOfDay(parseDayKey(fromKeyStr) || new Date());
+  var toDate = endOfDay(parseDayKey(toKeyStr) || fromDate);
+  if (toDate < fromDate) { var sw = fromDate; fromDate = toDate; toDate = sw; }
+
+  var points = pointId ? [getPoint(pointId)] : DB.points.slice();
+  points = points.filter(Boolean);
+
+  var soldKey = {};
+  salesBetween(fromDate, toDate, pointId ? { pointId: pointId } : {}).forEach(function (s) {
+    if (s.cancelled) return;
+    (s.items || []).forEach(function (it) {
+      if (!it.productId) return;
+      var k = s.pointId + '|' + it.productId;
+      soldKey[k] = (soldKey[k] || 0) + Math.abs(it.qty || 0);
+    });
+  });
+
+  var movedKey = {}, balance = [], negative = [];
+  points.forEach(function (point) {
+    DB.stock.forEach(function (row) {
+      if (row.pointId !== point.id) return;
+      var product = getProduct(row.productId);
+      var name = product ? product.name : 'Товар удалён';
+      var diff = stockBalanceDiff(row);
+      if (diff) {
+        balance.push({
+          pointId: point.id, pointName: point.name,
+          productId: row.productId, name: name,
+          qty: Number(row.qty) || 0,
+          ledger: (Number(row.qty) || 0) - diff,
+          diff: diff
+        });
+      }
+      if ((Number(row.qty) || 0) < 0) {
+        negative.push({ pointId: point.id, pointName: point.name, productId: row.productId, name: name, qty: Number(row.qty) || 0 });
+      }
+      var net = 0;
+      (row.history || []).forEach(function (h) {
+        var at = Number(h.at) || 0;
+        if (at < fromDate || at > toDate) return;
+        if (isSaleStockMove(h)) net += -(Number(h.delta) || 0);
+        else if (isSaleCancelStockMove(h)) net -= Math.abs(Number(h.delta) || 0);
+      });
+      if (net) movedKey[point.id + '|' + row.productId] = (movedKey[point.id + '|' + row.productId] || 0) + net;
+    });
+  });
+
+  var sold = [], keys = {};
+  Object.keys(soldKey).forEach(function (k) { keys[k] = 1; });
+  Object.keys(movedKey).forEach(function (k) { keys[k] = 1; });
+  Object.keys(keys).forEach(function (k) {
+    var parts = k.split('|');
+    var byCash = soldKey[k] || 0;
+    var byStock = movedKey[k] || 0;
+    if (byCash === byStock) return;
+    var product = getProduct(parts[1]);
+    sold.push({
+      pointId: parts[0],
+      pointName: pointName ? pointName(parts[0]) : '',
+      productId: parts[1],
+      name: product ? product.name : 'Товар удалён',
+      soldInSales: byCash,
+      deducted: byStock,
+      diff: byCash - byStock
+    });
+  });
+
+  return {
+    ok: !balance.length && !sold.length,
+    from: dayKey(fromDate),
+    to: dayKey(toDate),
+    balance: balance,
+    sold: sold,
+    negative: negative
+  };
+}
+
+/**
+ * Починить найденные расхождения.
+ * 1) остаток не сходится с журналом → дописываем в журнал выравнивающую запись;
+ * 2) продано больше, чем списано → досписываем разницу (и наоборот — возвращаем).
+ */
+function stockRepair(opts, actor) {
+  opts = opts || {};
+  var audit = stockAudit(opts);
+  var fixed = 0, adjusted = 0;
+
+  audit.balance.forEach(function (item) {
+    var row = stockRow(item.pointId, item.productId);
+    if (!row) return;
+    stockAppendEntry(row, {
+      at: Date.now(),
+      delta: item.diff,
+      qtyAfter: row.qty,          // остаток не трогаем — приводим к нему журнал
+      note: 'Сверка: журнал приведён к остатку',
+      kind: 'repair',
+      by: actor ? actor.fullName : 'Система'
+    });
+    fixed++;
+  });
+
+  audit.sold.forEach(function (item) {
+    var note = item.diff > 0
+      ? 'Сверка: досписано ' + item.diff + ' шт (продажи без списания)'
+      : 'Сверка: возвращено ' + (-item.diff) + ' шт (списано больше, чем продано)';
+    stockApply(item.pointId, item.productId, -item.diff, {
+      kind: 'sale-repair',
+      note: note,
+      by: actor ? actor.fullName : 'Система'
+    });
+    adjusted++;
+  });
+
+  if (fixed || adjusted) saveDB();
+  return { fixed: fixed, adjusted: adjusted, audit: audit };
+}
+
 function suppliesBetween(from, to, opts) {
   opts = opts || {};
   return DB.supplies.filter(function (s) {
@@ -1320,23 +1544,18 @@ function createSale(data, actor) {
   };
   DB.sales.push(sale);
 
-  // списываем остатки там, где учёт ведётся
+  // списываем ровно столько, сколько продано, по каждой позиции чека
   sale.items.forEach(function (item) {
-    var row = stockRow(sale.pointId, item.productId);
-    if (row) {
-      row.qty = Math.max(0, row.qty - item.qty);
-      row.updatedAt = Date.now();
-      row.history = row.history || [];
-      row.history.unshift({
-        at: Date.now(),
-        delta: -item.qty,
-        qtyAfter: row.qty,
-        note: 'Продажа #' + sale.code,
-        by: actor.fullName
-      });
-      if (row.history.length > 150) row.history = row.history.slice(0, 150);
-    }
+    stockApply(sale.pointId, item.productId, -Math.abs(item.qty || 0), {
+      kind: 'sale',
+      note: 'Продажа #' + sale.code,
+      by: actor.fullName,
+      at: sale.createdAt,
+      saleId: sale.id
+    });
   });
+  sale.stockDeducted = true;
+  sale.stockRestored = false;
 
   saveDB();
   return sale;
@@ -1383,23 +1602,24 @@ function stockDeductAt(pointId, productId, qty, at, sale, actor) {
   var after = 0;
   hist.forEach(function (h) { if ((h.at || 0) >= at) after += (h.delta || 0); });
   var beforeQty = (row.qty || 0) - after;
-  var qtyAfter = Math.max(0, beforeQty - amount);
+  var qtyAfter = beforeQty - amount;   // без обрезки: минус честнее потерянной единицы
 
   hist.forEach(function (h) {
-    if ((h.at || 0) >= at) h.qtyAfter = Math.max(0, (h.qtyAfter || 0) + delta);
+    if ((h.at || 0) >= at) h.qtyAfter = (h.qtyAfter || 0) + delta;
   });
   hist.push({
     at: at,
     delta: delta,
     qtyAfter: qtyAfter,
     note: 'Продажа #' + sale.code + ' (внесена вручную)',
+    kind: 'sale',
     by: actor ? actor.fullName : '',
     saleId: sale.id
   });
   hist.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
-  if (hist.length > 150) hist = hist.slice(0, 150);
   row.history = hist;
-  row.qty = Math.max(0, (row.qty || 0) - amount);
+  stockTrimHistory(row);
+  row.qty = (row.qty || 0) - amount;
   row.updatedAt = Date.now();
   return true;
 }
@@ -1416,9 +1636,9 @@ function stockRestoreManualSale(sale) {
     var at = entry.at || sale.createdAt;
     row.history = row.history.filter(function (h) { return h !== entry; });
     row.history.forEach(function (h) {
-      if ((h.at || 0) >= at) h.qtyAfter = Math.max(0, (h.qtyAfter || 0) + amount);
+      if ((h.at || 0) >= at) h.qtyAfter = (h.qtyAfter || 0) + amount;
     });
-    row.qty = Math.max(0, (row.qty || 0) + amount);
+    row.qty = (row.qty || 0) + amount;
     row.updatedAt = Date.now();
   });
 }
@@ -1655,6 +1875,29 @@ function updateSale(saleId, patch, actor) {
   return { ok: true, sale: sale, change: change };
 }
 
+/** Вернуть на склад товары отменённой/удалённой продажи — ровно один раз. */
+function stockRestoreSale(sale, actor, reason) {
+  var restored = [];
+  if (!sale || sale.stockRestored) return restored;
+  if (sale.stockDeducted === false) {   // ручная продажа без списания — возвращать нечего
+    sale.stockRestored = true;
+    return restored;
+  }
+  (sale.items || []).forEach(function (item) {
+    var qty = Math.abs(item.qty || 0);
+    if (!qty) return;
+    stockApply(sale.pointId, item.productId, qty, {
+      kind: 'sale-cancel',
+      note: (reason || 'Отмена продажи') + ' #' + (sale.code || ''),
+      by: actor ? actor.fullName : 'Система',
+      saleId: sale.id
+    });
+    restored.push({ name: item.name, qty: qty });
+  });
+  sale.stockRestored = true;
+  return restored;
+}
+
 /**
  * Отмена продажи: запись не удаляется, остатки возвращаются на склад.
  */
@@ -1666,27 +1909,7 @@ function cancelSale(saleId, actor) {
     return { error: actor && actor.role === 'seller' ? 'Истекло время отмены (2 суток)' : 'Нет прав на отмену продажи' };
   }
 
-  var restored = [];
-  // ручная продажа задним числом склад не двигала — возвращать нечего
-  var manualNoStock = sale.manual && !sale.stockDeducted;
-  (sale.items || []).forEach(function (item) {
-    if (manualNoStock) return;
-    var row = stockRow(sale.pointId, item.productId);
-    if (!row) return;
-    row.qty += item.qty;
-    row.updatedAt = Date.now();
-    row.history = row.history || [];
-    row.history.unshift({
-      at: Date.now(),
-      delta: item.qty,
-      qtyAfter: row.qty,
-      note: 'Отмена продажи #' + (sale.code || ''),
-      by: actor ? actor.fullName : 'Система',
-      saleId: sale.id
-    });
-    if (row.history.length > 150) row.history = row.history.slice(0, 150);
-    restored.push({ name: item.name, qty: item.qty });
-  });
+  var restored = stockRestoreSale(sale, actor, 'Отмена продажи');
 
   sale.cancelled = true;
   sale.cancelledAt = Date.now();
@@ -1716,23 +1939,8 @@ function cancelSale(saleId, actor) {
 function deleteSale(saleId, restoreStock, actor) {
   var sale = DB.sales.find(function (s) { return s.id === saleId; });
   if (!sale) return;
-  if (restoreStock) {
-    sale.items.forEach(function (item) {
-      var row = stockRow(sale.pointId, item.productId);
-      if (row) {
-        row.qty += item.qty;
-        row.updatedAt = Date.now();
-        row.history = row.history || [];
-        row.history.unshift({
-          at: Date.now(),
-          delta: item.qty,
-          qtyAfter: row.qty,
-          note: 'Отмена продажи #' + (sale.code || ''),
-          by: actor ? actor.fullName : 'Система'
-        });
-      }
-    });
-  }
+  // возврат ровно один раз: если продажа уже отменена, второй раз склад не двигаем
+  if (restoreStock) stockRestoreSale(sale, actor, 'Удаление продажи');
   DB.sales = DB.sales.filter(function (s) { return s.id !== saleId; });
   if (window.POS_API) window.POS_API.markDeleted('sales', saleId);
   saveDB();
@@ -3573,7 +3781,9 @@ function mergePointInto(fromPoint, toPoint) {
     var target = stockRow(toPoint.id, row.productId);
     if (target && target.id !== row.id) {
       target.qty += row.qty;
-      target.history = (target.history || []).concat(row.history || []).sort(function (a, b) { return b.at - a.at; }).slice(0, 150);
+      target.baseQty = (Number(target.baseQty) || 0) + (Number(row.baseQty) || 0);
+      target.history = (target.history || []).concat(row.history || []).sort(function (a, b) { return b.at - a.at; });
+      stockTrimHistory(target);
       target.updatedAt = stamp;
       drop.push(row.id);
     } else {
@@ -3843,6 +4053,7 @@ function initCore() {
   cleanupLegacyDemoData();
   ensureTimestamps();
   ensureSaleChanges();
+  migrateStockLedger();
   migrateLegacyPointNames();
   migrateUnassignedProducts();
   initTheme();
