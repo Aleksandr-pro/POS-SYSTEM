@@ -792,16 +792,22 @@ async function route(request, env) {
   }
 
   if (path === '/' || path === '/api/health') {
-    let users = 0;
-    try { users = await countUsers(env); } catch (e) { users = -1; }
+    let users = -1;
+    let dbError = null;
+    if (env.DB) {
+      try { users = await countUsers(env); } catch (e) { users = -1; dbError = String(e && e.message || e); }
+    }
     return json({
-      ok: true,
+      ok: !!env.DB && users >= 0,
       app: 'POS Контроль API',
       version: API_VERSION,
       time: nowMs(),
       users: users,
       hasSecret: !!env.JWT_SECRET,
+      db: !!env.DB,
       dbBinding: env.DB ? (env._boundAs || 'DB') : null,
+      dbError: dbError,
+      features: ['init', 'db-alias', 'health'],
       bindings: Object.keys(env).filter(function (k) { return k === k.toUpperCase() && k.length <= 12; })
     });
   }
@@ -850,7 +856,15 @@ export default {
   async fetch(request, env) {
     try {
       env = normalizeEnv(env);
-      if (!env.DB) return withCors(json({ error: 'Не подключена база D1 (binding DB)' }, 500), request);
+
+      // /api/health отвечает всегда: по нему видно, доехал ли код и есть ли база
+      const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
+      if (!env.DB && path !== '/' && path !== '/api/health') {
+        return withCors(json({
+          error: 'Не подключена база D1 (binding DB)',
+          hint: 'Добавьте привязку D1 (DB или POS_BASE) в настройках воркера или в wrangler.toml'
+        }, 500), request);
+      }
       if (!env.JWT_SECRET) return withCors(json({ error: 'Не задан секрет JWT_SECRET' }, 500), request);
 
       const contentLength = Number(request.headers.get('content-length') || 0);
