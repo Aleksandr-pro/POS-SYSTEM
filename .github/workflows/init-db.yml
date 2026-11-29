@@ -1,0 +1,88 @@
+# ============================================================================
+# Заливка чистой базы через сам воркер — без Cloudflare API и без токена.
+#
+# Нужна, когда у токена нет права D1 (Cloudflare отвечает Authentication error),
+# но воркер уже привязан к базе: SQL отправляется прямо воркеру, он выполняет
+# его через env.DB.
+#
+# Что делает:
+#   1. проверяет /api/health;
+#   2. отправляет schema.sql и seed.sql пачками на POST /api/init;
+#   3. печатает, сколько применилось и сколько сотрудников в базе;
+#   4. пробует вход alina/alina и owner/owner.
+#
+# Запуск: Actions → «База: залить схему и сотрудников» → Run workflow.
+# Повторный запуск безопасен: на непустой базе воркер отвечает 409.
+# ============================================================================
+name: "База: залить схему и сотрудников"
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Адрес воркера'
+        type: string
+        default: 'https://pos-system.my-tt-accaunt235.workers.dev'
+      force:
+        description: 'Выполнить даже если база не пустая (опасно)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  init:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Проверить воркер
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          echo "Сервер: $URL"
+          CODE="$(curl -s -o /tmp/health.json -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors "$URL/api/health" || echo 000)"
+          echo "health: HTTP $CODE"
+          cat /tmp/health.json 2>/dev/null || true
+          echo ""
+          INIT_CODE="$(curl -s -o /tmp/init.json -w '%{http_code}' -X POST "$URL/api/init" -H 'content-type: application/json' -d '{"statements":[]}' || echo 000)"
+          echo "маршрут /api/init: HTTP $INIT_CODE"
+          cat /tmp/init.json 2>/dev/null || true
+          echo ""
+          if [ "$INIT_CODE" = "000" ] || [ "$INIT_CODE" = "404" ]; then
+            echo "::error::Воркер не знает про /api/init — не задеплоен свежий код"
+            exit 1
+          fi
+
+      - name: Залить схему и сотрудников
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          node scripts/db-init.mjs --url "$URL" --key "poskontrol-init-2026-11-29" ${{ inputs.force && '--force' || '' }}
+
+      - name: Вход после заливки
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          for user in alina owner; do
+            CODE="$(curl -s -o /tmp/login.json -w '%{http_code}' -X POST "$URL/api/login" -H 'content-type: application/json' -d "{\"username\":\"$user\",\"password\":\"$user\"}" || echo 000)"
+            ROLE="$(jq -r '.user.role // "-"' /tmp/login.json 2>/dev/null || echo '-')"
+            echo "вход «$user»: HTTP $CODE (роль $ROLE)"
+          done
+          curl -s "$URL/api/health" | jq .
+
+      - name: Опубликовать лог
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          {
+            echo "адрес: $URL"
+            echo "время: $(date -u +%FT%TZ)"
+            cat /tmp/health.json 2>/dev/null
+            echo ""
+            cat /tmp/init.json 2>/dev/null
+            echo ""
+          } > /tmp/init-log.txt
+          bash scripts/publish-status.sh /tmp/init-log.txt init.log

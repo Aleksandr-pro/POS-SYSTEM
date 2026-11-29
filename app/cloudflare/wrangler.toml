@@ -23,5 +23,10 @@ binding = "DB"
 database_name = "poskontrol-v2"
 database_id = "00000000-0000-0000-0000-000000000000"
 
+# Переменные воркера (то же, что в корневом wrangler.toml)
+[vars]
+JWT_SECRET = "SML4TNto907sFUakoF9J8OOyOPLlCWFSxaSUqZOR1WumEtQg"
+INIT_KEY = "poskontrol-init-2026-11-29"
+
 [observability]
 enabled = true

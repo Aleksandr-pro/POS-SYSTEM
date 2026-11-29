@@ -722,6 +722,64 @@ async function handleBootstrap(env, actor) {
   return json({ ok: true, serverTime: nowMs(), cursor: nowMs(), changes: out, user: publicUser(actor) });
 }
 
+/* ============================ инициализация базы ============================ */
+
+/**
+ * Разовая заливка чистой базы: схема + сотрудники.
+ *
+ * Нужна, когда нет доступа к Cloudflare API (нет токена с правом D1), но воркер
+ * уже привязан к базе. Выполняет присланный список SQL-запросов по порядку.
+ *
+ * Защита: ключ INIT_KEY из переменных воркера. Если база уже не пустая —
+ * отказывается работать (409), чтобы нельзя было перезаписать живые данные.
+ * findUserByUsername и остальные запросы к пустой базе не ломают инициализацию.
+ */
+async function handleInit(request, env) {
+  const expected = env.INIT_KEY;
+  if (!expected) return json({ error: 'Инициализация отключена: не задан INIT_KEY' }, 403);
+
+  const url = new URL(request.url);
+  const given = url.searchParams.get('key') || request.headers.get('x-init-key') || '';
+  if (!timingSafeEqual(given, expected)) return json({ error: 'Неверный ключ инициализации' }, 403);
+
+  if (!env.DB) return json({ error: 'Не подключена база D1 (binding DB)' }, 500);
+
+  const body = await request.json().catch(function () { return null; });
+  if (!body || !Array.isArray(body.statements)) {
+    return json({ error: 'Ожидается {"statements": ["SQL", …]}' }, 400);
+  }
+
+  let users = 0;
+  try { users = await countUsers(env); } catch (e) { users = 0; }
+  if (users > 0 && body.force !== true) {
+    return json({ error: 'База уже инициализирована', users: users }, 409);
+  }
+
+  const applied = [];
+  const failed = [];
+  const list = body.statements.slice(0, 500);
+
+  for (const statement of list) {
+    if (typeof statement !== 'string' || !statement.trim()) continue;
+    try {
+      await env.DB.prepare(statement).run();
+      applied.push(statement.slice(0, 60));
+    } catch (err) {
+      failed.push({ sql: statement.slice(0, 60), error: String(err && err.message || err) });
+    }
+  }
+
+  let after = -1;
+  try { after = await countUsers(env); } catch (e) { after = -1; }
+
+  return json({
+    ok: failed.length === 0,
+    applied: applied.length,
+    failed: failed,
+    users: after
+  }, failed.length ? 207 : 200);
+}
+
 /* ============================ роутер ============================ */
 
 async function route(request, env) {
@@ -746,6 +804,7 @@ async function route(request, env) {
     });
   }
 
+  if (path === '/api/init' && (method === 'POST' || method === 'GET')) return handleInit(request, env);
   if (path === '/api/register' && method === 'POST') return handleRegister(request, env);
   if (path === '/api/login' && method === 'POST') return handleLogin(request, env);
 

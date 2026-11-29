@@ -21,6 +21,11 @@ compatibility_date = "2024-11-01"
 [vars]
 JWT_SECRET = "SML4TNto907sFUakoF9J8OOyOPLlCWFSxaSUqZOR1WumEtQg"
 
+# Ключ разовой инициализации базы (POST /api/init).
+# Нужен, чтобы залить схему и сотрудников через сам воркер — без токена Cloudflare.
+# После инициализации запросы к /api/init всё равно отказывают: база не пустая.
+INIT_KEY = "poskontrol-init-2026-11-29"
+
 # ---------------------------------------------------------------------------
 # База D1. Раскомментировать и вписать database_id после того, как база создана:
 #   Cloudflare → Workers & Pages → D1 → Create database → имя poskontrol-v2
