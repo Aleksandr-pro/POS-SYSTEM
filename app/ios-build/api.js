@@ -490,7 +490,14 @@
 
   /* ---------- вход и регистрация через сервер ---------- */
 
-  async function localUserFromServer(serverUser, password) {
+  var ROLE_RANK = { seller: 1, dev: 2, admin: 3 };
+
+  function roleRank(role) {
+    return ROLE_RANK[role] || 0;
+  }
+
+  async function localUserFromServer(serverUser, password, opts) {
+    opts = opts || {};
     var local = DB.users.find(function (u) { return u.id === serverUser.id; }) ||
       findUserByUsername(serverUser.username);
     var localPass = password ? await hashPassword(password) : null;
@@ -498,7 +505,10 @@
     if (local) {
       local.fullName = serverUser.fullName || local.fullName;
       local.username = serverUser.username || local.username;
-      local.role = serverUser.role || local.role;
+      var nextRole = serverUser.role || local.role;
+      // при переносе старого локального аккаунта не понижаем права на этом устройстве
+      if (opts.keepRole && roleRank(local.role) > roleRank(nextRole)) nextRole = local.role;
+      local.role = nextRole;
       if (serverUser.pointIds !== undefined) local.pointIds = serverUser.pointIds || [];
       local.pointId = serverUser.pointId !== undefined ? serverUser.pointId : local.pointId;
       if ((!local.pointIds || !local.pointIds.length) && local.pointId) local.pointIds = [local.pointId];
@@ -527,13 +537,118 @@
     return created;
   }
 
-  async function serverLogin(username, password) {
-    var result = await apiRequest('/api/login', {
-      method: 'POST',
-      auth: false,
-      timeout: 15000,
-      body: { username: username, password: password }
+  /**
+   * Совпадает ли пароль с локальной учётной записью на этом устройстве.
+   * Нужно, чтобы перенести старый аккаунт на сервер без пересоздания.
+   */
+  async function localAccountMatches(username, password) {
+    if (typeof findUserByUsername !== 'function' || typeof hashPassword !== 'function') return null;
+    var local = findUserByUsername(username);
+    if (!local || !local.pass) return null;
+    var hash = null;
+    try { hash = await hashPassword(password); } catch (e) { return null; }
+    return hash === local.pass ? local : null;
+  }
+
+  /* Коллекции, где записи ссылаются на сотрудника по userId */
+  var USER_REF_COLLECTIONS = ['sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'supplies', 'stock'];
+
+  /**
+   * После переноса аккаунта у пользователя появляется серверный id.
+   * Переписываем ссылки в старых записях, чтобы история не потеряла продавца.
+   */
+  function remapUserId(oldId, newId) {
+    if (!oldId || !newId || oldId === newId) return 0;
+    var changed = 0;
+    USER_REF_COLLECTIONS.forEach(function (collection) {
+      var rows = Array.isArray(DB[collection]) ? DB[collection] : [];
+      rows.forEach(function (row) {
+        if (row && row.userId === oldId) { row.userId = newId; changed++; }
+      });
     });
+    if (DB.session && DB.session.userId === oldId) DB.session.userId = newId;
+    if (DB.settings && DB.settings.lastUserId === oldId) DB.settings.lastUserId = newId;
+    return changed;
+  }
+
+  /**
+   * Аккаунт был создан на устройстве до подключения сервера: человек вводит тот же
+   * логин и пароль — сервер такого пользователя не знает. Создаём его на сервере
+   * с тем же паролем и входим, роль на устройстве не понижаем.
+   */
+  async function adoptLocalAccount(username, password, options) {
+    options = options || {};
+    var local = await localAccountMatches(username, password);
+    if (!local) return null;
+
+    var result;
+    try {
+      result = await apiRequest('/api/register', {
+        method: 'POST',
+        auth: false,
+        timeout: 15000,
+        body: {
+          fullName: local.fullName || username,
+          username: String(username).trim(),
+          password: password
+        }
+      });
+    } catch (err) {
+      if (err.status === 409) {
+        var conflict = new Error('Этот логин уже есть на сервере с другим паролем. Попросите администратора сбросить пароль');
+        conflict.status = 409;
+        conflict.code = 'username-taken';
+        throw conflict;
+      }
+      throw err;
+    }
+
+    saveServerConfig({
+      token: result.token,
+      user: result.user,
+      connectedAt: Date.now()
+    });
+
+    var oldId = local.id;
+    var merged = await localUserFromServer(result.user, password, { keepRole: true });
+    // старые продажи, расходы и смены ссылались на локальный id
+    remapUserId(oldId, merged.id);
+    setSession(merged.id);
+    markVersions('users', [merged]);
+    saveDB();
+
+    if (typeof options.onAdopt === 'function') {
+      options.onAdopt({
+        local: local,
+        server: result.user,
+        serverRole: result.user.role,
+        keptRole: roleRank(local.role) > roleRank(result.user.role || '')
+      });
+    }
+
+    await syncNow({ silent: true });
+    return merged;
+  }
+
+  async function serverLogin(username, password, options) {
+    options = options || {};
+    var result;
+    try {
+      result = await apiRequest('/api/login', {
+        method: 'POST',
+        auth: false,
+        timeout: 15000,
+        body: { username: username, password: password }
+      });
+    } catch (err) {
+      // сервер не знает такой логин, но на устройстве он есть с этим паролем —
+      // переносим аккаунт на сервер, чтобы не заставлять регистрироваться заново
+      if (err.status === 401 && options.adopt !== false) {
+        var adopted = await adoptLocalAccount(username, password, options);
+        if (adopted) return adopted;
+      }
+      throw err;
+    }
     saveServerConfig({
       token: result.token,
       user: result.user,
@@ -665,6 +780,9 @@
     markDeleted: markDeleted,
     mergeCollections: mergeCollections,
     serverLogin: serverLogin,
+    adoptLocalAccount: adoptLocalAccount,
+    remapUserId: remapUserId,
+    localAccountMatches: localAccountMatches,
     serverRegister: serverRegister,
     serverLogout: serverLogout,
     changeServerPassword: changeServerPassword,
