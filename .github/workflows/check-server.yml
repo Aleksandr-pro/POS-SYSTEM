@@ -92,24 +92,32 @@ jobs:
 
       - name: Состав базы
         run: |
+          set +e
           URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
-          TOKEN="$(cat /tmp/token.txt 2>/dev/null || true)"
+          TOKEN="$(cat /tmp/token.txt 2>/dev/null)"
           if [ -z "$TOKEN" ]; then
-            echo "Войти не удалось — база, похоже, ещё не залита."
+            echo "Войти не удалось — база не залита или пароли другие."
             echo '{"note": "вход не проходит: база не залита или пароли другие"}' > /tmp/content.json
             exit 0
           fi
-          curl -fsS "$URL/api/bootstrap" -H "Authorization: Bearer $TOKEN" -o /tmp/bootstrap.json || echo '{}' > /tmp/bootstrap.json
-          USERS="$(jq '.changes.users | length // 0' /tmp/bootstrap.json)"
-          POINTS="$(jq '.changes.points | length // 0' /tmp/bootstrap.json)"
-          echo "пользователей: $USERS"
-          echo "точек: $POINTS"
-          echo "логины: $(jq -c '.changes.users | map(.username) | sort' /tmp/bootstrap.json)"
-          jq '{users: (.changes.users | length), points: (.changes.points | length), logins: (.changes.users | map(.username) | sort)}' /tmp/bootstrap.json > /tmp/content.json
+          CODE="$(curl -s -o /tmp/bootstrap.json -w '%{http_code}' "$URL/api/bootstrap" -H "Authorization: Bearer $TOKEN")"
+          echo "bootstrap: HTTP $CODE"
+          echo "размер ответа: $(wc -c < /tmp/bootstrap.json) байт"
+          USERS="$(jq '.changes.users | length' /tmp/bootstrap.json 2>/dev/null)"
+          POINTS="$(jq '.changes.points | length' /tmp/bootstrap.json 2>/dev/null)"
+          echo "пользователей: ${USERS:-?}, точек: ${POINTS:-?}"
+          jq -c '.changes.users | map(.username) | sort' /tmp/bootstrap.json 2>/dev/null | head -c 2000
+          echo ""
+          jq -c '{users: (.changes.users | length), points: (.changes.points | length), logins: (.changes.users | map(.username) | sort), error: (.error)}' /tmp/bootstrap.json > /tmp/content.json 2>/dev/null
+          if [ ! -s /tmp/content.json ]; then
+            jq -c '.error' /tmp/bootstrap.json > /tmp/content.json 2>/dev/null || echo '{"note": "bootstrap не разобрался"}' > /tmp/content.json
+          fi
           cat /tmp/content.json
+          exit 0
 
       - name: Отчёт
-        run: python3 scripts/check-report.py json
+        if: always()
+        run: python3 scripts/check-report.py json || echo '{"note":"нет отчёта"}' > /tmp/report.json
 
       - name: Опубликовать отчёт
         if: always()
