@@ -81,6 +81,123 @@
     });
   }
 
+  /**
+   * Назначение сотрудников на точку со стороны точки: открывается из карточки точки.
+   * Галочка = сотрудник работает на этой точке.
+   */
+  function openPointUsersModal(ctx, point, actor) {
+    var users = DB.users.slice().sort(function (a, b) {
+      return (a.fullName || '').localeCompare(b.fullName || '', 'ru');
+    });
+
+    function checkedIds() {
+      return users.filter(function (u) { return userPointIds(u).indexOf(point.id) !== -1; }).map(function (u) { return u.id; });
+    }
+
+    openModal({
+      title: 'Сотрудники точки',
+      subtitle: point.name,
+      size: 'lg',
+      body:
+        '<div class="form-note info" style="margin-bottom:12px">' + icon('info', 15) +
+          '<span>Отметьте, кто работает на точке «' + esc(point.name) + '». Без точки продаж касса сотруднику недоступна.</span></div>' +
+        (users.length
+          ? '<div class="flex gap-8 wrap" style="margin-bottom:8px">' +
+              '<button type="button" class="btn btn-sm btn-secondary" id="puAll">Отметить всех</button>' +
+              '<button type="button" class="btn btn-sm btn-ghost" id="puNone">Снять всех</button>' +
+            '</div>' +
+            '<div class="point-checks" id="puList" style="max-height:320px">' +
+              users.map(function (u) {
+                var checked = userPointIds(u).indexOf(point.id) !== -1;
+                return '<label class="point-check' + (checked ? ' checked' : '') + '">' +
+                  '<input type="checkbox" value="' + u.id + '"' + (checked ? ' checked' : '') + '>' +
+                  '<span class="nm">' + esc(u.fullName) + ' · @' + esc(u.username) + '</span></label>';
+              }).join('') +
+            '</div>'
+          : '<div class="form-note warn">' + icon('alert', 15) + '<span>В системе пока нет сотрудников.</span></div>'),
+      footer:
+        '<button type="button" class="btn btn-secondary" id="puCancel">Отмена</button>' +
+        '<button type="button" class="btn btn-primary" id="puSave">Сохранить</button>',
+      onMount: function (el, close) {
+        el.querySelector('#puCancel').addEventListener('click', close);
+
+        function syncChip(box) {
+          var label = box.closest ? box.closest('.point-check') : null;
+          if (!label) return;
+          if (box.checked) label.classList.add('checked');
+          else label.classList.remove('checked');
+        }
+        var boxes = el.querySelectorAll('#puList input[type=checkbox]');
+        Array.prototype.forEach.call(boxes, function (box) {
+          box.addEventListener('change', function () { syncChip(box); });
+        });
+        var allBtn = el.querySelector('#puAll');
+        if (allBtn) allBtn.addEventListener('click', function () {
+          Array.prototype.forEach.call(boxes, function (box) { box.checked = true; syncChip(box); });
+        });
+        var noneBtn = el.querySelector('#puNone');
+        if (noneBtn) noneBtn.addEventListener('click', function () {
+          Array.prototype.forEach.call(boxes, function (box) { box.checked = false; syncChip(box); });
+        });
+
+        el.querySelector('#puSave').addEventListener('click', async function () {
+          var saveBtn = this;
+          setButtonBusy(saveBtn, true, 'Сохраняем…');
+          var api = window.POS_API;
+          var server = api && api.isServerConfigured && api.isServerConfigured();
+          var assign = 0, remove = 0, unsynced = 0, failed = [];
+
+          for (var i = 0; i < boxes.length; i++) {
+            var box = boxes[i];
+            var u = getUser(box.value);
+            if (!u) continue;
+            var had = userPointIds(u).indexOf(point.id) !== -1;
+            if (box.checked === had) continue;
+
+            var nextIds = userPointIds(u).slice();
+            if (box.checked) nextIds.push(point.id);
+            else nextIds = nextIds.filter(function (id) { return id !== point.id; });
+            var nextPointId = nextIds[0] || null;
+
+            try {
+              updateUser(u.id, { pointIds: nextIds, pointId: nextPointId });
+              if (box.checked) assign++; else remove++;
+            } catch (err) {
+              failed.push('@' + u.username + ': ' + err.message);
+              continue;
+            }
+
+            if (server) {
+              try {
+                var res = await api.ensureServerUser({
+                  userId: u.id, fullName: u.fullName, username: u.username, role: u.role,
+                  pointIds: nextIds, pointId: nextPointId,
+                  workStart: u.workStart || '', workEnd: u.workEnd || '', password: ''
+                });
+                if (res && res.user && res.user.id && res.user.id !== u.id) api.linkLocalUser(u.id, res.user);
+              } catch (err) {
+                if (err.code === 'server-user-missing') unsynced++;
+                else failed.push('@' + u.username + ': ' + err.message);
+              }
+            }
+          }
+
+          saveDB();
+          close();
+          var total = checkedIds().length;
+          if (assign || remove) {
+            toast('Точка «' + point.name + '»: сотрудников — ' + total, 'success');
+          } else if (!failed.length) {
+            toast('Изменений нет', 'info');
+          }
+          if (unsynced) toast(unsynced + ' ' + plural(unsynced, 'сотрудник', 'сотрудника', 'сотрудников') + ' сохранены на устройстве: на сервере их ещё нет, аккаунт создастся при входе', 'warn', 7000);
+          if (failed.length) toast('Не применилось: ' + failed.slice(0, 3).join(' · '), 'error', 7000);
+          ctx.rerender();
+        });
+      }
+    });
+  }
+
   function openUserModal(ctx, user, editingUser) {
     var editing = !!editingUser;
     var roleOptions = user.role === 'admin' ? ['seller', 'dev', 'admin'] : ['seller', 'dev'];
@@ -107,15 +224,21 @@
             '</select></div>' +
           '<div class="field full"><label>Точки продаж</label>' +
             (points.length
-              ? '<div class="point-checks" id="usPoints">' +
+              ? '<div class="flex gap-8 wrap" style="margin-bottom:8px">' +
+                  '<button type="button" class="btn btn-sm btn-secondary" id="usPointsAll">Отметить все</button>' +
+                  '<button type="button" class="btn btn-sm btn-ghost" id="usPointsNone">Снять все</button>' +
+                '</div>' +
+                '<div class="point-checks" id="usPoints">' +
                   points.map(function (p) {
                     var checked = editing
                       ? userPointIds(editingUser).indexOf(p.id) !== -1
                       : (points.length === 1);
-                    return '<label class="check"><input type="checkbox" value="' + p.id + '"' + (checked ? ' checked' : '') + '><span>' + esc(p.name) + '</span></label>';
+                    return '<label class="point-check' + (checked ? ' checked' : '') + '">' +
+                      '<input type="checkbox" value="' + p.id + '"' + (checked ? ' checked' : '') + '>' +
+                      '<span class="nm">' + esc(p.name) + '</span></label>';
                   }).join('') +
                 '</div>' +
-                '<div class="hint">Можно отметить несколько точек — сотрудник сам переключается между ними в кассе и отчётах. Первая отмеченная считается основной.</div>'
+                '<div class="hint">Нажмите на точку, чтобы сотрудник мог в ней работать. Можно отметить несколько — сотрудник сам переключается между ними. Первая отмеченная считается основной.</div>'
               : '<div class="form-note warn">' + icon('alert', 15) + '<span>Сначала создайте хотя бы одну точку продаж.</span></div>') +
           '</div>' +
           '<div class="field"><label>График работы</label>' +
@@ -132,6 +255,24 @@
         '<button type="button" class="btn btn-primary" id="usSave">' + (editing ? 'Сохранить' : 'Создать пользователя') + '</button>',
       onMount: function (el, close) {
         el.querySelector('#usCancel').addEventListener('click', close);
+
+        function syncPointChip(box) {
+          var label = box.closest ? box.closest('.point-check') : null;
+          if (!label) return;
+          if (box.checked) label.classList.add('checked');
+          else label.classList.remove('checked');
+        }
+        el.querySelectorAll('#usPoints input[type=checkbox]').forEach(function (box) {
+          box.addEventListener('change', function () { syncPointChip(box); });
+        });
+        var allBtn = el.querySelector('#usPointsAll');
+        if (allBtn) allBtn.addEventListener('click', function () {
+          el.querySelectorAll('#usPoints input[type=checkbox]').forEach(function (box) { box.checked = true; syncPointChip(box); });
+        });
+        var noneBtn = el.querySelector('#usPointsNone');
+        if (noneBtn) noneBtn.addEventListener('click', function () {
+          el.querySelectorAll('#usPoints input[type=checkbox]').forEach(function (box) { box.checked = false; syncPointChip(box); });
+        });
         el.querySelector('#usSave').addEventListener('click', async function () {
           var fullName = el.querySelector('#usName').value.trim();
           var username = el.querySelector('#usLogin').value.trim();
@@ -166,14 +307,39 @@
                 var admins = DB.users.filter(function (u) { return u.role === 'admin'; });
                 if (admins.length <= 1) throw new Error('Нельзя понизить роль последнего администратора');
               }
-              if (server) {
-                var res = await api.updateServerUser({
-                  userId: editingUser.id, fullName: fullName, username: username, role: role,
-                  pointIds: pointIds, pointId: pointId, workStart: workStart, workEnd: workEnd, password: password || ''
-                });
-                if (res && res.user) patch.updatedAt = res.user.updatedAt;
-              }
+              // локально сохраняем всегда — назначение не должно зависеть от сервера
               updateUser(editingUser.id, patch);
+
+              var serverWarn = '';
+              if (server) {
+                try {
+                  var up = await api.ensureServerUser({
+                    userId: editingUser.id, fullName: fullName, username: username, role: role,
+                    pointIds: pointIds, pointId: pointId, workStart: workStart, workEnd: workEnd,
+                    password: password || ''
+                  });
+                  if (up && up.user) {
+                    if (up.user.id && up.user.id !== editingUser.id) {
+                      var linked = api.linkLocalUser(editingUser.id, up.user);
+                      if (linked) {
+                        updateUser(linked.id, { pointIds: pointIds, pointId: pointId });
+                      }
+                    } else if (up.user.updatedAt) {
+                      updateUser(editingUser.id, { updatedAt: up.user.updatedAt });
+                    }
+                  }
+                } catch (err) {
+                  serverWarn = err.code === 'server-user-missing'
+                    ? 'Точки сохранены на этом устройстве. Сотрудника ещё нет на сервере — при первом входе его аккаунт создастся сам'
+                    : 'Сохранено на устройстве, но на сервер не ушло: ' + err.message;
+                }
+              }
+              saveDB();
+              close();
+              toast('Пользователь обновлён', 'success');
+              if (serverWarn) toast(serverWarn, 'warn', 7000);
+              ctx.rerender();
+              return;
             } else {
               var created = await createUser({ fullName: fullName, username: username, password: password, role: role, pointIds: pointIds, pointId: pointId, workStart: workStart, workEnd: workEnd });
               if (server) {
@@ -422,7 +588,10 @@
               ? '<a class="geo-link" href="' + geoLink(p) + '" target="_blank" rel="noopener">' + icon('external', 13) + ' ' + Number(p.lat).toFixed(5) + ', ' + Number(p.lng).toFixed(5) + '</a>'
               : '<span class="tiny muted">Геолокация не задана</span>') +
             '<div class="foot">' +
-              '<button type="button" class="btn btn-sm btn-ghost" data-stock="' + p.id + '">' + icon('layers', 15) + ' Склад</button>' +
+              '<div class="flex gap-4">' +
+                '<button type="button" class="btn btn-sm btn-ghost" data-stock="' + p.id + '">' + icon('layers', 15) + ' Склад</button>' +
+                '<button type="button" class="btn btn-sm btn-ghost" data-point-users="' + p.id + '">' + icon('users', 15) + ' Сотрудники</button>' +
+              '</div>' +
               '<div class="flex gap-4">' +
                 '<button type="button" class="icon-btn" data-edit-point="' + p.id + '" title="Редактировать">' + icon('edit', 16) + '</button>' +
                 '<button type="button" class="icon-btn danger" data-del-point="' + p.id + '" title="Удалить">' + icon('trash', 16) + '</button>' +
@@ -452,6 +621,12 @@
             deletePoint(p.id);
             toast('Точка удалена');
             ctx.rerender();
+          });
+        });
+        content.querySelectorAll('[data-point-users]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var p = getPoint(btn.getAttribute('data-point-users'));
+            if (p) openPointUsersModal(ctx, p, actor);
           });
         });
         content.querySelectorAll('[data-stock]').forEach(function (btn) {
