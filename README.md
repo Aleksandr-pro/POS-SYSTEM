@@ -97,6 +97,7 @@ npm run test:stock        # 41 проверка сходимости склад�
 npm run test:server       # 29 проверок встроенного сервера и прокси сайта (Node)
 npm run test:audit        # 35 проверок чистки дублей сотрудников (Node)
 npm run test:seed         # 23 проверки генератора чистой базы сотрудников
+npm run test:deploy       # 17 проверок сборки сервера в Cloudflare
 npm run test:adopt        # 32 проверки переноса старых аккаунтов на сервер (Node)
 npm run test:points       # 27 проверок назначения точек сотрудникам (Node)
 npm run test:e2e          # 31 проверка в реальном Chromium

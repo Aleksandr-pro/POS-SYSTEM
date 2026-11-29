@@ -14,6 +14,7 @@
     "test:adopt": "node test/server-adopt.js",
     "test:audit": "node test/server-dedupe.js",
     "test:seed": "node test/cloudflare-seed.js",
+    "test:deploy": "node test/cf-deploy.js",
     "test:points": "node test/point-assign.js",
     "cap:add:android": "npx cap add android",
     "cap:sync": "npm run build && npx cap sync android",

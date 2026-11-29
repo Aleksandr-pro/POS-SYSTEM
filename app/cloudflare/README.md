@@ -16,12 +16,12 @@
 
 ```
 Workers & Pages → Create → Import a repository → POS-Kontrol
-деплой-команда: npx wrangler deploy
+Deploy command: bash scripts/cf-deploy.sh
 ```
 
-Конфиг берётся из корневого `wrangler.toml`. Дальше один раз: создать базу
-`poskontrol-v2`, вписать её ID в корневой `wrangler.toml`, вставить в консоль D1
-сначала `schema.sql`, затем `seed.sql`.
+Скрипт сам создаёт базу `poskontrol-v2`, вписывает её ID в корневой
+`wrangler.toml`, включает `schema.sql`, заливает `seed.sql` и публикует воркер.
+Токен в репозитории не нужен — Cloudflare выдаёт доступ своей сборке.
 
 **2. GitHub Actions** (`.github/workflows/deploy-server.yml`) — делает то же самое,
 но автоматически: создаёт базу, схему, сотрудников, секрет, деплой и проверку
