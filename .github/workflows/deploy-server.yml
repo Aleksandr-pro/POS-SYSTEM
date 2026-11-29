@@ -69,6 +69,7 @@ jobs:
       - name: Проверить доступы
         id: access
         run: |
+          echo "WRANGLER_VERSION=$(wrangler --version 2>/dev/null || echo '?')" >> "$GITHUB_ENV" || true
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::notice title=Нужен токен::Добавьте секрет CLOUDFLARE_API_TOKEN в Settings → Secrets and variables → Actions (шаблон токена: Edit Cloudflare Workers + D1:Edit), затем запустите этот workflow вручную."
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -84,6 +85,8 @@ jobs:
         if: steps.access.outputs.skip != 'true'
         id: db
         run: |
+          exec > >(tee -a "$RUNNER_TEMP/deploy.log") 2>&1
+          exec > >(tee -a "$RUNNER_TEMP/deploy.log") 2>&1
           set -euo pipefail
           find_db() {
             wrangler d1 list --json | jq -r --arg n "$DB_NAME" '.[] | select(.name == $n) | (.uuid // .id)' | head -1
@@ -121,6 +124,8 @@ jobs:
       - name: Сотрудники и точки продаж
         if: steps.access.outputs.skip != 'true' && (github.event_name != 'workflow_dispatch' || inputs.seed)
         run: |
+          exec > >(tee -a "$RUNNER_TEMP/deploy.log") 2>&1
+          exec > >(tee -a "$RUNNER_TEMP/deploy.log") 2>&1
           set -euo pipefail
           node app/cloudflare/seed.mjs \
             --secret "$POS_JWT_SECRET" \
@@ -135,6 +140,7 @@ jobs:
         if: steps.access.outputs.skip != 'true'
         working-directory: app/cloudflare
         run: |
+          exec > >(tee -a "$RUNNER_TEMP/deploy.log") 2>&1
           wrangler d1 execute "$DB_NAME" --remote --yes \
             --command "SELECT COUNT(*) AS users FROM records WHERE collection='users' AND deleted_at IS NULL"
 
@@ -151,6 +157,9 @@ jobs:
       - name: Проверка сервера
         if: steps.access.outputs.skip != 'true'
         run: |
+          exec > >(tee -a "$RUNNER_TEMP/deploy.log") 2>&1
+          exec > >(tee -a "$RUNNER_TEMP/deploy.log") 2>&1
+          exec > >(tee -a "$RUNNER_TEMP/deploy.log") 2>&1
           set -euo pipefail
           URL="https://$WORKER_NAME.$POS_WORKER_SUBDOMAIN.workers.dev"
           echo "Сервер: $URL"
@@ -191,3 +200,19 @@ jobs:
             echo ""
             echo "Вход сотрудников — прежние логины, пароль = логин. Проверено: \`alina/alina\` отвечает 200."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Опубликовать лог деплоя
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pub
+          if [ -f "$RUNNER_TEMP/deploy.log" ]; then cp "$RUNNER_TEMP/deploy.log" /tmp/pub/deploy.log; else echo "лог пуст" > /tmp/pub/deploy.log; fi
+          cd /tmp/pub
+          git init -q -b server-status
+          git config user.email "actions@github.com"
+          git config user.name "Деплой сервера"
+          git add deploy.log
+          git commit -q -m "лог деплоя $(date -u +%FT%TZ)"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" server-status
