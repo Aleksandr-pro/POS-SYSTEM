@@ -10,12 +10,33 @@ service worker и иконки). Сайт и приложение — **один
 
 ---
 
-## Состояние на 29.11.2026
+## Состояние: сайт задеплоен ✅ (остался один переключатель)
 
-Проект в Vercel уже создан: **pos-kontrol** (`prj_IEQMPm8LMvBZ7VoErqRAVMHXscqA`),
-подключён к репозиторию `Aleksandr-pro/POS-SYSTEM`, ветка production — `main`,
-**Root Directory — `app/ios-build`**, Framework — Other.
-Осталось получить первый рабочий деплой (см. варианты ниже).
+| Параметр | Значение |
+|---|---|
+| Проект | **pos-kontrol** в Vercel (`prj_IEQ MPm8LMvBZ7VoErqRAVMHXscqA`) |
+| Адрес | **https://pos-kontrol.vercel.app** |
+| Репозиторий | `Aleksandr-pro/POS-SYSTEM`, production-ветка `main` |
+| Root Directory | `app/ios-build` (Framework — Other, сборка не нужна) |
+| Последний деплой | `dpl_Dghr2NSGGtPikTGwwgYwdRARzfqZ`, статус READY, Build Completed |
+| Автообновление | включено: каждый пуш в `main` пересобирает сайт |
+
+### ⚠️ Сейчас сайт закрыт авторизацией Vercel
+
+Открытие ссылки показывает страницу «Log in to Vercel» — у проекта включена защита
+**Deployment Protection → Vercel Authentication** (по умолчанию для командных проектов).
+Пока её не выключить, продавцы не смогут зайти. Выключается один раз:
+
+1. https://vercel.com/alexandrs-projects-40ccc9eb/pos-kontrol/settings/deployment-protection
+2. **Vercel Authentication** → выбрать **Only Preview Deployments** (рекомендую)
+   или **Disabled**
+3. **Save**
+
+После этого `https://pos-kontrol.vercel.app` открывается без входа, и на iPhone его можно
+поставить «На экран „Домой“» (Safari → Поделиться → На экран «Домой»).
+
+> Если защиту оставить — понадобится свой домен: при `all_except_custom_domains`
+> Vercel не закрывает деплои, привязанные к собственному домену.
 
 ---
 
