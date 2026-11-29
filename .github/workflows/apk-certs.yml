@@ -1,0 +1,66 @@
+# ============================================================================
+# Проверка подписей APK: старый (из сборок 3.4.12) и новый (3.6.1).
+#
+# Нужна, когда Android отказывается ставить новую версию поверх старой:
+# «Приложение не установлено» — почти всегда значит, что APK подписаны
+# разными ключами, и система считает их разными приложениями.
+#
+# Здесь видно: имя пакета, versionCode, отпечаток сертификата у каждого.
+# Лог публикуется в ветку server-status (файл apk-certs.log).
+# ============================================================================
+name: "APK: проверка подписей"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  certs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Достать APK
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p /tmp/apks
+          git clone --depth 1 --branch server-status \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/status
+          cp /tmp/status/artifacts/POS-Kontrol-3.6.1.apk /tmp/apks/new.apk || echo "нового APK нет"
+          ls builds/*.apk 2>/dev/null && cp builds/*.apk /tmp/apks/old.apk || echo "старого APK в репозитории нет"
+          ls -lh /tmp/apks
+
+      - name: Подписи и манифест
+        run: |
+          export SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          BT="$( (ls -d "$SDK"/build-tools/* 2>/dev/null || true) | sort -V | tail -1)"
+          echo "build-tools: $BT"
+          {
+            for f in /tmp/apks/*.apk; do
+              echo "=================== $f"
+              ls -lh "$f"
+              echo "--- badging"
+              "$BT/aapt2" dump badging "$f" 2>&1 | head -4
+              echo "--- подпись"
+              "$BT/apksigner" verify --print-certs "$f" 2>&1 | grep -Ei "SHA-256|SHA-1|DN:|signers" | head -6
+            done
+          } 2>&1 | tee /tmp/certs.log
+          cat /tmp/certs.log
+
+      - name: Опубликовать лог
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp /tmp/certs.log /tmp/apk-certs.log 2>/dev/null || echo "лог не создан" > /tmp/apk-certs.log
+          bash scripts/publish-status.sh /tmp/apk-certs.log apk-certs.log || true
