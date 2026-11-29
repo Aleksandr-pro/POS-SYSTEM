@@ -181,12 +181,17 @@ warning: [options] To suppress warnings about obsolete options, use -Xlint:-opti
 + echo '== 7. Сборка APK =='
 == 7. Сборка APK ==
 + cp /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/base.apk /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/unsigned.apk
-+ cd /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex
-+ zip -q -X /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/unsigned.apk classes.dex
-+ cd /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build
++ ls -l /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex
+total 28
+-rw-r--r-- 1 runner runner 25184 Nov 29 19:04 classes.dex
++ '[' '!' -f /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex/classes.dex ']'
++ python3 - /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/unsigned.apk /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex/classes.dex
+   classes.dex добавлен, записей: 48
 + echo '== 8. zipalign =='
 == 8. zipalign ==
 + /usr/local/lib/android/sdk/build-tools/37.0.0/zipalign -p -f 4 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/unsigned.apk /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/aligned.apk
++ python3 - /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/aligned.apk
+   проверка: classes.dex на месте, записей 48
 + echo '== 9. Ключ для подписи =='
 == 9. Ключ для подписи ==
 + KEYSTORE=/home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/poskontrol.keystore
@@ -202,6 +207,8 @@ WARNING: Restricted methods will be blocked in a future release unless native ac
 
 + echo '== 11. Проверка подписи =='
 == 11. Проверка подписи ==
++ python3 - /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
+   финальная проверка: classes.dex в APK есть, записей 51
 + /usr/local/lib/android/sdk/build-tools/37.0.0/apksigner verify --verbose --print-certs /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
 + head -14
 WARNING: A restricted method in java.lang.System has been called
@@ -228,7 +235,7 @@ V3.0 Signer: key algorithm: RSA
 + echo 'ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk'
 ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
 + ls -lh /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
--rw-r--r-- 1 runner runner 484K Nov 29 18:49 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
+-rw-r--r-- 1 runner runner 508K Nov 29 19:04 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.1.apk
 === результат ===
--rw-r--r-- 1 runner runner 484K Nov 29 18:49 app/dist/POS-Kontrol-3.6.1.apk
-dc9125388ab00c159e035d5ec4023f1b5854b3107580b157ecdb1106618ada22  app/dist/POS-Kontrol-3.6.1.apk
+-rw-r--r-- 1 runner runner 508K Nov 29 19:04 app/dist/POS-Kontrol-3.6.1.apk
+ba49a013f24e89f81c09b245044ae611f7be9f44a465688afd0d90a207a4acc6  app/dist/POS-Kontrol-3.6.1.apk
