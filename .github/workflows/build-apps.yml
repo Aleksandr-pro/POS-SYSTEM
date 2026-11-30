@@ -117,8 +117,15 @@ jobs:
         run: |
           cd app/desktop
           npm install --no-audit --no-fund > /tmp/npm-desktop.log 2>&1 || tail -5 /tmp/npm-desktop.log
-          npx electron-builder --win portable --x64 > /tmp/win.log 2>&1 || tail -20 /tmp/win.log
-          ls -lh release/ 2>/dev/null || echo "Windows-сборка не получилась (это не критично)"
+          npx electron-builder --win portable --x64 > /tmp/win.log 2>&1 || true
+          if ! ls release/*.exe >/dev/null 2>&1; then
+            echo "=== portable не собрался, упаковываем win-unpacked ===" >> /tmp/win.log
+            if [ -d release/win-unpacked ]; then
+              (cd release && python3 -c "import shutil; shutil.make_archive('/tmp/win-portable', 'zip', 'win-unpacked')")
+              echo "готов архив /tmp/win-portable.zip" >> /tmp/win.log
+            fi
+          fi
+          ls -lh release/ /tmp/win-portable.zip 2>/dev/null || echo "Windows-сборка не получилась (это не критично)"
 
       - name: Лог Windows-сборки в ветку
         if: always() && inputs.windows
@@ -146,6 +153,8 @@ jobs:
           if [ -f "app/dist/$WINZIP" ]; then cp "app/dist/$WINZIP" /tmp/status/artifacts/; fi
           if ls app/desktop/release/*.exe >/dev/null 2>&1; then
             for exe in app/desktop/release/*.exe; do cp "$exe" /tmp/status/artifacts/; done
+          elif [ -f /tmp/win-portable.zip ]; then
+            cp /tmp/win-portable.zip "/tmp/status/artifacts/POS-Kontrol-${VERSION}-Windows-exe.zip"
           fi
           cd /tmp/status
           git config user.name "github-actions[bot]"

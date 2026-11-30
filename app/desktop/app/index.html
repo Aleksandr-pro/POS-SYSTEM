@@ -3167,7 +3167,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.5.5',
+  version: '3.6.3',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -6994,9 +6994,12 @@ function mergePointInto(fromPoint, toPoint) {
     if (u.pointId === fromPoint.id) u.pointId = toPoint.id;
   });
   DB.points = DB.points.filter(function (p) { return p.id !== fromPoint.id; });
+  // Без этой пометки сервер вернёт слитую точку обратно при следующей синхронизации,
+  // и она снова появится в списке — уже как новая карточка.
   if (window.POS_API && window.POS_API.markDeleted) window.POS_API.markDeleted('points', fromPoint.id);
 }
 
+/** С какой точкой приложение склеит такое название (или null, если ни с чем). */
 function legacyPointTarget(name) {
   var key = pointNameKey(name);
   if (!key) return null;
@@ -7033,6 +7036,7 @@ function migrateLegacyPointNames() {
     });
   });
   if (merged.length && typeof toast === 'function') {
+    // раньше это происходило молча: точка пропадала из списка, и было непонятно почему
     toast('Объединены точки с одним названием: ' + merged.map(function (m) {
       return '«' + m.from + '» → «' + m.to + '»';
     }).join(', '), 'warn', 9000);
@@ -7294,6 +7298,7 @@ if (typeof module !== 'undefined' && module.exports) {
   var memoryConfig = null;
   var syncTimer = null;
   var syncInFlight = false;
+  var lastFullPull = 0;
   var lastError = null;
   var autoTimer = null;
 
@@ -7329,6 +7334,7 @@ if (typeof module !== 'undefined' && module.exports) {
       user: cfg.user || null,
       lastSync: Number(cfg.lastSync) || 0,
       autoSync: cfg.autoSync !== false,
+      readOnly: cfg.readOnly === true,
       connectedAt: Number(cfg.connectedAt) || 0,
       deviceId: cfg.deviceId || (function () {
         var id = 'dev-' + Math.random().toString(36).slice(2, 10);
@@ -7714,12 +7720,15 @@ if (typeof module !== 'undefined' && module.exports) {
     try {
       ensureSyncState();
       var cfg = serverConfig();
-      var changes = collectChanges();
-      var deletions = collectDeletions();
-      var trimmed = trimChanges(changes, deletions, 500000);
+      // режим «только чтение»: с сервера берём, на сервер не отправляем ничего
+      var changes = cfg.readOnly ? {} : collectChanges();
+      var deletions = cfg.readOnly ? {} : collectDeletions();
+      var trimmed = cfg.readOnly ? false : trimChanges(changes, deletions, 500000);
 
       var payload = {
-        since: cfg.lastSync || 0,
+        // full: полный снимок с начала — так догоняем всё, что писали другие
+        // устройства, даже если их отметки времени нас опередили
+        since: options.full ? 0 : (cfg.lastSync || 0),
         changes: changes,
         deletions: deletions,
         deviceId: cfg.deviceId
@@ -7800,9 +7809,19 @@ if (typeof module !== 'undefined' && module.exports) {
 
   function startAutoSync() {
     if (autoTimer) clearInterval(autoTimer);
+
+    // при запуске всегда берём полный снимок: телефон, компьютер и сайт
+    // должны показывать одно и то же, даже если долго не открывались
+    if (isServerConfigured() && isOnline()) {
+      lastFullPull = Date.now();
+      syncNow({ silent: true, full: true });
+    }
+
     autoTimer = setInterval(function () {
       if (document.visibilityState === 'visible' && isServerConfigured() && isOnline()) {
-        syncNow({ silent: true });
+        var stale = Date.now() - lastFullPull > 10 * 60 * 1000;
+        if (stale) lastFullPull = Date.now();
+        syncNow({ silent: true, full: stale });
       }
     }, 60000);
 
@@ -8218,6 +8237,7 @@ if (typeof module !== 'undefined' && module.exports) {
       pending: isServerConfigured() ? pendingCount() : 0,
       online: isOnline(),
       autoSync: cfg.autoSync !== false,
+      readOnly: cfg.readOnly === true,
       error: lastError
     };
   }
@@ -8234,6 +8254,62 @@ if (typeof module !== 'undefined' && module.exports) {
       collections: changes,
       serverTime: (data && data.serverTime) || Date.now()
     };
+  }
+
+  /**
+   * Приводит локальные данные к состоянию сервера: берём полный снимок
+   * (/api/bootstrap, только чтение) и заменяем коллекции целиком.
+   * На сервер при этом ничего не отправляется: все записи помечаются как уже
+   * синхронизированные, поэтому дописывать в базу сервера нечего.
+   */
+  async function applyServerSnapshot() {
+    var snapshot = await serverSnapshot();
+    var collections = snapshot.collections || {};
+    var state = ensureSyncState();
+    var report = {};
+    var empty = [];
+
+    SYNC_COLLECTIONS.forEach(function (collection) {
+      var incoming = collections[collection];
+      if (!Array.isArray(incoming)) { empty.push(collection); return; }
+
+      if (collection === 'settings') {
+        var server = incoming[0];
+        if (server) {
+          var copy = Object.assign({}, server);
+          delete copy.id;
+          DB.settings = Object.assign({}, DB.settings, copy);
+        }
+        state.versions.settings = { app: (server && (server.updatedAt || server.createdAt)) || 0 };
+        report.settings = 1;
+        return;
+      }
+
+      if (collection === 'users') {
+        // пароли на сервере не отдаются: свои локальные сохраняем, чтобы вход не слетел
+        var localPass = {};
+        (DB.users || []).forEach(function (u) { if (u && u.id && u.pass) localPass[u.id] = u.pass; });
+        DB.users = incoming.map(function (u) {
+          var row = Object.assign({}, u);
+          if (localPass[row.id]) row.pass = localPass[row.id];
+          return row;
+        });
+      } else {
+        DB[collection] = incoming.map(function (row) { return Object.assign({}, row); });
+      }
+
+      markVersions(collection, DB[collection]);
+      report[collection] = DB[collection].length;
+    });
+
+    // серверные удаления уже учтены снимком — старые метки отправлять не нужно
+    state.deleted = {};
+    if (DB.session && Array.isArray(DB.users) && DB.users.length) {
+      var stillThere = DB.users.some(function (u) { return u.id === DB.session.userId; });
+      if (!stillThere) DB.session = null;
+    }
+    saveDB();
+    return { report: report, empty: empty, serverTime: snapshot.serverTime };
   }
 
   /**
@@ -8284,6 +8360,7 @@ if (typeof module !== 'undefined' && module.exports) {
     adoptLocalAccount: adoptLocalAccount,
     remapUserId: remapUserId,
     serverSnapshot: serverSnapshot,
+    applyServerSnapshot: applyServerSnapshot,
     markServerUsersDeleted: markServerUsersDeleted,
     deleteServerUsers: deleteServerUsers,
     serverUserByUsername: serverUserByUsername,
@@ -12643,6 +12720,8 @@ window.addEventListener('pos:storage-error', function () {
             toast('Точка с таким названием уже есть', 'warn');
             return;
           }
+          // «Косички Керуен», «Гипс Sky» и подобные имена приложение при запуске
+          // объединяет с основной точкой — создавать такую бессмысленно, она исчезнет
           var legacyTarget = typeof legacyPointTarget === 'function' ? legacyPointTarget(name) : null;
           if (legacyTarget && (!editing || pointNameKey(point.name) !== pointNameKey(name))) {
             toast('Такое название приложение объединяет с точкой «' + legacyTarget +
@@ -15415,6 +15494,7 @@ window.addEventListener('pos:storage-error', function () {
       roleMismatch +
       (st.error ? '<div class="form-note warn">' + icon('alert', 15) + '<span>' + esc(st.error) + '</span></div>' : '') +
       '<label class="check" style="margin-top:4px"><input type="checkbox" id="srvAuto"' + (st.autoSync ? ' checked' : '') + '><span>Синхронизировать автоматически</span></label>' +
+      '<label class="check"><input type="checkbox" id="srvReadOnly"' + (st.readOnly ? ' checked' : '') + '><span>Только чтение — ничего не отправлять на сервер</span></label>' +
       '<div class="flex gap-8 wrap">' +
         '<button type="button" class="btn btn-primary" id="srvSync">' + icon('sync', 16) + ' Синхронизировать</button>' +
         '<button type="button" class="btn btn-secondary" id="srvTest">' + icon('cloud', 16) + ' Проверить связь</button>' +
@@ -15531,6 +15611,15 @@ window.addEventListener('pos:storage-error', function () {
     if (auto) auto.addEventListener('change', function () {
       api.saveServerConfig({ autoSync: this.checked });
       toast(this.checked ? 'Автосинхронизация включена' : 'Автосинхронизация выключена', 'info');
+    });
+
+    var readOnly = root.querySelector('#srvReadOnly');
+    if (readOnly) readOnly.addEventListener('change', function () {
+      var on = this.checked;
+      api.saveServerConfig({ readOnly: on });
+      note(on
+        ? 'Только чтение: данные с сервера приходят, а с устройства на сервер ничего не уходит.'
+        : 'Отправка данных на сервер снова включена.', 'info');
     });
 
     var off = root.querySelector('#srvOff');
@@ -16536,10 +16625,12 @@ window.addEventListener('pos:storage-error', function () {
                 '<div class="divider" style="margin:6px 0"></div>' +
                 '<div class="flex gap-8 wrap">' +
                   '<button type="button" class="btn btn-primary" id="backupDownload">' + icon('download', 16) + ' Скачать копию (JSON)</button>' +
+                  '<button type="button" class="btn btn-secondary" id="pullServer">' + icon('cloud', 16) + ' Взять данные с сервера</button>' +
                   '<button type="button" class="btn btn-secondary" id="backupUpload">' + icon('upload', 16) + ' Восстановить</button>' +
                   '<input type="file" id="backupFile" accept=".json,application/json" hidden>' +
                 '</div>' +
                 '<div class="form-note info">' + icon('shield', 15) + '<span>Резервная копия включает пользователей, продажи, склад, время и фотографии. Храните файл в безопасном месте — в нём есть хеши паролей.</span></div>' +
+                '<div class="form-note">' + icon('cloud', 15) + '<span><b>«Взять данные с сервера»</b> — заменяет данные на этом устройстве тем, что лежит на сервере (как на сайте). На сервер ничего не отправляется и ничего там не удаляется. Перед заменой сохраняется резервная копия на устройстве.</span></div>' +
               '</div>' +
 
               '<div class="card settings-section">' +
@@ -16682,6 +16773,43 @@ window.addEventListener('pos:storage-error', function () {
       }
 
       /* резервные копии */
+      var pullBtn = root.querySelector('#pullServer');
+      if (pullBtn) {
+        pullBtn.addEventListener('click', async function () {
+          if (!(window.POS_API && POS_API.isServerConfigured())) {
+            toast('Сначала подключите сервер в настройках', 'warn');
+            return;
+          }
+          var agree = await confirmDialog({
+            title: 'Взять данные с сервера?',
+            confirmText: 'Заменить данные',
+            message: 'Данные на этом устройстве будут <b>заменены</b> тем, что хранится на сервере — ' +
+              'то есть приложение станет таким же, как сайт.<br><br>' +
+              'На сервере <b>ничего не изменится</b>: ни удаления, ни добавления не отправляются. ' +
+              'Резервная копия текущих данных сохранится на устройстве.'
+          });
+          if (!agree) return;
+
+          setButtonBusy(pullBtn, true, 'Читаем сервер…');
+          try {
+            try {
+              localStorage.setItem('poskontrol_pull_backup', JSON.stringify(exportBackup()));
+            } catch (e) { /* места может не быть — не мешаем */ }
+
+            var res = await api.applyServerSnapshot();
+            var parts = [];
+            [['points', 'точки'], ['users', 'пользователи'], ['products', 'товары'], ['sales', 'продажи'], ['stock', 'склад']]
+              .forEach(function (pair) {
+                if (res.report[pair[0]] !== undefined) parts.push(pair[1] + ': ' + res.report[pair[0]]);
+              });
+            toast('Данные взяты с сервера — ' + parts.join(', '), 'success', 6000);
+            renderApp('settings', ctx.user);
+          } catch (err) {
+            toast('Не удалось: ' + err.message, 'error', 6000);
+            setButtonBusy(pullBtn, false);
+          }
+        });
+      }
       root.querySelector('#backupDownload').addEventListener('click', function () {
         var stamp = fmtDate(Date.now()).replace(/\./g, '-') + '_' + fmtTime(Date.now()).replace(':', '-');
         PosXlsx.downloadJson('pos_backup_' + stamp + '.json', exportBackup());
