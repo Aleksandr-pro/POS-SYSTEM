@@ -196,6 +196,27 @@ async function findUserByUsername(env, username) {
   }
 }
 
+/**
+ * Только количества записей по коллекциям — без имён, сумм и прочих данных.
+ * Нужно, чтобы за минуту понять, что реально лежит в базе: «на сайте видно,
+ * а в приложении пусто» — это чаще всего разные источники данных.
+ */
+async function handleStats(env) {
+  const rows = await env.DB.prepare(
+    "SELECT collection, COUNT(*) AS n, MAX(updated_at) AS last FROM records WHERE deleted_at IS NULL GROUP BY collection ORDER BY collection"
+  ).all();
+  const out = {};
+  for (const row of (rows.results || [])) {
+    out[row.collection] = { count: Number(row.n) || 0, last: Number(row.last) || 0 };
+  }
+  let deleted = 0;
+  try {
+    const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM records WHERE deleted_at IS NOT NULL").first();
+    deleted = row ? Number(row.n) : 0;
+  } catch (e) { /* ignore */ }
+  return json({ ok: true, time: nowMs(), collections: out, deleted: deleted });
+}
+
 async function countUsers(env) {
   const row = await env.DB.prepare(
     "SELECT COUNT(*) AS n FROM records WHERE collection='users' AND deleted_at IS NULL"
@@ -1026,6 +1047,8 @@ async function route(request, env) {
   }
 
   if (path === '/api/init' && (method === 'POST' || method === 'GET')) return handleInit(request, env);
+  if (path === '/api/stats' && method === 'GET') return handleStats(env);
+
   if (path === '/api/register' && method === 'POST') return handleRegister(request, env);
   if (path === '/api/login' && method === 'POST') return handleLogin(request, env);
 

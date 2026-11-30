@@ -31,6 +31,12 @@
     "win": {
       "target": [
         {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
           "target": "portable",
           "arch": [
             "x64"
@@ -46,6 +52,16 @@
       "artifactName": "POS-Kontrol-${version}.exe",
       "requestExecutionLevel": "user",
       "unpackDirName": "POSKontrol"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "POS Контроль",
+      "artifactName": "POS-Kontrol-${version}-setup.exe",
+      "uninstallDisplayName": "POS Контроль ${version}"
     }
   }
 }
