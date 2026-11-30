@@ -106,7 +106,21 @@ def sync_ios():
     print('ios-build/ синхронизирована (сайт)')
 
 
+def sync_desktop():
+    """Единый HTML кладём и в настольную версию (app/desktop/app/index.html):
+    иначе .exe собирается со старым содержимым."""
+    target_dir = os.path.join(ROOT, 'desktop', 'app')
+    if not os.path.isdir(os.path.join(ROOT, 'desktop')):
+        return
+    os.makedirs(target_dir, exist_ok=True)
+    src = os.path.join(DIST, 'index.html')
+    dst = os.path.join(target_dir, 'index.html')
+    shutil.copy2(src, dst)
+    print('desktop/app/index.html обновлён (настольная версия)')
+
+
 if __name__ == '__main__':
     build_web()
     build_single()
     sync_ios()
+    sync_desktop()
