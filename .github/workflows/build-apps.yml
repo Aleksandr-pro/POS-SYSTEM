@@ -111,31 +111,6 @@ jobs:
           python3 scripts/make-artifacts.py "$VERSION" 2>&1 | tee /tmp/zip.log
           ls -lh "app/dist/$ZIP" "app/dist/$WINZIP" "builds/$HTML"
 
-      - name: Windows (.exe) — пробуем, ошибка не валит сборку
-        if: inputs.windows
-        continue-on-error: true
-        run: |
-          cd app/desktop
-          npm install --no-audit --no-fund > /tmp/npm-desktop.log 2>&1 || tail -5 /tmp/npm-desktop.log
-          npx electron-builder --win --x64 > /tmp/win.log 2>&1 || true
-          if ! ls release/*.exe >/dev/null 2>&1; then
-            echo "=== portable не собрался, упаковываем win-unpacked ===" >> /tmp/win.log
-            if [ -d release/win-unpacked ]; then
-              (cd release && python3 -c "import shutil; shutil.make_archive('/tmp/win-portable', 'zip', 'win-unpacked')")
-              echo "готов архив /tmp/win-portable.zip" >> /tmp/win.log
-            fi
-          fi
-          ls -lh release/ /tmp/win-portable.zip 2>/dev/null || echo "Windows-сборка не получилась (это не критично)"
-
-      - name: Лог Windows-сборки в ветку
-        if: always() && inputs.windows
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cp /tmp/win.log /tmp/win-build.log 2>/dev/null || echo "electron-builder не запускался" > /tmp/win-build.log
-          ls -lh app/desktop/release/ >> /tmp/win-build.log 2>/dev/null || true
-          bash scripts/publish-status.sh /tmp/win-build.log win-build.log || true
-
       - name: Опубликовать файлы в ветку server-status
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -178,3 +153,56 @@ jobs:
           ls -lh app/dist 2>/dev/null | tail -5
           echo "=== builds ==="
           ls -lh builds 2>/dev/null | tail -3
+
+  # ==========================================================================
+  # Windows-сборка на настоящей Windows-машине: NSIS-установщик требует
+  # нативных инструментов, под wine на Linux он падает на последнем шаге
+  # (получался огрызок 185 КБ вместо установщика).
+  # ==========================================================================
+  windows:
+    if: inputs.windows
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Собрать установщик и portable
+        shell: bash
+        working-directory: app/desktop
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --win --x64
+          ls -lh release/
+
+      - name: Опубликовать в ветку server-status
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          VERSION="${{ inputs.version || '3.6.3' }}"
+          git clone --depth 1 --branch server-status \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/status
+          mkdir -p /tmp/status/artifacts
+          for f in app/desktop/release/*.exe; do
+            [ -f "$f" ] || continue
+            size=$(stat -c%s "$f")
+            if [ "$size" -lt 5000000 ]; then
+              echo "пропускаю недоделанный $f ($size байт)"
+              continue
+            fi
+            cp "$f" /tmp/status/artifacts/
+            echo "опубликован $(basename "$f") — $size байт"
+          done
+          cd /tmp/status
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "windows $VERSION" || echo "нечего коммитить"
+          git push origin server-status
