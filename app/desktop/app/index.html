@@ -3167,7 +3167,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.3',
+  version: '3.6.4',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -15487,6 +15487,13 @@ window.addEventListener('pos:storage-error', function () {
           (st.defaultServer ? ' <span class="badge neutral">' + icon('cloud', 11) + ' встроенный</span>' : '') +
           (st.defaultServer && api.siteBase && st.url === api.siteBase ? ' <span class="tiny muted">через сайт</span>' : '') + '</span></div>' +
         '<div class="about-row"><span class="k">Аккаунт</span><span class="v">' + esc((cfg.user && cfg.user.fullName) || user.fullName) + ' · ' + roleLabel((cfg.user && cfg.user.role) || user.role) + '</span></div>' +
+        '<div class="about-row"><span class="k">Вход на сервер</span><span class="v">' +
+          (cfg.token
+            ? '<span class="badge success">' + icon('check', 12) + ' выполнен</span>'
+            : '<span class="badge warn">' + icon('alert', 12) + ' нет — данные с сервера не придут</span>') + '</span></div>' +
+        '<div class="about-row"><span class="k">На устройстве</span><span class="v">' +
+          'товары ' + (DB.products || []).length + ' · точки ' + (DB.points || []).length +
+          ' · продажи ' + (DB.sales || []).length + ' · люди ' + (DB.users || []).length + '</span></div>' +
         '<div class="about-row"><span class="k">Последняя синхронизация</span><span class="v">' + lastSync + '</span></div>' +
         '<div class="about-row"><span class="k">В очереди</span><span class="v">' + (st.pending ? st.pending + ' ' + plural(st.pending, 'запись', 'записи', 'записей') : 'нет изменений') + '</span></div>' +
         '<div class="about-row"><span class="k">Связь</span><span class="v">' + (st.online ? '<span class="badge success">' + icon('check', 12) + ' онлайн</span>' : '<span class="badge warn">офлайн</span>') + '</span></div>' +
@@ -15545,6 +15552,25 @@ window.addEventListener('pos:storage-error', function () {
           if (d.site) rows.push(line('Через сайт', d.site));
           rows.push(line('Напрямую', d.direct));
           var anyOk = (d.site && d.site.ok) || (d.direct && d.direct.ok);
+
+          var cfg = api.serverConfig();
+          rows.push('<b>Вход на сервер:</b> ' + (cfg.token ? 'выполнен' : 'нет (войдите на сервер в этом же разделе)'));
+          if (cfg.token) {
+            try {
+              var snap = await api.serverSnapshot();
+              var col = snap.collections || {};
+              function n(key) { return (col[key] || []).length; }
+              rows.push('<b>Сервер отдаёт:</b> товары ' + n('products') + ' · точки ' + n('points') +
+                ' · продажи ' + n('sales') + ' · люди ' + n('users') + ' · категории ' + n('categories'));
+              if (!n('products') && !n('points')) {
+                rows.push('<span style="color:var(--warning)">Сервер вернул пусто по товарам и точкам. ' +
+                  'Для продавца это нормально: он видит только продажи, расходы, время и склад своей точки. ' +
+                  'Войдите под владельцем или администратором.</span>');
+              }
+            } catch (err) {
+              rows.push('<b>Данные с сервера:</b> ошибка — ' + esc(err.message));
+            }
+          }
           note(rows.join('<br>'), anyOk ? 'success' : 'error');
         } catch (err) {
           note(err.message, 'error');
