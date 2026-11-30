@@ -50,6 +50,7 @@ jobs:
           echo "APK=POS-Kontrol-${VERSION}.apk" >> $GITHUB_ENV
           echo "ZIP=POS-Kontrol-${VERSION}-iOS.zip" >> $GITHUB_ENV
           echo "HTML=POS-Контроль-${VERSION}.html" >> $GITHUB_ENV
+          echo "WINZIP=POS-Kontrol-${VERSION}-Windows.zip" >> $GITHUB_ENV
           echo "версия: $VERSION"
 
       - name: Собрать веб-часть
@@ -108,7 +109,7 @@ jobs:
       - name: ZIP для iPhone и один HTML-файл
         run: |
           python3 scripts/make-artifacts.py "$VERSION" 2>&1 | tee /tmp/zip.log
-          ls -lh "app/dist/$ZIP" "builds/$HTML"
+          ls -lh "app/dist/$ZIP" "app/dist/$WINZIP" "builds/$HTML"
 
       - name: Windows (.exe) — пробуем, ошибка не валит сборку
         if: inputs.windows
@@ -118,6 +119,15 @@ jobs:
           npm install --no-audit --no-fund > /tmp/npm-desktop.log 2>&1 || tail -5 /tmp/npm-desktop.log
           npx electron-builder --win portable --x64 > /tmp/win.log 2>&1 || tail -20 /tmp/win.log
           ls -lh release/ 2>/dev/null || echo "Windows-сборка не получилась (это не критично)"
+
+      - name: Лог Windows-сборки в ветку
+        if: always() && inputs.windows
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp /tmp/win.log /tmp/win-build.log 2>/dev/null || echo "electron-builder не запускался" > /tmp/win-build.log
+          ls -lh app/desktop/release/ >> /tmp/win-build.log 2>/dev/null || true
+          bash scripts/publish-status.sh /tmp/win-build.log win-build.log || true
 
       - name: Опубликовать файлы в ветку server-status
         env:
@@ -133,6 +143,7 @@ jobs:
           fi
           cp "app/dist/$ZIP" /tmp/status/artifacts/
           if [ -f "builds/$HTML" ]; then cp "builds/$HTML" /tmp/status/artifacts/; fi
+          if [ -f "app/dist/$WINZIP" ]; then cp "app/dist/$WINZIP" /tmp/status/artifacts/; fi
           if ls app/desktop/release/*.exe >/dev/null 2>&1; then
             for exe in app/desktop/release/*.exe; do cp "$exe" /tmp/status/artifacts/; done
           fi
