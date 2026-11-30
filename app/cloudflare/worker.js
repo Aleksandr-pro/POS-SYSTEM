@@ -693,7 +693,11 @@ async function handleSync(request, env, actor) {
   return json({
     ok: true,
     serverTime: nowMs(),
-    cursor: Math.max(maxUpdated, nowMs() - 1000),
+    // Курсор двигаем только по реально отданным записям (с запасом 500 мс).
+    // Раньше он прыгал на nowMs()-1000, и если другое устройство успевало
+    // записать данные с чуть более старым updated_at, они больше никогда
+    // не попадали в выборку — устройства переставали видеть правки друг друга.
+    cursor: Math.max(0, Math.max(maxUpdated, since) - 500),
     accepted: accepted,
     rejected: rejected,
     changes: serverChanges,

@@ -37,6 +37,7 @@
   var memoryConfig = null;
   var syncTimer = null;
   var syncInFlight = false;
+  var lastFullPull = 0;
   var lastError = null;
   var autoTimer = null;
 
@@ -464,7 +465,9 @@
       var trimmed = cfg.readOnly ? false : trimChanges(changes, deletions, 500000);
 
       var payload = {
-        since: cfg.lastSync || 0,
+        // full: полный снимок с начала — так догоняем всё, что писали другие
+        // устройства, даже если их отметки времени нас опередили
+        since: options.full ? 0 : (cfg.lastSync || 0),
         changes: changes,
         deletions: deletions,
         deviceId: cfg.deviceId
@@ -545,9 +548,19 @@
 
   function startAutoSync() {
     if (autoTimer) clearInterval(autoTimer);
+
+    // при запуске всегда берём полный снимок: телефон, компьютер и сайт
+    // должны показывать одно и то же, даже если долго не открывались
+    if (isServerConfigured() && isOnline()) {
+      lastFullPull = Date.now();
+      syncNow({ silent: true, full: true });
+    }
+
     autoTimer = setInterval(function () {
       if (document.visibilityState === 'visible' && isServerConfigured() && isOnline()) {
-        syncNow({ silent: true });
+        var stale = Date.now() - lastFullPull > 10 * 60 * 1000;
+        if (stale) lastFullPull = Date.now();
+        syncNow({ silent: true, full: stale });
       }
     }, 60000);
 
