@@ -1,0 +1,38 @@
+  • electron-builder  version=25.1.8 os=7.0.0-1020-azure
+  • artifacts will be published if draft release exists  reason=CI detected
+  • loaded configuration  file=package.json ("build" field)
+  • executing @electron/rebuild  electronVersion=33.4.11 arch=x64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=33.4.11 appOutDir=release/win-unpacked
+  • downloading     url=https://github.com/electron/electron/releases/download/v33.4.11/electron-v33.4.11-win32-x64.zip size=115 MB parts=8
+  • downloaded      url=https://github.com/electron/electron/releases/download/v33.4.11/electron-v33.4.11-win32-x64.zip duration=1.492s
+  • updating asar integrity executable resource  executablePath=release/win-unpacked/POS Контроль.exe
+  • default Electron icon is used  reason=application icon is not set
+  • downloading     url=https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=210ms
+  ⨯ wine is required, please see https://electron.build/multi-platform-build#linux  
+  ⨯ /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/app-builder-bin/linux/x64/app-builder process failed ERR_ELECTRON_BUILDER_CANNOT_EXECUTE
+Exit code:
+1  failedTask=build stackTrace=Error: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/app-builder-bin/linux/x64/app-builder process failed ERR_ELECTRON_BUILDER_CANNOT_EXECUTE
+Exit code:
+1
+    at ChildProcess.<anonymous> (/home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/builder-util/src/util.ts:255:14)
+    at ChildProcess.wrapper (node:events:639:12)
+    at ChildProcess.emit (node:events:514:28)
+    at maybeClose (node:internal/child_process:1172:16)
+    at Process.ChildProcess._handle.onexit (node:internal/child_process:335:5)
+From previous event:
+    at processImmediate (node:internal/timers:574:21)
+From previous event:
+    at WinPackager.signApp (/home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/app-builder-lib/src/winPackager.ts:270:27)
+    at WinPackager.doSignAfterPack (/home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/app-builder-lib/src/platformPackager.ts:346:32)
+    at WinPackager.doPack (/home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/app-builder-lib/src/platformPackager.ts:331:7)
+    at WinPackager.pack (/home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/app-builder-lib/src/platformPackager.ts:138:5)
+    at Packager.doBuild (/home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/app-builder-lib/src/packager.ts:459:9)
+    at executeFinally (/home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/builder-util/src/promise.ts:12:14)
+    at Packager.build (/home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/app-builder-lib/src/packager.ts:393:31)
+    at executeFinally (/home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/builder-util/src/promise.ts:12:14)
+total 8.0K
+-rw-r--r-- 1 runner runner  854 Nov 30 02:36 builder-debug.yml
+drwxr-xr-x 4 runner runner 4.0K Nov 30 02:36 win-unpacked
