@@ -6,17 +6,27 @@
   • completed installing native dependencies
   • packaging       platform=win32 arch=x64 electron=33.4.11 appOutDir=release/win-unpacked
   • downloading     url=https://github.com/electron/electron/releases/download/v33.4.11/electron-v33.4.11-win32-x64.zip size=115 MB parts=8
-  • downloaded      url=https://github.com/electron/electron/releases/download/v33.4.11/electron-v33.4.11-win32-x64.zip duration=887ms
+  • downloaded      url=https://github.com/electron/electron/releases/download/v33.4.11/electron-v33.4.11-win32-x64.zip duration=587ms
   • updating asar integrity executable resource  executablePath=release/win-unpacked/POS Контроль.exe
-  • building        target=portable file=release/POS-Kontrol-3.6.3.exe archs=x64
+  • building        target=nsis file=release/POS-Kontrol-3.6.3-setup.exe archs=x64 oneClick=false perMachine=false
   • default Electron icon is used  reason=application icon is not set
   • downloading     url=https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z size=1.3 MB parts=1
-  • downloaded      url=https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z duration=406ms
+  • downloaded      url=https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z duration=343ms
   • downloading     url=https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-resources-3.4.1/nsis-resources-3.4.1.7z size=731 kB parts=1
-  • downloaded      url=https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-resources-3.4.1/nsis-resources-3.4.1.7z duration=265ms
-  • signing with signtool.exe  path=release/POS-Kontrol-3.6.3.exe
-  • no signing info identified, signing is skipped  signHook=false cscInfo=null
-total 71M
--rw-r--r-- 1 runner runner  71M Nov 30 02:43 POS-Kontrol-3.6.3.exe
--rw-r--r-- 1 runner runner 6.0K Nov 30 02:43 builder-debug.yml
-drwxr-xr-x 4 runner runner 4.0K Nov 30 02:41 win-unpacked
+  • downloaded      url=https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-resources-3.4.1/nsis-resources-3.4.1.7z duration=368ms
+  ⨯ wine is required, please see https://electron.build/multi-platform-build#linux  
+  ⨯ /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/app-builder-bin/linux/x64/app-builder process failed ERR_ELECTRON_BUILDER_CANNOT_EXECUTE
+Exit code:
+1  failedTask=build stackTrace=Error: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/app-builder-bin/linux/x64/app-builder process failed ERR_ELECTRON_BUILDER_CANNOT_EXECUTE
+Exit code:
+1
+    at ChildProcess.<anonymous> (/home/runner/work/POS-SYSTEM/POS-SYSTEM/app/desktop/node_modules/builder-util/src/util.ts:255:14)
+    at ChildProcess.wrapper (node:events:639:12)
+    at ChildProcess.emit (node:events:514:28)
+    at maybeClose (node:internal/child_process:1172:16)
+    at Process.ChildProcess._handle.onexit (node:internal/child_process:335:5)
+total 78M
+-rw-r--r-- 1 runner runner 185K Nov 30 05:45 POS-Kontrol-3.6.3-setup.exe
+-rw-r--r-- 1 runner runner 7.1K Nov 30 05:45 builder-debug.yml
+-rw-r--r-- 1 runner runner  78M Nov 30 05:45 pos-kontrol-3.6.3-x64.nsis.7z
+drwxr-xr-x 4 runner runner 4.0K Nov 30 05:44 win-unpacked
