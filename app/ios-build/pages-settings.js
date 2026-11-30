@@ -392,7 +392,7 @@
         state.plan = audit.buildPlan(after.users, after.collections, { actorId: ctx.user.id });
         paint();
         toast('Удалено записей: ' + (result.removed || ids.length) + '. На сервере осталось: ' + state.plan.total, 'success', 5000);
-        renderApp('settings', ctx.user);
+        if (ctx && typeof ctx.rerender === 'function') ctx.rerender(); else if (window.renderApp) renderApp('settings', ctx.user);
       } catch (err) {
         toast('Не удалось завершить: ' + err.message, 'error', 6000);
         setButtonBusy(cleanBtn, false);
@@ -1232,10 +1232,12 @@
                 '<div class="flex gap-8 wrap">' +
                   '<button type="button" class="btn btn-primary" id="backupDownload">' + icon('download', 16) + ' Скачать копию (JSON)</button>' +
                   '<button type="button" class="btn btn-secondary" id="pullServer">' + icon('cloud', 16) + ' Взять данные с сервера</button>' +
+                  '<button type="button" class="btn btn-secondary" id="freeSpace">' + icon('trash', 16) + ' Освободить место (фото)</button>' +
                   '<button type="button" class="btn btn-secondary" id="backupUpload">' + icon('upload', 16) + ' Восстановить</button>' +
                   '<input type="file" id="backupFile" accept=".json,application/json" hidden>' +
                 '</div>' +
                 '<div class="form-note info">' + icon('shield', 15) + '<span>Резервная копия включает пользователей, продажи, склад, время и фотографии. Храните файл в безопасном месте — в нём есть хеши паролей.</span></div>' +
+                '<div class="form-note warn">' + icon('alert', 15) + '<span>Хранилище устройства — около 5 МБ, и почти всё занимают фото чеков и товаров. Когда оно заполнено, изменения не сохраняются. <b>«Освободить место»</b> удаляет только фотографии на этом устройстве: продажи, суммы и товары остаются.</span></div>' +
                 '<div class="form-note">' + icon('cloud', 15) + '<span><b>«Взять данные с сервера»</b> — заменяет данные на этом устройстве тем, что лежит на сервере (как на сайте). На сервер ничего не отправляется и ничего там не удаляется. Перед заменой сохраняется резервная копия на устройстве.</span></div>' +
               '</div>' +
 
@@ -1379,6 +1381,32 @@
       }
 
       /* резервные копии */
+      var freeBtn = root.querySelector('#freeSpace');
+      if (freeBtn) {
+        freeBtn.addEventListener('click', async function () {
+          var agree = await confirmDialog({
+            title: 'Освободить место?',
+            confirmText: 'Удалить фото',
+            message: 'Будут удалены <b>фотографии чеков и товаров на этом устройстве</b> — ' +
+              'только чтобы освободить хранилище.<br><br>Продажи, суммы, товары и склад останутся как есть. ' +
+              'Скачайте резервную копию, если фото нужны.'
+          });
+          if (!agree) return;
+          setButtonBusy(freeBtn, true, 'Чистим…');
+          try {
+            var res = dropPhotosForSpace(true);
+            saveDB();
+            toast(res.count
+              ? 'Освобождено ' + (res.freed / 1024 / 1024).toFixed(1) + ' МБ (фото: ' + res.count + ')'
+              : 'Фотографий для удаления нет', res.count ? 'success' : 'info', 5000);
+            if (ctx && typeof ctx.rerender === 'function') ctx.rerender();
+          } catch (err) {
+            toast('Не удалось: ' + err.message, 'error', 5000);
+            setButtonBusy(freeBtn, false);
+          }
+        });
+      }
+
       var pullBtn = root.querySelector('#pullServer');
       if (pullBtn) {
         pullBtn.addEventListener('click', async function () {
@@ -1409,7 +1437,7 @@
                 if (res.report[pair[0]] !== undefined) parts.push(pair[1] + ': ' + res.report[pair[0]]);
               });
             toast('Данные взяты с сервера — ' + parts.join(', '), 'success', 6000);
-            renderApp('settings', ctx.user);
+            if (ctx && typeof ctx.rerender === 'function') ctx.rerender(); else if (window.renderApp) renderApp('settings', ctx.user);
           } catch (err) {
             toast('Не удалось: ' + err.message, 'error', 6000);
             setButtonBusy(pullBtn, false);

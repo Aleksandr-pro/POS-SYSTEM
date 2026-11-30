@@ -368,12 +368,64 @@ function normalizeDB(data) {
   return data;
 }
 
+/**
+ * Освобождает место в локальном хранилище, не трогая сами записи:
+ * сначала снимки чеков у продаж, при необходимости — фото товаров.
+ * Фоточек на сервере это не касается: там записи остаются как были.
+ */
+function dropPhotosForSpace(includeProducts) {
+  var freed = 0;
+  var count = 0;
+  (DB.sales || []).forEach(function (sale) {
+    if (typeof sale.receipt !== 'string' || !sale.receipt.length) return;
+    freed += sale.receipt.length;
+    count++;
+    sale.receipt = null;
+    sale.receiptPruned = true;
+  });
+  if (includeProducts) {
+    (DB.products || []).forEach(function (prod) {
+      if (typeof prod.photo !== 'string' || !prod.photo.length) return;
+      freed += prod.photo.length;
+      count++;
+      prod.photo = null;
+      prod.photoPruned = true;
+    });
+  }
+  return { freed: freed, count: count };
+}
+
 function saveDB() {
   if (!STORAGE_AVAILABLE) { LAST_SAVE_ERROR = 0; return; }
   try {
     localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(DB));
     LAST_SAVE_ERROR = 0;
   } catch (e) {
+    // Хранилище браузера тесное (≈5 МБ) и обычно его съедают фото чеков.
+    // Терять из-за этого продажи нельзя — освобождаем место и пробуем снова.
+    var freed = dropPhotosForSpace(false);
+    if (freed.count) {
+      try {
+        localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(DB));
+        LAST_SAVE_ERROR = 0;
+        if (window.toast) {
+          toast('Хранилище было переполнено. Освободили ' + (freed.freed / 1024 / 1024).toFixed(1) +
+            ' МБ, убрав фото ' + freed.count + ' чек(ов). Сами продажи на месте.', 'warn', 7000);
+        }
+        return;
+      } catch (e2) { /* пробуем глубже */ }
+    }
+    var deeper = dropPhotosForSpace(true);
+    if (deeper.count || freed.count) {
+      try {
+        localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(DB));
+        LAST_SAVE_ERROR = 0;
+        if (window.toast) {
+          toast('Хранилище было переполнено. Освободили место, убрав фото чеков и товаров. Записи сохранены.', 'warn', 7000);
+        }
+        return;
+      } catch (e3) { /* всё равно не влезает */ }
+    }
     console.error('Ошибка сохранения', e);
     var now = Date.now();
     if (now - LAST_SAVE_ERROR > 15000) {

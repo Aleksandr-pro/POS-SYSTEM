@@ -18,7 +18,7 @@ on:
       version:
         description: 'Версия (например 3.6.1)'
         type: string
-        default: '3.6.4'
+        default: '3.6.5'
       windows:
         description: 'Пробовать собрать Windows (.exe)'
         type: boolean
