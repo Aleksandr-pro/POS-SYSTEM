@@ -1052,6 +1052,36 @@
   }
 
   /**
+   * Автоматическое получение данных при старте, после входа и после обновления.
+   * Если локальная база пустая (новый телефон, свежая установка, чистка места),
+   * заменяем её серверной целиком. Иначе — полный снимок со слиянием.
+   * Кнопка в настройках остаётся, но больше не нужна для обычной работы.
+   */
+  async function ensureServerData(options) {
+    options = options || {};
+    if (!isServerConfigured()) return { skipped: true, reason: 'server-off' };
+    if (!isOnline()) return { skipped: true, reason: 'offline' };
+
+    var localEmpty = !((DB.products || []).length || (DB.points || []).length || (DB.sales || []).length);
+    if (localEmpty) {
+      try {
+        var res = await applyServerSnapshot();
+        var report = res.report || {};
+        var got = (report.products || 0) + (report.points || 0) + (report.sales || 0) + (report.users || 0);
+        if (got) {
+          if (!options.silent && window.toast) toast('Данные загружены с сервера', 'success');
+          window.dispatchEvent(new CustomEvent('pos:sync', { detail: { pulled: got, replaced: true } }));
+          return { applied: got, replaced: true };
+        }
+        return { applied: 0, replaced: false };
+      } catch (e) {
+        // нет входа на сервер или сеть легла — идём обычным путём, он аккуратнее сообщит причину
+      }
+    }
+    return syncNow({ silent: options.silent !== false, full: true });
+  }
+
+  /**
    * Удаление записей сотрудников на сервере. Само удаление уходит
    * меткой (tombsone) в следующей синхронизации — восстановимо из копии.
    */
@@ -1099,6 +1129,7 @@
     adoptLocalAccount: adoptLocalAccount,
     remapUserId: remapUserId,
     serverSnapshot: serverSnapshot,
+    ensureServerData: ensureServerData,
     applyServerSnapshot: applyServerSnapshot,
     markServerUsersDeleted: markServerUsersDeleted,
     deleteServerUsers: deleteServerUsers,

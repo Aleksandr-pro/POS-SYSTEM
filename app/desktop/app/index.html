@@ -3167,7 +3167,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.5',
+  version: '3.6.6',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -8365,6 +8365,36 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
+   * Автоматическое получение данных при старте, после входа и после обновления.
+   * Если локальная база пустая (новый телефон, свежая установка, чистка места),
+   * заменяем её серверной целиком. Иначе — полный снимок со слиянием.
+   * Кнопка в настройках остаётся, но больше не нужна для обычной работы.
+   */
+  async function ensureServerData(options) {
+    options = options || {};
+    if (!isServerConfigured()) return { skipped: true, reason: 'server-off' };
+    if (!isOnline()) return { skipped: true, reason: 'offline' };
+
+    var localEmpty = !((DB.products || []).length || (DB.points || []).length || (DB.sales || []).length);
+    if (localEmpty) {
+      try {
+        var res = await applyServerSnapshot();
+        var report = res.report || {};
+        var got = (report.products || 0) + (report.points || 0) + (report.sales || 0) + (report.users || 0);
+        if (got) {
+          if (!options.silent && window.toast) toast('Данные загружены с сервера', 'success');
+          window.dispatchEvent(new CustomEvent('pos:sync', { detail: { pulled: got, replaced: true } }));
+          return { applied: got, replaced: true };
+        }
+        return { applied: 0, replaced: false };
+      } catch (e) {
+        // нет входа на сервер или сеть легла — идём обычным путём, он аккуратнее сообщит причину
+      }
+    }
+    return syncNow({ silent: options.silent !== false, full: true });
+  }
+
+  /**
    * Удаление записей сотрудников на сервере. Само удаление уходит
    * меткой (tombsone) в следующей синхронизации — восстановимо из копии.
    */
@@ -8412,6 +8442,7 @@ if (typeof module !== 'undefined' && module.exports) {
     adoptLocalAccount: adoptLocalAccount,
     remapUserId: remapUserId,
     serverSnapshot: serverSnapshot,
+    ensureServerData: ensureServerData,
     applyServerSnapshot: applyServerSnapshot,
     markServerUsersDeleted: markServerUsersDeleted,
     deleteServerUsers: deleteServerUsers,
@@ -9388,6 +9419,9 @@ window.addEventListener('pos:storage-error', function () {
               var localUser = await loginUser(username, password);
               toast(networkDown ? 'Сервер недоступен — вход выполнен по локальным данным' : 'Вход выполнен по локальным данным', 'info', 4200);
               ctx.navigate(canAccess(localUser, 'dashboard') ? 'dashboard' : 'cash');
+              if (window.POS_API && window.POS_API.ensureServerData) {
+                setTimeout(function () { window.POS_API.ensureServerData({ silent: true }); }, 400);
+              }
               return;
             } catch (localErr) {
               showError(serverErr.message || localErr.message);
@@ -9402,6 +9436,10 @@ window.addEventListener('pos:storage-error', function () {
           var user = await loginUser(username, password);
           toast('Добро пожаловать, ' + user.fullName.split(' ')[0] + '!', 'success');
           ctx.navigate(canAccess(user, 'dashboard') ? 'dashboard' : 'cash');
+          // сразу забираем данные с сервера — без ручной кнопки
+          if (window.POS_API && window.POS_API.ensureServerData) {
+            setTimeout(function () { window.POS_API.ensureServerData({ silent: true }); }, 400);
+          }
         } catch (err) {
           showError(err.message);
           setButtonBusy(btn, false);
@@ -17662,7 +17700,24 @@ window.addEventListener('pos:storage-error', function () {
         }
       });
       window.addEventListener('pos:sync-error', function () { refreshCloudPill(); });
-      setTimeout(function () { window.POS_API.syncNow({ silent: true }); }, 1200);
+      // Данные подтягиваются сами: при запуске, после входа и после обновления.
+      setTimeout(function () {
+        if (window.POS_API.ensureServerData) window.POS_API.ensureServerData({ silent: true });
+        else window.POS_API.syncNow({ silent: true, full: true });
+      }, 1200);
+
+      // первая загрузка новой версии — полный снимок, чтобы устройство догнало остальные
+      (function () {
+        var KEY = 'poskontrol_seen_version';
+        var seen = null;
+        try { seen = localStorage.getItem(KEY); } catch (e) { seen = null; }
+        if (seen !== APP_CONFIG.version) {
+          try { localStorage.setItem(KEY, APP_CONFIG.version); } catch (e) { /* ignore */ }
+          setTimeout(function () {
+            if (window.POS_API.ensureServerData) window.POS_API.ensureServerData({ silent: true });
+          }, 2500);
+        }
+      })();
     }
     if (!location.hash) {
       var user = currentUser();

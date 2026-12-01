@@ -253,6 +253,9 @@
               var localUser = await loginUser(username, password);
               toast(networkDown ? 'Сервер недоступен — вход выполнен по локальным данным' : 'Вход выполнен по локальным данным', 'info', 4200);
               ctx.navigate(canAccess(localUser, 'dashboard') ? 'dashboard' : 'cash');
+              if (window.POS_API && window.POS_API.ensureServerData) {
+                setTimeout(function () { window.POS_API.ensureServerData({ silent: true }); }, 400);
+              }
               return;
             } catch (localErr) {
               showError(serverErr.message || localErr.message);
@@ -267,6 +270,10 @@
           var user = await loginUser(username, password);
           toast('Добро пожаловать, ' + user.fullName.split(' ')[0] + '!', 'success');
           ctx.navigate(canAccess(user, 'dashboard') ? 'dashboard' : 'cash');
+          // сразу забираем данные с сервера — без ручной кнопки
+          if (window.POS_API && window.POS_API.ensureServerData) {
+            setTimeout(function () { window.POS_API.ensureServerData({ silent: true }); }, 400);
+          }
         } catch (err) {
           showError(err.message);
           setButtonBusy(btn, false);

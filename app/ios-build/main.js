@@ -688,7 +688,24 @@
         }
       });
       window.addEventListener('pos:sync-error', function () { refreshCloudPill(); });
-      setTimeout(function () { window.POS_API.syncNow({ silent: true }); }, 1200);
+      // Данные подтягиваются сами: при запуске, после входа и после обновления.
+      setTimeout(function () {
+        if (window.POS_API.ensureServerData) window.POS_API.ensureServerData({ silent: true });
+        else window.POS_API.syncNow({ silent: true, full: true });
+      }, 1200);
+
+      // первая загрузка новой версии — полный снимок, чтобы устройство догнало остальные
+      (function () {
+        var KEY = 'poskontrol_seen_version';
+        var seen = null;
+        try { seen = localStorage.getItem(KEY); } catch (e) { seen = null; }
+        if (seen !== APP_CONFIG.version) {
+          try { localStorage.setItem(KEY, APP_CONFIG.version); } catch (e) { /* ignore */ }
+          setTimeout(function () {
+            if (window.POS_API.ensureServerData) window.POS_API.ensureServerData({ silent: true });
+          }, 2500);
+        }
+      })();
     }
     if (!location.hash) {
       var user = currentUser();
