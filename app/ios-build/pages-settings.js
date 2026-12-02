@@ -6,14 +6,21 @@
   var PAGES = window.PAGES = window.PAGES || {};
 
   function storageInfo() {
-    var json = JSON.stringify(DB);
+    // Считаем то, что реально уходит в localStorage: фото уже вынесены
+    // в IndexedDB и на лимит не влияют.
+    var json = JSON.stringify(typeof dbForStorage === 'function' ? dbForStorage() : DB);
     var bytes = new Blob([json]).size;
     var quota = 5 * 1024 * 1024;
+    var photoBytes = 0;
+    var photoCount = 0;
+    (DB.products || []).forEach(function (p) { if (typeof p.photo === 'string') { photoBytes += p.photo.length; photoCount++; } });
+    (DB.sales || []).forEach(function (s) { if (typeof s.receipt === 'string') { photoBytes += s.receipt.length; photoCount++; } });
     return {
       bytes: bytes,
       label: bytes >= 1024 * 1024 ? (bytes / (1024 * 1024)).toFixed(2) + ' МБ' : (bytes / 1024).toFixed(0) + ' КБ',
       percent: Math.min(100, Math.round((bytes / quota) * 100)),
-      photos: DB.products.filter(function (p) { return p.photo; }).length + DB.sales.filter(function (s) { return s.receipt; }).length
+      photos: photoCount,
+      photoMb: (photoBytes / 1024 / 1024).toFixed(1)
     };
   }
 
@@ -1227,7 +1234,8 @@
                   '<div class="kpi-mini"><div class="l">Изображений</div><div class="v">' + info.photos + '</div></div>' +
                 '</div>' +
                 '<div class="bar-track" style="height:8px"><div class="bar-fill" style="width:' + Math.max(2, info.percent) + '%"></div></div>' +
-                '<div class="tiny muted">Использовано примерно ' + info.percent + '% доступного хранилища браузера (≈5 МБ).</div>' +
+                '<div class="tiny muted">Основная база занимает ' + info.percent + '% от лимита браузера (≈5 МБ). ' +
+                  'Фотографии (' + info.photos + ' шт., ' + info.photoMb + ' МБ) хранятся отдельно — в IndexedDB, где места сотни мегабайт, и на этот лимит не влияют.</div>' +
                 '<div class="divider" style="margin:6px 0"></div>' +
                 '<div class="flex gap-8 wrap">' +
                   '<button type="button" class="btn btn-primary" id="backupDownload">' + icon('download', 16) + ' Скачать копию (JSON)</button>' +
@@ -1240,7 +1248,7 @@
                   '<input type="file" id="backupFile" accept=".json,application/json" hidden>' +
                 '</div>' +
                 '<div class="form-note info">' + icon('shield', 15) + '<span>Резервная копия включает пользователей, продажи, склад, время и фотографии. Храните файл в безопасном месте — в нём есть хеши паролей.</span></div>' +
-                '<div class="form-note warn">' + icon('alert', 15) + '<span>Хранилище устройства — около 5 МБ, и почти всё занимают фото чеков и товаров. Когда оно заполнено, изменения не сохраняются. <b>«Освободить место»</b> удаляет только фотографии на этом устройстве: продажи, суммы и товары остаются.</span></div>' +
+                '<div class="form-note info">' + icon('shield', 15) + '<span>Фотографии чеков и товаров теперь хранятся в отдельном хранилище устройства (IndexedDB) и <b>больше не занимают лимит в 5 МБ</b>. Если места всё же не хватит, приложение сначала предупредит, а не станет молча удалять снимки.</span></div>' +
                 '<div class="form-note">' + icon('cloud', 15) + '<span><b>«Взять данные с сервера»</b> — заменяет данные на этом устройстве тем, что лежит на сервере (как на сайте). На сервер ничего не отправляется и ничего там не удаляется. Перед заменой сохраняется резервная копия на устройстве.</span></div>' +
               '</div>' +
 

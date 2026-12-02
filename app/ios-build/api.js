@@ -249,6 +249,17 @@
     saveDB();
   }
 
+  /** Ссылка на фото, ещё не поднятую из IndexedDB, — такую запись не отправляем. */
+  function hasPhotoMarker(record) {
+    if (!record || typeof record !== 'object') return false;
+    var fields = ['photo', 'receipt'];
+    for (var i = 0; i < fields.length; i++) {
+      var value = record[fields[i]];
+      if (typeof value === 'string' && value.indexOf('idb:') === 0) return true;
+    }
+    return false;
+  }
+
   function collectChanges() {
     var state = ensureSyncState();
     var changes = {};
@@ -256,6 +267,7 @@
       var known = state.versions[collection] || {};
       var dirty = collectionData(collection).filter(function (record) {
         if (!record || !record.id) return false;
+        if (hasPhotoMarker(record)) return false;
         var stamp = record.updatedAt || record.createdAt || 0;
         return stamp > (known[record.id] || 0);
       });
