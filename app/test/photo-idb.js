@@ -125,6 +125,26 @@ const photo = 'data:image/jpeg;base64,' + 'A'.repeat(60000);   // ~60 КБ, ка
   check('и удалила их из IndexedDB', photos.size < before, before + ' → ' + photos.size);
   check('фото товаров остались', typeof loaded.products[0].photo === 'string' && loaded.products[0].photo.indexOf('data:image') === 0);
 
+  // без IndexedDB (приватный режим) снимки остаются в базе — терять нельзя
+  const third = makeSandbox();
+  third.sandbox.PosPhotos = { supported: false, save() { return Promise.resolve(false); }, get() { return Promise.resolve(null); }, remove() { return Promise.resolve(false); } };
+  third.sandbox.DB = {
+    version: 1, users: [], points: [], categories: [], stock: [], supplies: [], saleChanges: [],
+    expenses: [], time: [], stockChecks: [], settings: {}, session: null, sales: [],
+    products: [{ id: 'pr1', name: 'Кола', price: 500, photo: photo }]
+  };
+  third.sandbox.saveDB();
+  const rawFallback = third.storage['poskontrol_db_v1'] || '';
+  check('без IndexedDB снимок не теряется', rawFallback.indexOf('data:image') !== -1 && rawFallback.indexOf('"idb:') === -1);
+
+  // service worker обязан держать фото-хранилище в офлайн-кеше
+  const sw = fs.readFileSync(path.join(__dirname, '..', 'src', 'sw.js'), 'utf8');
+  check('фото-хранилище в офлайн-кеше сайта', sw.indexOf("'./photo-store.js'") !== -1);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
+  const posPhoto = html.indexOf('photo-store.js');
+  const posCore = html.indexOf('src="core.js"');
+  check('подключено до core.js', posPhoto !== -1 && posCore !== -1 && posPhoto < posCore);
+
   console.log('\n=== Итог: ' + ok + ' успешно, ' + fail + ' с ошибками ===');
   if (fail) process.exit(1);
 })();

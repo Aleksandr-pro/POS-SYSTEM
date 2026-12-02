@@ -422,12 +422,13 @@ function dbForStorage() {
         if (typeof value !== 'string' || !value) return;
         if (value.indexOf(PHOTO_MARK) === 0) return;
         if (!/^data:/.test(value)) return;
+        // Нет IndexedDB (приватный режим, старый WebView) — оставляем снимок
+        // прямо в базе: лучше упереться в лимит, чем потерять фото.
+        if (!store || !store.supported) return;
         if (out === row) out = Object.assign({}, row);
         var key = photoKeyOf(collection, row.id, field);
         out[field] = PHOTO_MARK + key;
-        if (store && store.supported) {
-          store.save(key, value).catch(function () { /* останется ссылка без данных — вернём null при загрузке */ });
-        }
+        store.save(key, value).catch(function () { /* останется ссылка без данных — вернём null при загрузке */ });
       });
       return out;
     });
