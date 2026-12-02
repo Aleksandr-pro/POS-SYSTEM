@@ -6,6 +6,7 @@ var ASSETS = [
   './styles.css',
   './xlsx.js',
   './import-data.js',
+  './photo-store.js',
   './core.js',
   './api.js',
   './ui.js',
