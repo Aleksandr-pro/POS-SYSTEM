@@ -12,7 +12,17 @@ function ok(name, cond, extra) {
 }
 
 (async () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'worker.js'), 'utf8');
+  // воркер лежит в app/cloudflare/worker.js; корневой worker.js — старый вариант
+  const candidates = [
+    path.join(__dirname, '..', 'cloudflare', 'worker.js'),
+    path.join(__dirname, '..', '..', 'worker.js')
+  ];
+  const workerPath = candidates.find(function (p) { return fs.existsSync(p); });
+  if (!workerPath) {
+    console.error('Не найден worker.js ни по одному пути:', candidates.join(', '));
+    process.exit(1);
+  }
+  const src = fs.readFileSync(workerPath, 'utf8');
   const modPath = path.join(require('os').tmpdir(), 'pos-worker-scope-' + process.pid + '.mjs');
   fs.writeFileSync(modPath, src + '\nexport { scopeRecordsForActor };\n');
   const mod = await import('file://' + modPath);
