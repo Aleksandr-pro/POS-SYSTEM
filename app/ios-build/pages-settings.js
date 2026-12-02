@@ -1233,6 +1233,9 @@
                   '<button type="button" class="btn btn-primary" id="backupDownload">' + icon('download', 16) + ' Скачать копию (JSON)</button>' +
                   '<button type="button" class="btn btn-secondary" id="pullServer">' + icon('cloud', 16) + ' Взять данные с сервера</button>' +
                   '<button type="button" class="btn btn-secondary" id="freeSpace">' + icon('trash', 16) + ' Освободить место (фото)</button>' +
+                  ((DB.products || []).some(function (p3) { return p3.photoPruned || !p3.photo; })
+                    ? '<button type="button" class="btn btn-secondary" id="restorePhotos">' + icon('download', 16) + ' Вернуть фото товаров</button>'
+                    : '') +
                   '<button type="button" class="btn btn-secondary" id="backupUpload">' + icon('upload', 16) + ' Восстановить</button>' +
                   '<input type="file" id="backupFile" accept=".json,application/json" hidden>' +
                 '</div>' +
@@ -1381,21 +1384,63 @@
       }
 
       /* резервные копии */
+      var api = window.POS_API;
+
+      var restoreBtn = root.querySelector('#restorePhotos');
+      if (restoreBtn) {
+        restoreBtn.addEventListener('click', async function () {
+          setButtonBusy(restoreBtn, true, 'Тянем фото…');
+          try {
+            var restored = await api.restoreProductPhotos();
+            toast(restored
+              ? 'Восстановлено фото товаров: ' + restored
+              : 'На сервере фотографий для этих товаров нет', restored ? 'success' : 'info', 5000);
+            if (ctx && typeof ctx.rerender === 'function') ctx.rerender();
+            else setButtonBusy(restoreBtn, false);
+          } catch (err) {
+            toast('Не удалось: ' + err.message, 'error', 5000);
+            setButtonBusy(restoreBtn, false);
+          }
+        });
+      }
+
       var freeBtn = root.querySelector('#freeSpace');
       if (freeBtn) {
         freeBtn.addEventListener('click', async function () {
+          var debts = (DB.sales || []).filter(function (s) { return typeof s.receipt === 'string' && s.receipt.length; }).length;
+          var shots = (DB.products || []).filter(function (p2) { return typeof p2.photo === 'string' && p2.photo.length; }).length;
+
           var agree = await confirmDialog({
             title: 'Освободить место?',
-            confirmText: 'Удалить фото',
-            message: 'Будут удалены <b>фотографии чеков и товаров на этом устройстве</b> — ' +
-              'только чтобы освободить хранилище.<br><br>Продажи, суммы, товары и склад останутся как есть. ' +
-              'Скачайте резервную копию, если фото нужны.'
+            confirmText: 'Удалить фото чеков',
+            message: 'Сначала удалим <b>фотографии чеков</b>' + (debts ? ' (' + debts + ' шт.)' : '') +
+              ' — они самые тяжёлые.<br><br>Продажи, суммы, товары и склад останутся как есть. ' +
+              'Фотографии товаров <b>не трогаем</b>.'
           });
           if (!agree) return;
+
           setButtonBusy(freeBtn, true, 'Чистим…');
           try {
-            var res = dropPhotosForSpace(true);
+            var res = dropPhotosForSpace(false);
             saveDB();
+
+            var needMore = shots > 0 && res.freed < 300 * 1024;
+            if (needMore) {
+              var agreeShots = await confirmDialog({
+                title: 'Ещё не хватает места',
+                danger: true,
+                confirmText: 'Удалить и фото товаров',
+                message: 'Фото чеков дали немного места. Удалить ещё и <b>фотографии товаров</b> (' + shots + ' шт.) на этом устройстве?<br><br>' +
+                  'Их можно вернуть: Настройки → «Взять данные с сервера» — но только если они успели уйти на сервер.'
+              });
+              if (agreeShots) {
+                var res2 = dropPhotosForSpace(true);
+                res.freed += res2.freed;
+                res.count += res2.count;
+                saveDB();
+              }
+            }
+
             toast(res.count
               ? 'Освобождено ' + (res.freed / 1024 / 1024).toFixed(1) + ' МБ (фото: ' + res.count + ')'
               : 'Фотографий для удаления нет', res.count ? 'success' : 'info', 5000);

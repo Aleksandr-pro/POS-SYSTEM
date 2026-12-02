@@ -3167,7 +3167,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.6',
+  version: '3.6.7',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -3579,17 +3579,13 @@ function saveDB() {
         return;
       } catch (e2) { /* пробуем глубже */ }
     }
-    var deeper = dropPhotosForSpace(true);
-    if (deeper.count || freed.count) {
-      try {
-        localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(DB));
-        LAST_SAVE_ERROR = 0;
-        if (window.toast) {
-          toast('Хранилище было переполнено. Освободили место, убрав фото чеков и товаров. Записи сохранены.', 'warn', 7000);
-        }
-        return;
-      } catch (e3) { /* всё равно не влезает */ }
-    }
+    // Фото товаров автоматически не удаляем: это часть каталога, и потерять его
+    // молча нельзя. Если места всё равно нет — честно сообщаем и предлагаем кнопку.
+    try {
+      localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(DB));
+      LAST_SAVE_ERROR = 0;
+      return;
+    } catch (e3) { /* действительно не влезает */ }
     console.error('Ошибка сохранения', e);
     var now = Date.now();
     if (now - LAST_SAVE_ERROR > 15000) {
@@ -8395,6 +8391,29 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
+   * Возвращает фотографии товаров с сервера, если локально их нет
+   * (например, когда-то освобождали место). Ничего не удаляет и не меняет
+   * на сервере: только читает и восстанавливает локальные снимки.
+   */
+  async function restoreProductPhotos() {
+    var snapshot = await serverSnapshot();
+    var incoming = (snapshot.collections && snapshot.collections.products) || [];
+    var localById = {};
+    (DB.products || []).forEach(function (product) { localById[product.id] = product; });
+
+    var restored = 0;
+    incoming.forEach(function (serverProduct) {
+      var local = localById[serverProduct.id];
+      if (!local || !serverProduct.photo || local.photo) return;
+      local.photo = serverProduct.photo;
+      delete local.photoPruned;
+      restored++;
+    });
+    if (restored) saveDB();
+    return restored;
+  }
+
+  /**
    * Удаление записей сотрудников на сервере. Само удаление уходит
    * меткой (tombsone) в следующей синхронизации — восстановимо из копии.
    */
@@ -8443,6 +8462,7 @@ if (typeof module !== 'undefined' && module.exports) {
     remapUserId: remapUserId,
     serverSnapshot: serverSnapshot,
     ensureServerData: ensureServerData,
+    restoreProductPhotos: restoreProductPhotos,
     applyServerSnapshot: applyServerSnapshot,
     markServerUsersDeleted: markServerUsersDeleted,
     deleteServerUsers: deleteServerUsers,
@@ -16743,6 +16763,9 @@ window.addEventListener('pos:storage-error', function () {
                   '<button type="button" class="btn btn-primary" id="backupDownload">' + icon('download', 16) + ' Скачать копию (JSON)</button>' +
                   '<button type="button" class="btn btn-secondary" id="pullServer">' + icon('cloud', 16) + ' Взять данные с сервера</button>' +
                   '<button type="button" class="btn btn-secondary" id="freeSpace">' + icon('trash', 16) + ' Освободить место (фото)</button>' +
+                  ((DB.products || []).some(function (p3) { return p3.photoPruned || !p3.photo; })
+                    ? '<button type="button" class="btn btn-secondary" id="restorePhotos">' + icon('download', 16) + ' Вернуть фото товаров</button>'
+                    : '') +
                   '<button type="button" class="btn btn-secondary" id="backupUpload">' + icon('upload', 16) + ' Восстановить</button>' +
                   '<input type="file" id="backupFile" accept=".json,application/json" hidden>' +
                 '</div>' +
@@ -16891,21 +16914,63 @@ window.addEventListener('pos:storage-error', function () {
       }
 
       /* резервные копии */
+      var api = window.POS_API;
+
+      var restoreBtn = root.querySelector('#restorePhotos');
+      if (restoreBtn) {
+        restoreBtn.addEventListener('click', async function () {
+          setButtonBusy(restoreBtn, true, 'Тянем фото…');
+          try {
+            var restored = await api.restoreProductPhotos();
+            toast(restored
+              ? 'Восстановлено фото товаров: ' + restored
+              : 'На сервере фотографий для этих товаров нет', restored ? 'success' : 'info', 5000);
+            if (ctx && typeof ctx.rerender === 'function') ctx.rerender();
+            else setButtonBusy(restoreBtn, false);
+          } catch (err) {
+            toast('Не удалось: ' + err.message, 'error', 5000);
+            setButtonBusy(restoreBtn, false);
+          }
+        });
+      }
+
       var freeBtn = root.querySelector('#freeSpace');
       if (freeBtn) {
         freeBtn.addEventListener('click', async function () {
+          var debts = (DB.sales || []).filter(function (s) { return typeof s.receipt === 'string' && s.receipt.length; }).length;
+          var shots = (DB.products || []).filter(function (p2) { return typeof p2.photo === 'string' && p2.photo.length; }).length;
+
           var agree = await confirmDialog({
             title: 'Освободить место?',
-            confirmText: 'Удалить фото',
-            message: 'Будут удалены <b>фотографии чеков и товаров на этом устройстве</b> — ' +
-              'только чтобы освободить хранилище.<br><br>Продажи, суммы, товары и склад останутся как есть. ' +
-              'Скачайте резервную копию, если фото нужны.'
+            confirmText: 'Удалить фото чеков',
+            message: 'Сначала удалим <b>фотографии чеков</b>' + (debts ? ' (' + debts + ' шт.)' : '') +
+              ' — они самые тяжёлые.<br><br>Продажи, суммы, товары и склад останутся как есть. ' +
+              'Фотографии товаров <b>не трогаем</b>.'
           });
           if (!agree) return;
+
           setButtonBusy(freeBtn, true, 'Чистим…');
           try {
-            var res = dropPhotosForSpace(true);
+            var res = dropPhotosForSpace(false);
             saveDB();
+
+            var needMore = shots > 0 && res.freed < 300 * 1024;
+            if (needMore) {
+              var agreeShots = await confirmDialog({
+                title: 'Ещё не хватает места',
+                danger: true,
+                confirmText: 'Удалить и фото товаров',
+                message: 'Фото чеков дали немного места. Удалить ещё и <b>фотографии товаров</b> (' + shots + ' шт.) на этом устройстве?<br><br>' +
+                  'Их можно вернуть: Настройки → «Взять данные с сервера» — но только если они успели уйти на сервер.'
+              });
+              if (agreeShots) {
+                var res2 = dropPhotosForSpace(true);
+                res.freed += res2.freed;
+                res.count += res2.count;
+                saveDB();
+              }
+            }
+
             toast(res.count
               ? 'Освобождено ' + (res.freed / 1024 / 1024).toFixed(1) + ' МБ (фото: ' + res.count + ')'
               : 'Фотографий для удаления нет', res.count ? 'success' : 'info', 5000);

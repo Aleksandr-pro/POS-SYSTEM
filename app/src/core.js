@@ -415,17 +415,13 @@ function saveDB() {
         return;
       } catch (e2) { /* пробуем глубже */ }
     }
-    var deeper = dropPhotosForSpace(true);
-    if (deeper.count || freed.count) {
-      try {
-        localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(DB));
-        LAST_SAVE_ERROR = 0;
-        if (window.toast) {
-          toast('Хранилище было переполнено. Освободили место, убрав фото чеков и товаров. Записи сохранены.', 'warn', 7000);
-        }
-        return;
-      } catch (e3) { /* всё равно не влезает */ }
-    }
+    // Фото товаров автоматически не удаляем: это часть каталога, и потерять его
+    // молча нельзя. Если места всё равно нет — честно сообщаем и предлагаем кнопку.
+    try {
+      localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(DB));
+      LAST_SAVE_ERROR = 0;
+      return;
+    } catch (e3) { /* действительно не влезает */ }
     console.error('Ошибка сохранения', e);
     var now = Date.now();
     if (now - LAST_SAVE_ERROR > 15000) {

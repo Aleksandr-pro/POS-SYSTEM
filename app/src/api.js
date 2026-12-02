@@ -1082,6 +1082,29 @@
   }
 
   /**
+   * Возвращает фотографии товаров с сервера, если локально их нет
+   * (например, когда-то освобождали место). Ничего не удаляет и не меняет
+   * на сервере: только читает и восстанавливает локальные снимки.
+   */
+  async function restoreProductPhotos() {
+    var snapshot = await serverSnapshot();
+    var incoming = (snapshot.collections && snapshot.collections.products) || [];
+    var localById = {};
+    (DB.products || []).forEach(function (product) { localById[product.id] = product; });
+
+    var restored = 0;
+    incoming.forEach(function (serverProduct) {
+      var local = localById[serverProduct.id];
+      if (!local || !serverProduct.photo || local.photo) return;
+      local.photo = serverProduct.photo;
+      delete local.photoPruned;
+      restored++;
+    });
+    if (restored) saveDB();
+    return restored;
+  }
+
+  /**
    * Удаление записей сотрудников на сервере. Само удаление уходит
    * меткой (tombsone) в следующей синхронизации — восстановимо из копии.
    */
@@ -1130,6 +1153,7 @@
     remapUserId: remapUserId,
     serverSnapshot: serverSnapshot,
     ensureServerData: ensureServerData,
+    restoreProductPhotos: restoreProductPhotos,
     applyServerSnapshot: applyServerSnapshot,
     markServerUsersDeleted: markServerUsersDeleted,
     deleteServerUsers: deleteServerUsers,
