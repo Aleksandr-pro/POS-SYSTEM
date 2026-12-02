@@ -380,7 +380,7 @@ function dropPhotosForSpace(includeProducts) {
     if (typeof sale.receipt !== 'string' || !sale.receipt.length) return;
     freed += sale.receipt.length;
     count++;
-    sale.receipt = null;
+    forgetPhoto('sales', sale, 'receipt');
     sale.receiptPruned = true;
   });
   if (includeProducts) {
@@ -388,17 +388,100 @@ function dropPhotosForSpace(includeProducts) {
       if (typeof prod.photo !== 'string' || !prod.photo.length) return;
       freed += prod.photo.length;
       count++;
-      prod.photo = null;
+      forgetPhoto('products', prod, 'photo');
       prod.photoPruned = true;
     });
   }
   return { freed: freed, count: count };
 }
 
+/* ---------- Фотографии: localStorage маленький, IndexedDB большой ---------- */
+
+var PHOTO_FIELDS = { products: ['photo'], sales: ['receipt'], users: ['photo'] };
+var PHOTO_MARK = 'idb:';
+
+function photoKeyOf(collection, id, field) {
+  return collection + ':' + id + ':' + field;
+}
+
+/**
+ * Копия базы для записи в localStorage: снимки заменяются короткими
+ * ссылками, а сами данные уходят в IndexedDB. База в памяти не меняется —
+ * интерфейс продолжает видеть фотографии.
+ */
+function dbForStorage() {
+  var copy = Object.assign({}, DB);
+  var store = window.PosPhotos;
+  Object.keys(PHOTO_FIELDS).forEach(function (collection) {
+    var list = Array.isArray(DB[collection]) ? DB[collection] : [];
+    copy[collection] = list.map(function (row) {
+      if (!row || !row.id) return row;
+      var out = row;
+      PHOTO_FIELDS[collection].forEach(function (field) {
+        var value = row[field];
+        if (typeof value !== 'string' || !value) return;
+        if (value.indexOf(PHOTO_MARK) === 0) return;
+        if (!/^data:/.test(value)) return;
+        if (out === row) out = Object.assign({}, row);
+        var key = photoKeyOf(collection, row.id, field);
+        out[field] = PHOTO_MARK + key;
+        if (store && store.supported) {
+          store.save(key, value).catch(function () { /* останется ссылка без данных — вернём null при загрузке */ });
+        }
+      });
+      return out;
+    });
+  });
+  return copy;
+}
+
+/** Возвращает снимки из IndexedDB в память. Вызывается один раз при запуске. */
+function hydratePhotos() {
+  var store = window.PosPhotos;
+  if (!store || !store.supported) return Promise.resolve(0);
+  var jobs = [];
+  var restored = 0;
+  Object.keys(PHOTO_FIELDS).forEach(function (collection) {
+    (DB[collection] || []).forEach(function (row) {
+      if (!row || !row.id) return;
+      PHOTO_FIELDS[collection].forEach(function (field) {
+        var value = row[field];
+        if (typeof value !== 'string' || value.indexOf(PHOTO_MARK) !== 0) return;
+        var key = value.slice(PHOTO_MARK.length);
+        jobs.push(store.get(key).then(function (data) {
+          if (typeof data === 'string' && data) {
+            row[field] = data;
+            restored++;
+          } else {
+            row[field] = null;   // снимок потерян — маркер в интерфейс не пускаем
+          }
+        }).catch(function () { row[field] = null; }));
+      });
+    });
+  });
+  return Promise.all(jobs).then(function () { return restored; });
+}
+
+/** Удаляет снимок и из памяти, и из IndexedDB. */
+function forgetPhoto(collection, row, field) {
+  if (!row || !row.id) return;
+  var keys = [photoKeyOf(collection, row.id, field)];
+  var value = row[field];
+  if (typeof value === 'string' && value.indexOf(PHOTO_MARK) === 0) {
+    keys.push(value.slice(PHOTO_MARK.length));
+  }
+  if (window.PosPhotos && window.PosPhotos.supported) {
+    keys.forEach(function (key) {
+      window.PosPhotos.remove(key).catch(function () { /* нечего удалять */ });
+    });
+  }
+  row[field] = null;
+}
+
 function saveDB() {
   if (!STORAGE_AVAILABLE) { LAST_SAVE_ERROR = 0; return; }
   try {
-    localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(DB));
+    localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(dbForStorage()));
     LAST_SAVE_ERROR = 0;
   } catch (e) {
     // Хранилище браузера тесное (≈5 МБ) и обычно его съедают фото чеков.
@@ -406,7 +489,7 @@ function saveDB() {
     var freed = dropPhotosForSpace(false);
     if (freed.count) {
       try {
-        localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(DB));
+        localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(dbForStorage()));
         LAST_SAVE_ERROR = 0;
         if (window.toast) {
           toast('Хранилище было переполнено. Освободили ' + (freed.freed / 1024 / 1024).toFixed(1) +
@@ -418,7 +501,7 @@ function saveDB() {
     // Фото товаров автоматически не удаляем: это часть каталога, и потерять его
     // молча нельзя. Если места всё равно нет — честно сообщаем и предлагаем кнопку.
     try {
-      localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(DB));
+      localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(dbForStorage()));
       LAST_SAVE_ERROR = 0;
       return;
     } catch (e3) { /* действительно не влезает */ }

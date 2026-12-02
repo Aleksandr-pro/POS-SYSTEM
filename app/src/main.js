@@ -675,6 +675,13 @@
   function boot() {
     initCore();
     applyTheme();
+    // фотографии живут в IndexedDB: возвращаем их в память до отрисовки,
+    // чтобы картинки были на месте с первого кадра
+    try {
+      if (typeof hydratePhotos === 'function') {
+        hydratePhotos().catch(function () { /* без фото приложение работать должно */ });
+      }
+    } catch (e) { /* ignore */ }
     if (window.POS_API) {
       window.POS_API.startAutoSync();
       window.addEventListener('pos:sync', function () {
