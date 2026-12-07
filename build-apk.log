@@ -41,8 +41,8 @@ android-34-ext8
 + OUT=/home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist
 + MIN_SDK=23
 + TARGET_SDK=34
-+ VERSION_NAME=3.6.12
-+ VERSION_CODE=372
++ VERSION_NAME=3.6.13
++ VERSION_CODE=373
 + export PATH=/usr/lib/jvm/temurin-25-jdk-amd64/bin:/snap/bin:/home/runner/.local/bin:/opt/pipx_bin:/home/runner/.cargo/bin:/home/runner/.config/composer/vendor/bin:/usr/local/.ghcup/bin:/home/runner/.dotnet/tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
 + PATH=/usr/lib/jvm/temurin-25-jdk-amd64/bin:/snap/bin:/home/runner/.local/bin:/opt/pipx_bin:/home/runner/.cargo/bin:/home/runner/.config/composer/vendor/bin:/usr/local/.ghcup/bin:/home/runner/.dotnet/tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
 + echo '== 1. Подготовка каталогов =='
@@ -57,8 +57,8 @@ android-34-ext8
    index.html подготовлен для WebView
 + echo '== 2б. Манифест с нужной версией =='
 == 2б. Манифест с нужной версией ==
-+ python3 - /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/AndroidManifest.xml /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/AndroidManifest.xml 372 3.6.12
-   versionCode=372 versionName=3.6.12
++ python3 - /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/AndroidManifest.xml /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/AndroidManifest.xml 373 3.6.13
+   versionCode=373 versionName=3.6.13
 + echo '== 3. aapt2: компиляция ресурсов =='
 == 3. aapt2: компиляция ресурсов ==
 + /usr/local/lib/android/sdk/build-tools/37.0.0/aapt2 compile --dir /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/res -o /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/res.zip
@@ -66,7 +66,7 @@ android-34-ext8
 == 4. aapt2: линковка (манифест + ресурсы + assets) ==
 + RENAME_ARGS=()
 + '[' -n '' ']'
-+ /usr/local/lib/android/sdk/build-tools/37.0.0/aapt2 link -o /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/base.apk -I /usr/local/lib/android/sdk/platforms/android-37.2/android.jar --manifest /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/AndroidManifest.xml -A /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/assets --java /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/gen --min-sdk-version 23 --target-sdk-version 34 --version-code 372 --version-name 3.6.12 --auto-add-overlay -v /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/res.zip
++ /usr/local/lib/android/sdk/build-tools/37.0.0/aapt2 link -o /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/base.apk -I /usr/local/lib/android/sdk/platforms/android-37.2/android.jar --manifest /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/AndroidManifest.xml -A /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/assets --java /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/gen --min-sdk-version 23 --target-sdk-version 34 --version-code 373 --version-name 3.6.13 --auto-add-overlay -v /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/res.zip
 note: including /usr/local/lib/android/sdk/platforms/android-37.2/android.jar.
 note: linking package 'kz.poskontrol.app' using package ID 7f.
 note: merging archive /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/res.zip.
@@ -184,7 +184,7 @@ warning: [options] To suppress warnings about obsolete options, use -Xlint:-opti
 + cp /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/base.apk /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/unsigned.apk
 + ls -l /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex
 total 28
--rw-r--r-- 1 runner runner 25184 Dec  7 11:33 classes.dex
+-rw-r--r-- 1 runner runner 25184 Dec  7 14:47 classes.dex
 + '[' '!' -f /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex/classes.dex ']'
 + python3 - /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/unsigned.apk /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex/classes.dex
    classes.dex добавлен, записей: 49
@@ -199,8 +199,8 @@ total 28
 + '[' '!' -f /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/poskontrol.keystore ']'
 + echo '== 10. apksigner =='
 == 10. apksigner ==
-+ APK_NAME=POS-Kontrol-3.6.12.apk
-+ /usr/local/lib/android/sdk/build-tools/37.0.0/apksigner sign --ks /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/poskontrol.keystore --ks-key-alias poskontrol --ks-pass pass:poskontrol2026 --key-pass pass:poskontrol2026 --min-sdk-version 23 --v1-signing-enabled true --v2-signing-enabled true --out /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.12.apk /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/aligned.apk
++ APK_NAME=POS-Kontrol-3.6.13.apk
++ /usr/local/lib/android/sdk/build-tools/37.0.0/apksigner sign --ks /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/poskontrol.keystore --ks-key-alias poskontrol --ks-pass pass:poskontrol2026 --key-pass pass:poskontrol2026 --min-sdk-version 23 --v1-signing-enabled true --v2-signing-enabled true --out /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.13.apk /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/aligned.apk
 WARNING: A restricted method in java.lang.System has been called
 WARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/usr/local/lib/android/sdk/build-tools/37.0.0/lib/apksigner.jar)
 WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
@@ -208,9 +208,9 @@ WARNING: Restricted methods will be blocked in a future release unless native ac
 
 + echo '== 11. Проверка подписи =='
 == 11. Проверка подписи ==
-+ python3 - /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.12.apk
++ python3 - /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.13.apk
    финальная проверка: classes.dex в APK есть, записей 52
-+ /usr/local/lib/android/sdk/build-tools/37.0.0/apksigner verify --verbose --print-certs /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.12.apk
++ /usr/local/lib/android/sdk/build-tools/37.0.0/apksigner verify --verbose --print-certs /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.13.apk
 + head -14
 WARNING: A restricted method in java.lang.System has been called
 WARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/usr/local/lib/android/sdk/build-tools/37.0.0/lib/apksigner.jar)
@@ -233,10 +233,10 @@ V3.0 Signer: certificate MD5 digest: 9843b856ca74d5853118faf1cc2c37d9
 V3.0 Signer: key algorithm: RSA
 + echo
 
-+ echo 'ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.12.apk'
-ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.12.apk
-+ ls -lh /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.12.apk
--rw-r--r-- 1 runner runner 512K Dec  7 11:33 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.12.apk
++ echo 'ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.13.apk'
+ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.13.apk
++ ls -lh /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.13.apk
+-rw-r--r-- 1 runner runner 516K Dec  7 14:47 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.13.apk
 === результат ===
--rw-r--r-- 1 runner runner 512K Dec  7 11:33 app/dist/POS-Kontrol-3.6.12.apk
-7c2542cc906fbd954abb8ee6818d3c8a6141ef5631952729284db7661e0d4ee7  app/dist/POS-Kontrol-3.6.12.apk
+-rw-r--r-- 1 runner runner 516K Dec  7 14:47 app/dist/POS-Kontrol-3.6.13.apk
+efec4681beebac18e8a52391c18beeb7db9e42977e7cd60f3fa77929329abd92  app/dist/POS-Kontrol-3.6.13.apk
