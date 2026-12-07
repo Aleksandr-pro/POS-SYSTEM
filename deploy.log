@@ -36,7 +36,7 @@ Getting User settings...
 │ My.tt.accaunt235@gmail.com's Account │ 27984dc27e8bc3c7c661d371c9233e75 │
 └──────────────────────────────────────┴──────────────────────────────────┘
 🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-04_590.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-30-37_528.log"
 ::error::Список баз D1 недоступен — скорее всего нет права D1:Edit
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
@@ -80,8 +80,8 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-05_980.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-05_980.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-30-39_291.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-30-39_291.log"
 Базы poskontrol-v2 ещё нет — создаём
 Базы poskontrol-v2 ещё нет — создаём
 
@@ -121,11 +121,11 @@ Error: write EPIPE
 📎 It looks like you are authenticating Wrangler via a custom API token set in an environment variable.
 Please ensure it has the correct permissions for this operation.
 
-Getting User settings...
 📎 It looks like you are authenticating Wrangler via a custom API token set in an environment variable.
 Please ensure it has the correct permissions for this operation.
 
 Getting User settings...
+Getting User settings...
 ℹ️  The API Token is read from the CLOUDFLARE_API_TOKEN environment variable.
 ℹ️  The API Token is read from the CLOUDFLARE_API_TOKEN environment variable.
 👋 You are logged in with an Account API Token, associated with the account My.tt.accaunt235@gmail.com's Account.
@@ -142,8 +142,8 @@ Getting User settings...
 └──────────────────────────────────────┴──────────────────────────────────┘
 🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
 🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-07_167.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-07_167.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-30-40_847.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-30-40_847.log"
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
@@ -186,8 +186,8 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-11_529.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-11_529.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-30-45_121.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-30-45_121.log"
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
@@ -230,8 +230,8 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-15_730.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-15_730.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-30-49_545.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-30-49_545.log"
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
@@ -274,8 +274,8 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-19_934.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-19_934.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-30-53_806.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-30-53_806.log"
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
@@ -318,8 +318,8 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-23_641.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-23_641.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-30-58_206.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-30-58_206.log"
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
@@ -362,7 +362,7 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-27_902.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_14-47-27_902.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-31-02_508.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-07_15-31-02_508.log"
 ::error::Не удалось получить database_id для poskontrol-v2
 ::error::Не удалось получить database_id для poskontrol-v2
