@@ -80,6 +80,11 @@ def main():
         if changes:
             print('данные пришли:', report['sync']['counts'])
 
+        # хранилище снимков: 404 на несуществующий ключ = хранилище подключено
+        code_photo, photo, raw_photo = call(url, '/api/photos/p:' + 'a' * 64, None, None)
+        report['photos'] = {'status': code_photo, 'body': photo if code_photo < 400 else raw_photo[:200]}
+        print('хранилище снимков:', code_photo, '(404 — подключено, 501 — нет)')
+
         # дешёвый пинг: две строки из индексов вместо сотен
         code_ping, ping, raw_ping = call(url, '/api/ping', None, token)
         report['ping'] = {'status': code_ping, 'body': ping if code_ping < 400 else raw_ping[:400]}
