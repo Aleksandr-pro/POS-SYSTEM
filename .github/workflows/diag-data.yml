@@ -40,11 +40,15 @@ jobs:
 
       - name: Проверка хранилища снимков
         if: always()
+        continue-on-error: true
         run: |
+          set +e
           URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
           KEY="p:$(printf 'a%.0s' {1..64})"
-          CODE="$(curl -s -o /tmp/photo.json -w '%{http_code}' --retry 3 --retry-delay 2 --retry-all-errors "$URL/api/photos/$KEY" || echo 000)"
-          { echo "хранилище снимков: HTTP $CODE (404 — подключено, 501 — не подключено)"; cat /tmp/photo.json 2>/dev/null; echo; } | tee /tmp/photos-check.txt
+          CODE="$(curl -sS -o /tmp/photo.json -w '%{http_code}' --max-time 25 "$URL/api/photos/$KEY")"
+          echo "хранилище снимков: HTTP ${CODE:-000} (404 — подключено, 501 — не подключено)"
+          { echo "хранилище снимков: HTTP ${CODE:-000} (404 — подключено, 501 — не подключено)"; cat /tmp/photo.json 2>/dev/null; echo; } > /tmp/photos-check.txt
+          cat /tmp/photos-check.txt
           bash scripts/publish-status.sh /tmp/photos-check.txt photos-check.txt
 
       - name: Сводка прогона
