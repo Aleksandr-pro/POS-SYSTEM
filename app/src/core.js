@@ -884,6 +884,77 @@ function productsForPoint(pointId) {
   });
 }
 
+/**
+ * Починка привязки товаров к точкам.
+ *
+ * Проблема, из-за которой продавец «не видит остатков»: товар мог остаться
+ * привязанным только к точке, которой больше нет в базе (удалили или
+ * переименовали при переносе). Тогда на всех живых точках он невидим —
+ * ни в кассе, ни на складе, хотя складские строки по нему есть.
+ *
+ * Чиним в две стороны, ничего не выдумывая:
+ *   — убираем из pointIds ссылки на несуществующие точки;
+ *   — добавляем точку из складской строки (там товар точно есть).
+ *
+ * Возвращает { fixed, dropped, added } — сколько товаров поправлено,
+ * сколько ссылок убрано и сколько добавлено.
+ */
+function repairPointLinks() {
+  if (!DB || !Array.isArray(DB.products)) return { fixed: 0, dropped: 0, added: 0 };
+  var known = {};
+  (DB.points || []).forEach(function (point) { if (point && point.id) known[point.id] = true; });
+
+  var fromStock = {};
+  (DB.stock || []).forEach(function (row) {
+    if (!row || !row.productId || !row.pointId || !known[row.pointId]) return;
+    if (!fromStock[row.productId]) fromStock[row.productId] = [];
+    if (fromStock[row.productId].indexOf(row.pointId) === -1) fromStock[row.productId].push(row.pointId);
+  });
+
+  var fixed = 0;
+  var dropped = 0;
+  var added = 0;
+
+  DB.products.forEach(function (product) {
+    if (!product || !product.id) return;
+    var before = Array.isArray(product.pointIds) ? product.pointIds.slice() : [];
+    var cleaned = before.filter(function (id) { return known[id]; });
+    dropped += before.length - cleaned.length;
+    (fromStock[product.id] || []).forEach(function (id) {
+      if (cleaned.indexOf(id) === -1) {
+        cleaned.push(id);
+        added++;
+      }
+    });
+    var same = cleaned.length === before.length && cleaned.every(function (id, index) { return before[index] === id; });
+    if (same) return;
+    product.pointIds = cleaned;
+    product.updatedAt = Date.now();
+    fixed++;
+  });
+
+  if (fixed) saveDB();
+  return { fixed: fixed, dropped: dropped, added: added };
+}
+
+/** Сколько складских строк и штук приходится на каждую точку (для подсказок). */
+function pointStockSummary() {
+  var map = {};
+  (DB.stock || []).forEach(function (row) {
+    if (!row || !row.pointId) return;
+    if (!map[row.pointId]) map[row.pointId] = { rows: 0, qty: 0 };
+    map[row.pointId].rows++;
+    map[row.pointId].qty += Math.round(Number(row.qty) || 0);
+  });
+  return (DB.points || []).map(function (point) {
+    var value = map[point.id] || { rows: 0, qty: 0 };
+    var products = DB.products.filter(function (product) {
+      return Array.isArray(product.pointIds) && product.pointIds.indexOf(point.id) !== -1;
+    }).length;
+    return { id: point.id, name: point.name, rows: value.rows, qty: value.qty, products: products };
+  });
+}
+
 function unassignedProducts() {
   return DB.products.filter(function (p) {
     return !Array.isArray(p.pointIds) || !p.pointIds.length;

@@ -978,9 +978,51 @@
                 : '') +
             '</div>' +
           '</div>' +
+          '<div id="stockHint"></div>' +
           '<div id="stockCheckBox"></div>' +
           '<div id="stockSection"></div>' +
         '</div>';
+
+      // Честная подсказка вместо пустой таблицы: остатков на точке нет,
+      // товаров не назначено или данные с сервера ещё не пришли.
+      var hintBox = root.querySelector('#stockHint');
+      if (hintBox && pointId) {
+        var pointRow = (typeof pointStockSummary === 'function' ? pointStockSummary() : []).filter(function (r) { return r.id === pointId; })[0] || { rows: 0, qty: 0, products: 0 };
+        var apiRef = window.POS_API;
+        var canPull = !!(apiRef && apiRef.ensureServerData && apiRef.isServerConfigured && apiRef.isServerConfigured());
+        var syncAt = apiRef && apiRef.syncStatus ? apiRef.syncStatus().lastSyncAt : 0;
+        var pullBtn = canPull
+          ? '<button type="button" class="btn btn-secondary btn-sm" id="stockPull">' + icon('cloud', 15) + ' Обновить с сервера</button>'
+          : '';
+        if (!pointRow.rows && !pointRow.products) {
+          hintBox.innerHTML = '<div class="card" style="padding:14px 16px;margin-bottom:12px">' +
+            '<div style="font-weight:600;margin-bottom:4px">' + icon('alert', 16) + ' На точке «' + esc(pointName(pointId)) + '» нет ни товаров, ни остатков</div>' +
+            '<div class="tiny muted">На эту точку не назначен ни один товар. Назначить товары можно в разделе «Товары» — после этого они появятся в кассе и на складе.</div>' +
+            (pullBtn ? '<div class="flex gap-8 wrap" style="margin-top:10px">' + pullBtn + '</div>' : '') +
+            '</div>';
+        } else if (!pointRow.rows) {
+          hintBox.innerHTML = '<div class="card" style="padding:14px 16px;margin-bottom:12px">' +
+            '<div style="font-weight:600;margin-bottom:4px">' + icon('info', 16) + ' На точке «' + esc(pointName(pointId)) + '» остатки ещё не внесены</div>' +
+            '<div class="tiny muted">Товаров на точке: ' + pointRow.products + '. Остатки вводит администратор — в разделе «Склад» кнопкой «Добавить остаток» или поставкой. ' +
+              (syncAt ? 'Последняя синхронизация: ' + fmtDate(syncAt) + ', ' + fmtTime(syncAt) + '.' : 'Данные с сервера ещё не приходили.') + '</div>' +
+            (pullBtn ? '<div class="flex gap-8 wrap" style="margin-top:10px">' + pullBtn + '</div>' : '') +
+            '</div>';
+        }
+        var pull = root.querySelector('#stockPull');
+        if (pull) {
+          pull.addEventListener('click', async function () {
+            setButtonBusy(pull, true, 'Обновляем…');
+            try {
+              await apiRef.ensureServerData({ silent: false });
+              toast('Данные с сервера получены', 'success');
+            } catch (e) {
+              toast('Не удалось получить данные с сервера', 'error');
+            }
+            setButtonBusy(pull, false);
+            ctx.rerender();
+          });
+        }
+      }
 
       // продавцу сверху — карточка сверки с двумя кнопками
       var checkBox = root.querySelector('#stockCheckBox');
