@@ -617,6 +617,24 @@ function canWrite(actor, collection, record) {
   return true;
 }
 
+/**
+ * Дешёвая проверка «есть ли что-то новое».
+ *
+ * Читает только максимумы времени из индексов — это 2 строки вместо сотен,
+ * которые тянет обычная синхронизация. Устройство сначала спрашивает пинг,
+ * и если версия не изменилась, вообще не читает таблицу.
+ */
+async function dataVersion(env) {
+  const row = await env.DB.prepare('SELECT MAX(updated_at) AS v, MAX(deleted_at) AS d FROM records').first();
+  return { v: Number(row && row.v) || 0, d: Number(row && row.d) || 0 };
+}
+
+async function handlePing(env) {
+  await ensureIndexes(env);
+  const version = await dataVersion(env);
+  return json({ ok: true, v: version.v, d: version.d, serverTime: nowMs() });
+}
+
 async function handleSync(request, env, actor) {
   await ensureIndexes(env);
   const body = await request.json().catch(function () { return null; });
@@ -777,6 +795,7 @@ async function handleSync(request, env, actor) {
     // записать данные с чуть более старым updated_at, они больше никогда
     // не попадали в выборку — устройства переставали видеть правки друг друга.
     cursor: Math.max(0, Math.max(maxUpdated, since) - 500),
+    version: await dataVersion(env).catch(function () { return { v: 0, d: 0 }; }),
     accepted: accepted,
     rejected: rejected,
     changes: serverChanges,
@@ -1118,6 +1137,7 @@ async function route(request, env) {
   if (path === '/api/me' && method === 'GET') {
     return json({ ok: true, user: publicUser(actor) });
   }
+  if (path === '/api/ping' && method === 'GET') return handlePing(env);
   if (path === '/api/sync' && method === 'POST') return handleSync(request, env, actor);
   if (path === '/api/bootstrap' && method === 'GET') return handleBootstrap(env, actor);
   if (path === '/api/password' && method === 'POST') return handleChangePassword(request, env, actor);

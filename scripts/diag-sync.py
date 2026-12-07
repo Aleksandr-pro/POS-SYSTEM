@@ -80,6 +80,11 @@ def main():
         if changes:
             print('данные пришли:', report['sync']['counts'])
 
+        # дешёвый пинг: две строки из индексов вместо сотен
+        code_ping, ping, raw_ping = call(url, '/api/ping', None, token)
+        report['ping'] = {'status': code_ping, 'body': ping if code_ping < 400 else raw_ping[:400]}
+        print('пинг:', code_ping, json.dumps(ping, ensure_ascii=False)[:200] if code_ping < 400 else raw_ping[:200])
+
         # повторный запрос — так видно, ошибка постоянная или разовая
         code2, body2, _ = call(url, '/api/sync', {'since': 0, 'changes': {}, 'deletions': {}}, token)
         report['syncRepeat'] = {'status': code2, 'error': body2.get('error'), 'details': body2.get('details')}

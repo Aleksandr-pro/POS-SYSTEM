@@ -75,6 +75,11 @@
       autoSync: cfg.autoSync !== false,
       readOnly: cfg.readOnly === true,
       connectedAt: Number(cfg.connectedAt) || 0,
+      // версия данных сервера на момент последней синхронизации —
+      // по ней дешёвый пинг понимает, изменилось ли что-то вообще
+      serverVersion: cfg.serverVersion && typeof cfg.serverVersion === 'object'
+        ? { v: Number(cfg.serverVersion.v) || 0, d: Number(cfg.serverVersion.d) || 0 }
+        : null,
       deviceId: cfg.deviceId || (function () {
         var id = 'dev-' + Math.random().toString(36).slice(2, 10);
         return id;
@@ -443,7 +448,8 @@
 
   /* ---------- синхронизация ---------- */
 
-  var quotaUntil = 0;   // до этого времени сервер просил не беспокоить
+  var quotaUntil = 0;      // до этого времени сервер просил не беспокоить
+  var lastUserAction = 0;  // когда пользователь последний раз что-то нажимал
 
   async function syncNow(options) {
     options = options || {};
@@ -487,6 +493,32 @@
       var deletions = cfg.readOnly ? {} : collectDeletions();
       var trimmed = cfg.readOnly ? false : trimChanges(changes, deletions, 500000);
 
+      // настройки синхронизируются всегда и не помечаются принятыми —
+      // для решения «идти в сеть или нет» их не считаем
+      var hasLocalChanges = Object.keys(changes).filter(function (name) { return name !== 'settings'; }).length > 0 ||
+        Object.keys(deletions).length > 0;
+      var knownVersion = cfg.serverVersion || null;
+
+      // Всё, что нам нужно знать, — изменилось ли что-то на сервере.
+      // Пинг читает две строки вместо сотен, поэтому «пустые» опросы почти
+      // ничего не стоят по лимиту D1. Если сервер старый и пинга нет —
+      // просто идём обычной синхронизацией.
+      if (!options.full && knownVersion && !hasLocalChanges && !trimmed) {
+        try {
+          var ping = await apiRequest('/api/ping', { timeout: 10000 });
+          if (ping && ping.ok) {
+            if (Number(ping.v) === Number(knownVersion.v) && Number(ping.d) === Number(knownVersion.d)) {
+              ensureSyncState().lastSyncAt = Date.now();
+              lastError = null;
+              return { unchanged: true, pulled: 0, pushed: 0 };
+            }
+          }
+        } catch (pingErr) {
+          if (pingErr && pingErr.code === 'db-quota') throw pingErr;
+          // пинга нет (старый сервер) или он не ответил — работаем как раньше
+        }
+      }
+
       var payload = {
         // full: полный снимок с начала — так догоняем всё, что писали другие
         // устройства, даже если их отметки времени нас опередили
@@ -525,7 +557,8 @@
 
       saveServerConfig({
         lastSync: result.cursor || Date.now(),
-        user: result.user || cfg.user
+        user: result.user || cfg.user,
+        serverVersion: result.version || null
       });
       ensureSyncState().lastSyncAt = Date.now();
       lastError = null;
@@ -584,13 +617,37 @@
       syncNow({ silent: true, full: true });
     }
 
-    autoTimer = setInterval(function () {
-      if (document.visibilityState === 'visible' && isServerConfigured() && isOnline()) {
-        var stale = Date.now() - lastFullPull > 30 * 60 * 1000;
-        if (stale) lastFullPull = Date.now();
-        syncNow({ silent: true, full: stale });
-      }
-    }, 180000);
+    // Опрос подстраивается под сеть и активность: на 2G и на «спящем»
+    // устройстве сервер дёргаем редко, при работе — как раньше.
+    function syncInterval() {
+      var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
+      var type = conn && conn.effectiveType ? String(conn.effectiveType) : '';
+      if (type.indexOf('2g') !== -1) return 600000;          // 10 минут
+      var idle = Date.now() - lastUserAction > 5 * 60 * 1000;
+      if (idle) return 600000;                                // никто не трогал — 10 минут
+      return 180000;                                          // обычная работа — 3 минуты
+    }
+
+    function tick() {
+      if (document.visibilityState !== 'visible' || !isServerConfigured() || !isOnline()) return;
+      var stale = Date.now() - lastFullPull > 30 * 60 * 1000;
+      if (stale) lastFullPull = Date.now();
+      syncNow({ silent: true, full: stale });
+    }
+
+    // сами себя переносим: интервал пересчитывается после каждого опроса
+    function schedule() {
+      clearTimeout(autoTimer);
+      autoTimer = setTimeout(function () {
+        tick();
+        schedule();
+      }, syncInterval());
+    }
+    schedule();
+
+    ['click', 'keydown', 'touchstart'].forEach(function (name) {
+      window.addEventListener(name, function () { lastUserAction = Date.now(); }, { passive: true });
+    });
 
     window.addEventListener('online', function () {
       if (isServerConfigured()) {
