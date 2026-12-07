@@ -38,6 +38,12 @@ jobs:
         run: |
           python3 scripts/diag-sync.py "${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}" --json /tmp/diag-sync.json
 
+      - name: Проверка хранилища снимков
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 scripts/diag-photos.py "${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}" --json /tmp/diag-photos.json || true
+
       - name: Сводка прогона
         if: always()
         run: |
@@ -73,6 +79,9 @@ jobs:
           bash scripts/publish-status.sh /tmp/diag-seller.json diag-seller.json
           if [ -f /tmp/diag-sync.json ]; then
             bash scripts/publish-status.sh /tmp/diag-sync.json diag-sync.json
+          fi
+          if [ -f /tmp/diag-photos.json ]; then
+            bash scripts/publish-status.sh /tmp/diag-photos.json diag-photos.json
           fi
           if [ -f /tmp/seller-snapshot.json ]; then
             bash scripts/publish-status.sh /tmp/seller-snapshot.json seller-snapshot.json
