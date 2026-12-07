@@ -9,7 +9,7 @@ import re
 import shutil
 import sys
 
-VERSION = '3.6.13'
+VERSION = '3.6.14'
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, 'src')
