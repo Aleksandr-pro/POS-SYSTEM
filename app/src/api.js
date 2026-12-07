@@ -77,6 +77,7 @@
       connectedAt: Number(cfg.connectedAt) || 0,
       // версия данных сервера на момент последней синхронизации —
       // по ней дешёвый пинг понимает, изменилось ли что-то вообще
+      lastDeviceReport: Number(cfg.lastDeviceReport) || 0,
       serverVersion: cfg.serverVersion && typeof cfg.serverVersion === 'object'
         ? { v: Number(cfg.serverVersion.v) || 0, d: Number(cfg.serverVersion.d) || 0 }
         : null,
@@ -259,6 +260,75 @@
     saveDB();
   }
 
+  /** Версия приложения — её видит администратор в списке устройств. */
+  function appVersion() {
+    try { return (typeof APP_CONFIG !== 'undefined' && APP_CONFIG.version) || ''; } catch (e) { return ''; }
+  }
+
+  /** Понятное название платформы вместо длинной строки user-agent. */
+  function platformName() {
+    var ua = '';
+    try { ua = String((navigator && navigator.userAgent) || ''); } catch (e) { return ''; }
+    if (/Android/i.test(ua)) return 'Android';
+    if (/iPhone|iPad|iPod/i.test(ua)) return 'iPhone';
+    if (/Windows/i.test(ua)) return 'Windows';
+    if (/Mac OS X|Macintosh/i.test(ua)) return 'Mac';
+    if (/Linux/i.test(ua)) return 'Linux';
+    return 'Сайт';
+  }
+
+  /**
+   * Медленная сеть. На 2G фотографии весят больше всего остального, поэтому
+   * снимок отправляем позже — когда появится нормальная связь. Сама продажа
+   * уходит на сервер сразу, фото остаётся на устройстве и никуда не пропадает.
+   */
+  function slowNetwork() {
+    try {
+      var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
+      if (!conn) return false;
+      if (conn.saveData) return true;
+      var type = String(conn.effectiveType || '');
+      if (type.indexOf('2g') === -1) return false;
+      return conn.type !== 'wifi';
+    } catch (e) { return false; }
+  }
+
+  /** Фото, из-за которого запись становится тяжёлой. */
+  function hasHeavyPhoto(record) {
+    if (!record || typeof record !== 'object') return false;
+    var fields = ['photo', 'receipt'];
+    for (var i = 0; i < fields.length; i++) {
+      var value = record[fields[i]];
+      if (typeof value === 'string' && value.indexOf('data:') === 0 && value.length > 40000) return true;
+    }
+    return false;
+  }
+
+  /** Очередь записей, у которых фото ещё не доехало до сервера. */
+  function photoQueue() {
+    var state = ensureSyncState();
+    if (!state.photoQueue) state.photoQueue = {};
+    return state.photoQueue;
+  }
+
+  function rememberPhotoPending(list) {
+    if (!list || !list.length) return;
+    var queue = photoQueue();
+    list.forEach(function (item) {
+      if (!queue[item.collection]) queue[item.collection] = {};
+      queue[item.collection][item.id] = Date.now();
+    });
+    saveDB();
+  }
+
+  function forgetPhotoPending(collection, id) {
+    var queue = photoQueue();
+    if (queue[collection] && queue[collection][id]) {
+      delete queue[collection][id];
+      saveDB();
+    }
+  }
+
   /** Ссылка на фото, ещё не поднятую из IndexedDB, — такую запись не отправляем. */
   function hasPhotoMarker(record) {
     if (!record || typeof record !== 'object') return false;
@@ -280,6 +350,14 @@
         if (hasPhotoMarker(record)) return false;
         var stamp = record.updatedAt || record.createdAt || 0;
         return stamp > (known[record.id] || 0);
+      });
+      // записи, у которых фото не доехало (2G), отправляем снова, пока снимок не уйдёт
+      var queued = (state.photoQueue && state.photoQueue[collection]) || {};
+      collectionData(collection).forEach(function (record) {
+        if (!record || !record.id || hasPhotoMarker(record)) return;
+        if (!queued[record.id]) return;
+        if (dirty.indexOf(record) !== -1) return;
+        dirty.push(record);
       });
       if (dirty.length) changes[collection] = dirty;
     });
@@ -493,6 +571,24 @@
       var deletions = cfg.readOnly ? {} : collectDeletions();
       var trimmed = cfg.readOnly ? false : trimChanges(changes, deletions, 500000);
 
+      // На 2G снимок весит больше всей остальной записи. Отправляем продажу
+      // сразу, а фото — следующим проходом, когда связь станет нормальной.
+      var deferredPhotos = [];
+      if (slowNetwork() && !cfg.readOnly) {
+        Object.keys(changes).forEach(function (name) {
+          changes[name] = changes[name].map(function (record) {
+            if (!hasHeavyPhoto(record)) return record;
+            var copy = Object.assign({}, record);
+            ['photo', 'receipt'].forEach(function (field) {
+              if (typeof copy[field] === 'string' && copy[field].indexOf('data:') === 0) delete copy[field];
+            });
+            copy.photoPending = true;
+            deferredPhotos.push({ collection: name, id: record.id });
+            return copy;
+          });
+        });
+      }
+
       // настройки синхронизируются всегда и не помечаются принятыми —
       // для решения «идти в сеть или нет» их не считаем
       var hasLocalChanges = Object.keys(changes).filter(function (name) { return name !== 'settings'; }).length > 0 ||
@@ -505,7 +601,15 @@
       // просто идём обычной синхронизацией.
       if (!options.full && knownVersion && !hasLocalChanges && !trimmed) {
         try {
-          var ping = await apiRequest('/api/ping', { timeout: 10000 });
+          var reportDevice = Date.now() - (cfg.lastDeviceReport || 0) > 30 * 60 * 1000;
+          var pingUrl = '/api/ping';
+          if (reportDevice) {
+            pingUrl += '?d=' + encodeURIComponent(cfg.deviceId || '') +
+              '&v=' + encodeURIComponent(appVersion()) +
+              '&p=' + encodeURIComponent(platformName());
+          }
+          var ping = await apiRequest(pingUrl, { timeout: 10000 });
+          if (reportDevice) saveServerConfig({ lastDeviceReport: Date.now() });
           if (ping && ping.ok) {
             if (Number(ping.v) === Number(knownVersion.v) && Number(ping.d) === Number(knownVersion.d)) {
               ensureSyncState().lastSyncAt = Date.now();
@@ -525,7 +629,9 @@
         since: options.full ? 0 : (cfg.lastSync || 0),
         changes: changes,
         deletions: deletions,
-        deviceId: cfg.deviceId
+        deviceId: cfg.deviceId,
+        appVersion: appVersion(),
+        platform: platformName()
       };
 
       var result = await apiRequest('/api/sync', { method: 'POST', body: payload });
@@ -538,7 +644,13 @@
           return acceptedIds.indexOf(r.id) !== -1;
         });
         markVersions(collection, acceptedRecords);
+        // фото ушло вместе с записью — очередь можно чистить
+        acceptedRecords.forEach(function (record) {
+          if (record.photoPending) return;
+          forgetPhotoPending(collection, record.id);
+        });
       });
+      rememberPhotoPending(deferredPhotos);
       pruneDeletions(deletions);
 
       // отклонённые сервером записи (нет прав) не повторяем каждый раз
@@ -1234,6 +1346,10 @@
     scheduleSync: scheduleSync,
     startAutoSync: startAutoSync,
     syncStatus: syncStatus,
+    slowNetwork: slowNetwork,
+    devices: function () { return apiRequest('/api/devices', { timeout: 20000 }); },
+    appVersion: appVersion,
+    platformName: platformName,
     pendingCount: pendingCount,
     pendingDetails: pendingDetails,
     markVersions: markVersions,
