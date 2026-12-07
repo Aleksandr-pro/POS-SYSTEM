@@ -3259,7 +3259,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.15',
+  version: '3.6.16',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -7924,6 +7924,156 @@ if (typeof module !== 'undefined' && module.exports) {
     return false;
   }
 
+  /* ---------- Фото в хранилище (Workers KV, бесплатно) ---------- */
+
+  var PHOTO_SYNC_FIELDS = ['photo', 'receipt'];
+  var photosOff = false;                 // сервер без хранилища — шлём снимки внутри записи
+  var photoUploaded = {};                // collection:id:field → {len, url}
+  var photoLinkFails = {};               // неудачные скачивания, чтобы не долбить сервер
+
+  function bytesToBase64(bytes) {
+    var out = '';
+    var chunk = 0x8000;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      out += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(out);
+  }
+
+  function isPhotoLink(value) {
+    return typeof value === 'string' && value.indexOf('/api/photos/') !== -1;
+  }
+
+  function isInlinePhoto(value) {
+    return typeof value === 'string' && value.indexOf('data:') === 0 && value.length > 40000;
+  }
+
+  function photoCacheKey(collection, id, field) {
+    return collection + ':' + id + ':' + field;
+  }
+
+  /** Кладёт снимок в хранилище и возвращает короткую ссылку. */
+  async function uploadPhoto(value) {
+    if (photosOff) return null;
+    try {
+      var res = await apiRequest('/api/photos', { method: 'POST', body: { data: value }, timeout: 60000 });
+      if (res && res.url) return res.url;
+      return null;
+    } catch (err) {
+      // 501 — сервер без хранилища: дальше в этой сессии не пробуем,
+      // снимок уйдёт внутри записи, как раньше
+      if (err && (err.status === 501 || err.code === 'photos-off' || err.status === 404)) photosOff = true;
+      return null;
+    }
+  }
+
+  /**
+   * Заменяет тяжёлые снимки короткими ссылками перед отправкой: остальные
+   * устройства не будут качать мегабайты, а увидят ссылку и скачают снимок
+   * только при показе. Сами снимки на устройстве остаются нетронутыми.
+   */
+  async function preparePhotosForSend(changes, maxUploads) {
+    if (photosOff) return 0;
+    var pending = [];
+    Object.keys(changes).forEach(function (collection) {
+      changes[collection].forEach(function (record, index) {
+        if (!record || !record.id) return;
+        PHOTO_SYNC_FIELDS.forEach(function (field) {
+          var value = record[field];
+          if (!isInlinePhoto(value)) return;
+          var cached = photoUploaded[photoCacheKey(collection, record.id, field)];
+          if (cached && cached.len === value.length && cached.url) {
+            pending.push({ collection: collection, index: index, field: field, url: cached.url, done: true });
+            return;
+          }
+          pending.push({ collection: collection, index: index, field: field, value: value });
+        });
+      });
+    });
+    if (!pending.length) return 0;
+
+    var copies = {};
+    function copyOf(collection, index) {
+      if (!copies[collection]) copies[collection] = {};
+      if (!copies[collection][index]) {
+        copies[collection][index] = Object.assign({}, changes[collection][index]);
+        changes[collection][index] = copies[collection][index];
+      }
+      return copies[collection][index];
+    }
+
+    var uploaded = 0;
+    var limit = typeof maxUploads === 'number' ? maxUploads : 4;
+    var sent = 0;
+    for (var i = 0; i < pending.length; i++) {
+      var item = pending[i];
+      var url = item.url || null;
+      if (!url) {
+        if (sent >= limit) continue;      // остальное — следующим проходом
+        sent++;
+        url = await uploadPhoto(item.value);
+      }
+      if (!url) continue;
+      var target = copyOf(item.collection, item.index);
+      target[item.field] = url;
+      photoUploaded[photoCacheKey(item.collection, target.id, item.field)] = {
+        len: item.value ? item.value.length : 0,
+        url: url
+      };
+      uploaded++;
+    }
+    return uploaded;
+  }
+
+  /**
+   * Скачивает снимки, пришедшие ссылками, и кладёт их к себе: дальше снимок
+   * доступен без интернета, как будто он всегда был на этом устройстве.
+   */
+  function pullPhotoLinks(maxDownload) {
+    var limit = typeof maxDownload === 'number' ? maxDownload : 3;
+    var jobs = [];
+    ['products', 'sales', 'users'].forEach(function (collection) {
+      (DB[collection] || []).forEach(function (row) {
+        if (!row || !row.id) return;
+        PHOTO_SYNC_FIELDS.forEach(function (field) {
+          var value = row[field];
+          if (!isPhotoLink(value)) return;
+          if (photoLinkFails[value]) return;
+          jobs.push({ collection: collection, row: row, field: field, url: value });
+        });
+      });
+    });
+    if (!jobs.length) return Promise.resolve(0);
+
+    function download(job) {
+      return fetch(job.url, { cache: 'force-cache' }).then(function (res) {
+        if (!res || !res.ok) throw new Error('photo ' + (res && res.status));
+        return res.arrayBuffer().then(function (buffer) { return { buffer: buffer, res: res }; });
+      }).then(function (got) {
+        var buffer = got.buffer;
+        var res = got.res;
+        var bytes = new Uint8Array(buffer);
+        if (!bytes.length) throw new Error('empty');
+        var type = 'image/jpeg';
+        try {
+          if (res && res.headers && res.headers.get) type = res.headers.get('content-type') || type;
+        } catch (e) { /* оставляем jpeg */ }
+        job.row[job.field] = 'data:' + type + ';base64,' + bytesToBase64(bytes);
+        saveDB();
+        return 1;
+      }).catch(function () {
+        photoLinkFails[job.url] = Date.now();
+        return 0;
+      });
+    }
+
+    var queue = jobs.slice(0, limit);
+    var done = 0;
+    return queue.reduce(function (chain, job) {
+      return chain.then(function () { return download(job); }).then(function (n) { done += n; });
+    }, Promise.resolve()).then(function () { return done; });
+  }
+
   /** Очередь записей, у которых фото ещё не доехало до сервера. */
   function photoQueue() {
     var state = ensureSyncState();
@@ -8209,6 +8359,12 @@ if (typeof module !== 'undefined' && module.exports) {
         });
       }
 
+      // На нормальной сети снимки уходят в хранилище, а в записи остаётся
+      // короткая ссылка: остальные устройства не качают мегабайты.
+      if (!cfg.readOnly && !slowNetwork()) {
+        await preparePhotosForSend(changes, 4);
+      }
+
       // настройки синхронизируются всегда и не помечаются принятыми —
       // для решения «идти в сеть или нет» их не считаем
       var hasLocalChanges = Object.keys(changes).filter(function (name) { return name !== 'settings'; }).length > 0 ||
@@ -8286,6 +8442,8 @@ if (typeof module !== 'undefined' && module.exports) {
       });
 
       var applied = mergeCollections(result.changes, result.deletions);
+      // ссылки на снимки подтягиваем следом, понемногу, чтобы не тормозить синхронизацию
+      if (applied) setTimeout(function () { pullPhotoLinks(3); }, 800);
 
       saveServerConfig({
         lastSync: result.cursor || Date.now(),
@@ -8967,6 +9125,8 @@ if (typeof module !== 'undefined' && module.exports) {
     startAutoSync: startAutoSync,
     syncStatus: syncStatus,
     slowNetwork: slowNetwork,
+    pullPhotoLinks: pullPhotoLinks,
+    photosOff: function () { return photosOff; },
     devices: function () { return apiRequest('/api/devices', { timeout: 20000 }); },
     appVersion: appVersion,
     platformName: platformName,

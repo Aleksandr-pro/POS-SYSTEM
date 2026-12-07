@@ -670,6 +670,83 @@ async function noteDevice(env, actor, deviceId, version, platform) {
   }
 }
 
+/** Хеш содержимого: одинаковые снимки не занимают место дважды. */
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest)).map(function (b) {
+    return b.toString(16).padStart(2, '0');
+  }).join('');
+}
+
+function base64ToBytes(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/** Разбирает «data:image/jpeg;base64,...» на тип и содержимое. */
+function parseDataUrl(value) {
+  const match = /^data:([^;,]+);base64,([\s\S]+)$/.exec(String(value || ''));
+  if (!match) return null;
+  return { type: match[1], base64: match[2] };
+}
+
+const PHOTO_KEY_RE = /^p:[a-f0-9]{64}$/;
+
+/**
+ * Загрузка снимка. Хранится в KV: бесплатный тариф — 1 ГБ, 1000 записей в сутки,
+ * то есть запись тратится только когда появляется новое фото.
+ * Если хранилище недоступно, приложение пришлёт снимок внутри записи, как раньше.
+ */
+async function handlePhotoUpload(request, env) {
+  if (!env || !env.PHOTOS) {
+    return json({ error: 'Хранилище фото не подключено', code: 'photos-off' }, 501);
+  }
+  const body = await request.json().catch(function () { return null; });
+  const parsed = parseDataUrl(body && body.data);
+  if (!parsed) return json({ error: 'Некорректное изображение' }, 400);
+  if (parsed.base64.length > 12 * 1024 * 1024) {
+    return json({ error: 'Снимок слишком большой' }, 413);
+  }
+  try {
+    const bytes = base64ToBytes(parsed.base64);
+    const key = 'p:' + (await sha256Hex(bytes));
+    await env.PHOTOS.put(key, bytes, {
+      metadata: { type: parsed.type, size: bytes.length }
+    });
+    const origin = new URL(request.url).origin;
+    return json({ ok: true, key: key, size: bytes.length, url: origin + '/api/photos/' + key });
+  } catch (e) {
+    return json({ error: 'Не удалось сохранить снимок', code: 'photos-off', details: String((e && e.message) || e) }, 503);
+  }
+}
+
+/** Выдача снимка. Адрес неугадываемый (хеш содержимого), кешируется навсегда. */
+async function handlePhotoGet(env, key) {
+  if (!env || !env.PHOTOS) return json({ error: 'Хранилище фото не подключено' }, 501);
+  if (!PHOTO_KEY_RE.test(key)) return json({ error: 'Нет такого снимка' }, 400);
+  const stored = await env.PHOTOS.getWithMetadata(key, { type: 'arrayBuffer' });
+  if (!stored || !stored.value) return json({ error: 'Нет такого снимка' }, 404);
+  const type = (stored.metadata && stored.metadata.type) || 'image/jpeg';
+  return new Response(stored.value, {
+    headers: {
+      'Content-Type': type,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Access-Control-Allow-Origin': '*'
+    }
+  });
+}
+
 async function handleDevices(env, actor) {
   if (!actor || (actor.role !== 'admin' && actor.role !== 'dev')) {
     return json({ error: 'Недостаточно прав' }, 403);
@@ -1215,6 +1292,8 @@ async function route(request, env) {
   }
   if (path === '/api/ping' && method === 'GET') return handlePing(env, actor, url);
   if (path === '/api/devices' && method === 'GET') return handleDevices(env, actor);
+  if (path === '/api/photos' && method === 'POST') return handlePhotoUpload(request, env);
+  if (path.indexOf('/api/photos/') === 0 && method === 'GET') return handlePhotoGet(env, path.slice('/api/photos/'.length));
   if (path === '/api/sync' && method === 'POST') return handleSync(request, env, actor);
   if (path === '/api/bootstrap' && method === 'GET') return handleBootstrap(env, actor);
   if (path === '/api/password' && method === 'POST') return handleChangePassword(request, env, actor);
