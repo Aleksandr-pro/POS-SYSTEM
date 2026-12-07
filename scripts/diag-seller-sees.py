@@ -120,6 +120,33 @@ def main():
         report['owner']['duplicatePointNames'] = {name: count for name, count in dups.items() if count > 1}
 
         users = changes.get('users') or []
+        people = []
+        for row in users:
+            ids = row.get('pointIds') or ([row.get('pointId')] if row.get('pointId') else [])
+            people.append({
+                'username': row.get('username'),
+                'fullName': row.get('fullName'),
+                'role': row.get('role'),
+                'points': [point_names.get(pid) or '(точки нет)' for pid in ids],
+                'pointIds': ids,
+                'hasPassword': bool(row.get('pass')),
+            })
+        report['owner']['users'] = people
+
+        products = changes.get('products') or []
+        product_points = {}
+        for row in products:
+            ids = row.get('pointIds')
+            if ids is None:
+                key = '(нет pointIds)'
+            elif not len(ids):
+                key = '(пусто — виден всем)'
+            else:
+                key = 'по точкам'
+            product_points[key] = product_points.get(key, 0) + 1
+        report['owner']['productPointKinds'] = product_points
+        report['owner']['productsWithStockLimited'] = sum(1 for row in products if row.get('stockLimited'))
+
         missing = []
         for row in users:
             ids = row.get('pointIds') or ([row.get('pointId')] if row.get('pointId') else [])
@@ -128,16 +155,35 @@ def main():
         report['owner']['usersWithLostPoints'] = missing
 
     # ---- продавцы: что реально отдаёт сервер ----
-    print('\n%-14s %-4s %-22s %s' % ('логин', 'код', 'точки на сервере', 'что получит при синхронизации'))
-    for username, password in SELLERS:
+    # Каждому сотруднику с сервера пробуем войти с паролем = логин (правило заготовок).
+    candidates = []
+    for person in (report['owner'].get('users') or []):
+        if person.get('role') in ('admin', 'dev'):
+            continue
+        if not person.get('username'):
+            continue
+        candidates.append(person['username'])
+    if not candidates:
+        candidates = [name for name, _ in SELLERS]
+    seen = set()
+    unique = []
+    for name in candidates:
+        if name in seen:
+            continue
+        seen.add(name)
+        unique.append(name)
+
+    print('\n%-18s %-4s %-30s %s' % ('логин', 'код', 'точки на сервере', 'что получит при синхронизации'))
+    for username in unique:
+        password = username
         item = {'username': username}
         code, token, user, error = login(url, username, password)
         item['login'] = code
         item['error'] = error
         if not token:
-            item['verdict'] = 'вход не выполнен: ' + str(error)
+            item['verdict'] = 'вход не выполнен (пароль не совпадает с логином): ' + str(error)
             report['sellers'].append(item)
-            print('%-14s %-4s %-22s %s' % (username, code, '—', item['verdict']))
+            print('%-18s %-4s %-30s %s' % (username, code, '—', item['verdict']))
             continue
         ids = (user or {}).get('pointIds') or []
         item['userPointIds'] = ids
@@ -149,27 +195,29 @@ def main():
         changes = payload.get('changes') or {}
         points = changes.get('points') or []
         item['points'] = [{'id': p.get('id'), 'name': p.get('name')} for p in points]
-        stock_points = sorted({row.get('pointId') for row in (changes.get('stock') or [])})
-        item['stockPointIds'] = stock_points
-        item['stockRows'] = len(changes.get('stock') or [])
-        item['stockQty'] = sum(int(row.get('qty') or 0) for row in (changes.get('stock') or []))
+        stock_rows = changes.get('stock') or []
+        item['stockPointIds'] = sorted({row.get('pointId') for row in stock_rows})
+        item['stockRows'] = len(stock_rows)
+        item['stockQty'] = sum(int(row.get('qty') or 0) for row in stock_rows)
         item['products'] = len(changes.get('products') or [])
+        item['sales'] = len(changes.get('sales') or [])
         item['hasMore'] = bool(payload.get('hasMore'))
 
         if not ids:
             verdict = 'НЕТ НИ ОДНОЙ ТОЧКИ в аккаунте'
         elif not points:
-            verdict = 'точки назначены, но сервер их не нашёл (удалены/дубли)'
+            verdict = 'точки назначены, но сервер их не нашёл'
         elif not item['stockRows']:
             verdict = 'точка есть, остатков на ней нет'
         else:
-            verdict = 'данные приходят: остатки %d строк / %d шт' % (item['stockRows'], item['stockQty'])
+            verdict = 'данные приходят: остатков %d строк / %d шт, товаров %d' % (
+                item['stockRows'], item['stockQty'], item['products'])
         item['verdict'] = verdict
         report['sellers'].append(item)
-        print('%-14s %-4s %-22s %s' % (
+        print('%-18s %-4s %-30s %s' % (
             username, code,
             ', '.join(p['name'] for p in item['points']) or '(нет)',
-            'товары %s · остатки %s (%s шт) · %s' % (item['products'], item['stockRows'], item['stockQty'], verdict)
+            verdict
         ))
 
     if out_file:
