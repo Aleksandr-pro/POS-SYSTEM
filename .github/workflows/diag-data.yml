@@ -1,0 +1,67 @@
+# ============================================================================
+# Диагностика: что сервер отдаёт продавцу (остатки, товары, точки).
+#
+# Только чтение: вход по логину и пустая синхронизация. Ничего не пишет.
+# Отчёт печатается в лог прогона и сохраняется в ветку server-status
+# (файл diag-seller.json), чтобы его можно было прочитать без панели Cloudflare.
+# ============================================================================
+name: "Диагностика: видит ли продавец данные"
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Адрес сервера'
+        type: string
+        default: 'https://pos-system.my-tt-accaunt235.workers.dev'
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Опрос сервера
+        run: |
+          python3 scripts/diag-seller-sees.py "${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}" --json /tmp/diag-seller.json
+
+      - name: Сводка прогона
+        if: always()
+        run: |
+          if [ -f /tmp/diag-seller.json ]; then
+            {
+              echo '### Что отдаёт сервер продавцу'
+              echo '```json'
+              python3 - <<'PY'
+import json
+report = json.load(open('/tmp/diag-seller.json', encoding='utf-8'))
+owner = report.get('owner', {})
+print('точек на сервере:', len(owner.get('points') or []))
+print('дубли названий точек:', owner.get('duplicatePointNames'))
+print('остатки по точкам:', json.dumps(owner.get('stockPerPoint'), ensure_ascii=False))
+print('сотрудники с несуществующими точками:', json.dumps(owner.get('usersWithLostPoints'), ensure_ascii=False))
+for seller in report.get('sellers', []):
+    print('%-14s %s' % (seller.get('username'), seller.get('verdict')))
+PY
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Опубликовать отчёт
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ ! -f /tmp/diag-seller.json ]; then
+            echo '{"error":"отчёт не создан"}' > /tmp/diag-seller.json
+          fi
+          bash scripts/publish-status.sh /tmp/diag-seller.json diag-seller.json
