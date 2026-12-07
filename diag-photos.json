@@ -1,8 +1,8 @@
 {
   "server": "https://pos-system.my-tt-accaunt235.workers.dev",
   "storage": {
-    "status": 401,
-    "body": "{\"error\":\"Требуется авторизация (токен недействителен)\"}"
+    "status": 404,
+    "body": "{\"error\":\"Нет такого снимка\"}"
   },
   "login": {
     "status": 503,
