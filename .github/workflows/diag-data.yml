@@ -34,6 +34,10 @@ jobs:
         run: |
           python3 scripts/diag-seller-sees.py "${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}" --json /tmp/diag-seller.json --dump Almina --dump-file /tmp/seller-snapshot.json
 
+      - name: Проверка синхронизации (ошибка сервера)
+        run: |
+          python3 scripts/diag-sync.py "${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}" --json /tmp/diag-sync.json
+
       - name: Сводка прогона
         if: always()
         run: |
@@ -67,6 +71,9 @@ jobs:
             echo '{"error":"отчёт не создан"}' > /tmp/diag-seller.json
           fi
           bash scripts/publish-status.sh /tmp/diag-seller.json diag-seller.json
+          if [ -f /tmp/diag-sync.json ]; then
+            bash scripts/publish-status.sh /tmp/diag-sync.json diag-sync.json
+          fi
           if [ -f /tmp/seller-snapshot.json ]; then
             bash scripts/publish-status.sh /tmp/seller-snapshot.json seller-snapshot.json
           fi
