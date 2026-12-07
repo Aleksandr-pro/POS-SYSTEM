@@ -629,9 +629,84 @@ async function dataVersion(env) {
   return { v: Number(row && row.v) || 0, d: Number(row && row.d) || 0 };
 }
 
-async function handlePing(env) {
+let devicesReady = false;
+
+/** Список устройств: кто, с какой версией и когда последний раз выходил на связь. */
+async function ensureDevicesTable(env) {
+  if (devicesReady || !env || !env.DB) return false;
+  try {
+    await env.DB.prepare(
+      'CREATE TABLE IF NOT EXISTS devices (' +
+      'id TEXT PRIMARY KEY, username TEXT, role TEXT, version TEXT, platform TEXT, ' +
+      'first_seen INTEGER, last_seen INTEGER)'
+    ).run();
+    devicesReady = true;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Отметка устройства. Нужна, чтобы администратор видел, у кого из сотрудников
+ * старая версия приложения: старые версии опрашивают сервер чаще и зря жгут лимит.
+ */
+async function noteDevice(env, actor, deviceId, version, platform) {
+  const id = String(deviceId || '').slice(0, 64);
+  if (!id || !env || !env.DB) return false;
+  try {
+    await ensureDevicesTable(env);
+    const now = nowMs();
+    await env.DB.prepare(
+      'INSERT INTO devices (id, username, role, version, platform, first_seen, last_seen) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?) ' +
+      'ON CONFLICT(id) DO UPDATE SET username = excluded.username, role = excluded.role, ' +
+      'version = excluded.version, platform = excluded.platform, last_seen = excluded.last_seen'
+    ).bind(id, actor.username || '', actor.role || '',
+      String(version || '').slice(0, 24), String(platform || '').slice(0, 40), now, now).run();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function handleDevices(env, actor) {
+  if (!actor || (actor.role !== 'admin' && actor.role !== 'dev')) {
+    return json({ error: 'Недостаточно прав' }, 403);
+  }
+  try {
+    await ensureDevicesTable(env);
+    const rows = await env.DB.prepare(
+      'SELECT id, username, role, version, platform, first_seen, last_seen ' +
+      'FROM devices ORDER BY last_seen DESC LIMIT 60'
+    ).all();
+    const devices = (rows.results || []).map(function (r) {
+      return {
+        id: r.id,
+        username: r.username || '',
+        role: r.role || '',
+        version: r.version || '',
+        platform: r.platform || '',
+        firstSeen: Number(r.first_seen) || 0,
+        lastSeen: Number(r.last_seen) || 0
+      };
+    });
+    return json({ ok: true, devices: devices, count: devices.length });
+  } catch (e) {
+    return json({ error: String((e && e.message) || e) }, 500);
+  }
+}
+
+async function handlePing(env, actor, url) {
   await ensureIndexes(env);
   const version = await dataVersion(env);
+  // отметка устройства — не чаще, чем присылает клиент; ошибки не мешают пину
+  if (actor && url) {
+    const deviceId = url.searchParams.get('d');
+    if (deviceId) {
+      await noteDevice(env, actor, deviceId, url.searchParams.get('v'), url.searchParams.get('p'));
+    }
+  }
   return json({ ok: true, v: version.v, d: version.d, serverTime: nowMs() });
 }
 
@@ -796,6 +871,7 @@ async function handleSync(request, env, actor) {
     // не попадали в выборку — устройства переставали видеть правки друг друга.
     cursor: Math.max(0, Math.max(maxUpdated, since) - 500),
     version: await dataVersion(env).catch(function () { return { v: 0, d: 0 }; }),
+    device: await noteDevice(env, actor, body.deviceId, body.appVersion, body.platform),
     accepted: accepted,
     rejected: rejected,
     changes: serverChanges,
@@ -1137,7 +1213,8 @@ async function route(request, env) {
   if (path === '/api/me' && method === 'GET') {
     return json({ ok: true, user: publicUser(actor) });
   }
-  if (path === '/api/ping' && method === 'GET') return handlePing(env);
+  if (path === '/api/ping' && method === 'GET') return handlePing(env, actor, url);
+  if (path === '/api/devices' && method === 'GET') return handleDevices(env, actor);
   if (path === '/api/sync' && method === 'POST') return handleSync(request, env, actor);
   if (path === '/api/bootstrap' && method === 'GET') return handleBootstrap(env, actor);
   if (path === '/api/password' && method === 'POST') return handleChangePassword(request, env, actor);
