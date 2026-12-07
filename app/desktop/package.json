@@ -1,7 +1,7 @@
 {
   "name": "pos-kontrol",
   "productName": "POS Контроль",
-  "version": "3.6.11",
+  "version": "3.6.12",
   "description": "POS Контроль — продажи, склад, время. Настольная версия для Windows.",
   "main": "main.js",
   "author": "POS Контроль",
