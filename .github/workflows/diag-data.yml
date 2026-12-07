@@ -32,7 +32,7 @@ jobs:
 
       - name: Опрос сервера
         run: |
-          python3 scripts/diag-seller-sees.py "${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}" --json /tmp/diag-seller.json
+          python3 scripts/diag-seller-sees.py "${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}" --json /tmp/diag-seller.json --dump Almina --dump-file /tmp/seller-snapshot.json
 
       - name: Сводка прогона
         if: always()
@@ -42,10 +42,21 @@ jobs:
                    "дубли названий точек: \(.owner.duplicatePointNames)",
                    "остатки по точкам: \(.owner.stockPerPoint)",
                    "сотрудники с несуществующими точками: \(.owner.usersWithLostPoints)",
+                   "товаров привязано к точкам: \(.owner.productsPerPoint)",
+                   "товары со ссылкой на удалённые точки: \(.owner.productsWithUnknownPointIdsTotal)",
                    (.sellers[] | "\(.username) — \(.verdict)")' /tmp/diag-seller.json > /tmp/summary.txt 2>/dev/null || true
             { echo '### Что отдаёт сервер продавцу'; echo '```'; cat /tmp/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             cat /tmp/summary.txt
           fi
+
+      - name: Снимок продавца (артефакт)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seller-snapshot
+          path: /tmp/seller-snapshot.json
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Опубликовать отчёт
         if: always()
