@@ -876,12 +876,73 @@ function categoryName(categoryId) {
   var c = DB.categories.find(function (x) { return x.id === categoryId; });
   return c ? c.name : 'Без категории';
 }
+/**
+ * Есть ли по товару складская строка на этой точке.
+ * Складская строка — самый надёжный признак: если остаток на точке есть,
+ * товар там точно продаётся, даже если привязку к точке потеряли.
+ */
+function productHasStockAt(productId, pointId, stockIndex) {
+  if (!productId || !pointId) return false;
+  var index = stockIndex || null;
+  if (index) return !!index[productId];
+  for (var i = 0; i < (DB.stock || []).length; i++) {
+    var row = DB.stock[i];
+    if (row && row.productId === productId && row.pointId === pointId) return true;
+  }
+  return false;
+}
+
+/**
+ * Виден ли товар на точке.
+ *
+ * Раньше признаком была только привязка pointIds. Из-за этого товар мог
+ * «открепиться» и молча исчезнуть из кассы и склада: если в pointIds осталась
+ * ссылка на удалённую точку, или привязку не успели записать при импорте,
+ * или её не отдал сервер. Теперь порядок такой:
+ *
+ *   1) точка есть в pointIds — виден;
+ *   2) по товару есть складская строка на этой точке — виден (остаток важнее привязки);
+ *   3) привязки нет вообще (товар из старых версий) — виден везде;
+ *   4) привязка есть, но не на эту точку и остатка нет — скрыт (так и задумано).
+ *
+ * Пункт 2 не меняет данные — товар просто перестаёт пропадать.
+ */
+function isProductAtPoint(product, pointId, stockIndex) {
+  if (!product || !pointId) return false;
+  var ids = Array.isArray(product.pointIds) ? product.pointIds : null;
+  if (ids && ids.indexOf(pointId) !== -1) return true;
+  if (productHasStockAt(product.id, pointId, stockIndex)) return true;
+  return !ids;
+}
+
+/** Товары, которые продаются и лежат на этой точке. */
 function productsForPoint(pointId) {
-  // товар виден только на тех точках, куда его явно назначили.
-  // новый товар без точек не появляется ни в кассе, ни на складе.
-  return DB.products.filter(function (p) {
-    return Array.isArray(p.pointIds) && p.pointIds.indexOf(pointId) !== -1;
+  if (!pointId) return [];
+  var stockIndex = {};
+  (DB.stock || []).forEach(function (row) {
+    if (row && row.pointId === pointId && row.productId) stockIndex[row.productId] = true;
   });
+  return DB.products.filter(function (product) {
+    return isProductAtPoint(product, pointId, stockIndex);
+  });
+}
+
+/**
+ * Привязывает товар к точке, если по нему там есть остаток.
+ * Вызывается при любом изменении склада — чтобы привязка не терялась
+ * и на других устройствах товар не пропадал. Данные не перезаписываются,
+ * если привязка уже есть.
+ */
+function ensureProductPointLink(productId, pointId) {
+  if (!productId || !pointId) return false;
+  var product = DB.products.find(function (p) { return p && p.id === productId; });
+  if (!product) return false;
+  var ids = Array.isArray(product.pointIds) ? product.pointIds.slice() : [];
+  if (ids.indexOf(pointId) !== -1) return false;
+  ids.push(pointId);
+  product.pointIds = ids;
+  product.updatedAt = Date.now();
+  return true;
 }
 
 /**
@@ -1088,6 +1149,9 @@ function stockApply(pointId, productId, delta, opts) {
   if (opts.supplyId) entry.supplyId = opts.supplyId;
   if (opts.checkId) entry.checkId = opts.checkId;
   stockAppendEntry(row, entry);
+  // остаток появился — товар обязан быть привязан к этой точке,
+  // иначе на другом устройстве он может «открепиться» и пропасть
+  ensureProductPointLink(productId, pointId);
   return row;
 }
 

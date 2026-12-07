@@ -101,5 +101,50 @@ const sumB = summary.filter(r => r.id === ALIVE_B)[0];
 check('сводка: точка A — 1 строка / 10 шт', sumA.rows === 1 && sumA.qty === 10, JSON.stringify(sumA));
 check('сводка: у точки B есть товары', sumB.rows === 1 && sumB.qty === 4 && sumB.products >= 2);
 
+/* ---------- товар не может «открепиться» и пропасть ---------- */
+
+const DB2 = {
+  version: 1,
+  users: [], categories: [], sales: [], supplies: [], saleChanges: [], expenses: [],
+  time: [], stockChecks: [], settings: {}, session: null,
+  points: [{ id: ALIVE_A, name: 'Гипс • Skay' }, { id: ALIVE_B, name: 'Косички • Керуен' }],
+  products: [
+    { id: 'a', name: 'Привязан', pointIds: [ALIVE_A] },
+    { id: 'b', name: 'Только остаток', pointIds: [] },              // привязку потеряли, остаток есть
+    { id: 'c', name: 'Без привязки вовсе' },                        // старый товар
+    { id: 'd', name: 'Привязан к другой', pointIds: [ALIVE_B] },
+    { id: 'e', name: 'Ссылка на удалённую', pointIds: [DEAD] }
+  ],
+  stock: [
+    { id: 'x1', pointId: ALIVE_A, productId: 'b', qty: 5 },
+    { id: 'x2', pointId: ALIVE_A, productId: 'd', qty: 2 }
+  ]
+};
+sandbox.DB = DB2;
+
+const atA = vm.runInContext('productsForPoint(' + JSON.stringify(ALIVE_A) + ').map(function (p) { return p.id; })', sandbox).sort();
+check('на точке: привязанный товар виден', atA.indexOf('a') !== -1);
+check('на точке: товар без привязки, но с остатком — виден', atA.indexOf('b') !== -1);
+check('на точке: товар без привязки вовсе — виден', atA.indexOf('c') !== -1);
+check('на точке: товар с остатком на этой точке — виден', atA.indexOf('d') !== -1);
+check('на точке: товар только с удалённой привязкой скрыт', atA.indexOf('e') === -1);
+const bA = vm.runInContext('productsForPoint(' + JSON.stringify(ALIVE_B) + ').map(function (p) { return p.id; })', sandbox).sort();
+check('на другой точке: привязанный виден', bA.indexOf('d') !== -1);
+check('на другой точке: чужой остаток не подтягивает товар', bA.indexOf('b') === -1);
+
+// привязка восстанавливается при изменении остатка и не дублируется
+const linked = vm.runInContext('ensureProductPointLink("b", ' + JSON.stringify(ALIVE_A) + ')', sandbox);
+const b = sandbox.DB.products.filter(p => p.id === 'b')[0];
+check('потерянная привязка восстановлена', linked === true && b.pointIds.indexOf(ALIVE_A) !== -1);
+check('повтор ничего не добавляет', vm.runInContext('ensureProductPointLink("b", ' + JSON.stringify(ALIVE_A) + ')', sandbox) === false && b.pointIds.length === 1);
+const linked2 = vm.runInContext('ensureProductPointLink("b", ' + JSON.stringify(ALIVE_B) + ')', sandbox);
+check('вторая точка привязалась', linked2 === true && b.pointIds.length === 2);
+check('дублей нет', vm.runInContext('ensureProductPointLink("b", ' + JSON.stringify(ALIVE_B) + ')', sandbox) === false && b.pointIds.length === 2);
+
+// остаток на новой точке сам привязывает товар
+vm.runInContext('stockApply(' + JSON.stringify(ALIVE_B) + ', "e", 3, { note: "поставка" })', sandbox);
+const e = sandbox.DB.products.filter(p => p.id === 'e')[0];
+check('поставка привязала товар к точке', e.pointIds.indexOf(ALIVE_B) !== -1);
+
 console.log('\n=== Итог: ' + ok + ' успешно, ' + fail + ' с ошибками ===');
 if (fail) process.exit(1);

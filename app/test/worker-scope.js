@@ -60,6 +60,16 @@ function ok(name, cond, extra) {
   ok('продавец без точек не получает операций', pick({ id: 'x', role: 'seller', pointIds: [] }, 'sales', ops).length === 0);
 
   ok('администратор получает всё', scope(admin, 'sales', ops).length === 2 && scope(admin, 'users', [{ id: 'u1' }]).length === 1);
+  // товар с потерянной привязкой, но с остатком на точке продавца — доезжает
+  const strayProduct = { id: 'pr-stray', pointIds: ['p-other'] };
+  const extra = { productIdsAtSellerPoints: { 'pr-stray': true } };
+  ok('товар с остатком на точке продавца доезжает даже без привязки',
+    scope(seller, 'products', [strayProduct], extra).length === 1);
+  ok('без остатка такой товар не уходит',
+    scope(seller, 'products', [strayProduct]).length === 0);
+  ok('чужой товар с чужим остатком не уходит',
+    scope(seller, 'products', [{ id: 'pr-2', pointIds: ['p-other'] }], { productIdsAtSellerPoints: { 'pr-3': true } }).length === 0);
+
   ok('неизвестная коллекция не отдаётся продавцу', scope(seller, 'audit', recs).length === 0);
 
   fs.unlinkSync(modPath);

@@ -517,10 +517,34 @@ function sanitizeRecord(record) {
 }
 
 /**
+ * Товары, по которым у продавца есть остаток на его точках.
+ * Нужны, чтобы товар с потерянной привязкой всё равно доехал до его устройства.
+ */
+async function sellerStockScope(env, actor) {
+  const allowed = userPointIdList(actor);
+  const productIdsAtSellerPoints = {};
+  if (!allowed.length) return { productIdsAtSellerPoints };
+  try {
+    const rows = await env.DB.prepare(
+      "SELECT data FROM records WHERE collection='stock' AND deleted_at IS NULL LIMIT 20000"
+    ).all();
+    for (const row of (rows.results || [])) {
+      try {
+        const record = JSON.parse(row.data);
+        if (record && record.productId && allowed.indexOf(record.pointId) !== -1) {
+          productIdsAtSellerPoints[record.productId] = true;
+        }
+      } catch (e) { /* битую строку пропускаем */ }
+    }
+  } catch (e) { /* нет доступа — работаем как раньше */ }
+  return { productIdsAtSellerPoints };
+}
+
+/**
  * Что продавцу разрешено получать с сервера: только его точки, товары этих точек,
  * их склад и его собственные операции. Остальное не уходит на устройство вовсе.
  */
-function scopeRecordsForActor(actor, collection, list) {
+function scopeRecordsForActor(actor, collection, list, extra) {
   if (!actor || actor.role === 'admin' || actor.role === 'dev') return list;
   const allowed = userPointIdList(actor);
   const inScope = function (pointId) {
@@ -531,10 +555,14 @@ function scopeRecordsForActor(actor, collection, list) {
   if (collection === 'categories' || collection === 'settings') return list;
   if (collection === 'points') return list.filter(function (row) { return allowed.indexOf(row.id) !== -1; });
   if (collection === 'products') {
+    const stockProducts = (extra && extra.productIdsAtSellerPoints) || null;
     return list.filter(function (row) {
       const ids = Array.isArray(row.pointIds) ? row.pointIds : [];
       if (!ids.length) return true;
-      return ids.some(function (id) { return allowed.indexOf(id) !== -1; });
+      if (ids.some(function (id) { return allowed.indexOf(id) !== -1; })) return true;
+      // По товару есть остаток на точке продавца — значит он там продаётся,
+      // даже если привязка к точке потерялась. Иначе товар молча исчезал бы.
+      return !!(stockProducts && stockProducts[row.id]);
     });
   }
   if (collection === 'time') return list.filter(function (row) { return row.userId === actor.id; });
@@ -677,6 +705,9 @@ async function handleSync(request, env, actor) {
   }
 
   // ---- отдаём изменения другим устройствам ----
+  // продавцу товар нужен и тогда, когда привязка к точке потерялась,
+  // но остаток на его точке есть — собираем такие товары один раз
+  const extraScope = actor.role === 'seller' ? await sellerStockScope(env, actor) : null;
   const pullSince = Math.max(0, since - SYNC_OVERLAP_MS);
   const rows = await env.DB.prepare(
     "SELECT collection, id, data, updated_at FROM records WHERE updated_at > ? AND deleted_at IS NULL ORDER BY updated_at LIMIT ?"
@@ -687,7 +718,7 @@ async function handleSync(request, env, actor) {
   for (const row of (rows.results || [])) {
     try {
       const record = JSON.parse(row.data);
-      const scoped = scopeRecordsForActor(actor, row.collection, [record])[0];
+      const scoped = scopeRecordsForActor(actor, row.collection, [record], extraScope)[0];
       if (!scoped) continue;
       if (!serverChanges[row.collection]) serverChanges[row.collection] = [];
       serverChanges[row.collection].push(scoped);
@@ -734,11 +765,12 @@ async function handleBootstrap(env, actor) {
     'SELECT collection, data, updated_at FROM records WHERE deleted_at IS NULL ORDER BY collection, updated_at LIMIT 20000'
   ).all();
 
+  const extraScope = actor.role === 'seller' ? await sellerStockScope(env, actor) : null;
   const out = {};
   for (const row of (rows.results || [])) {
     try {
       const record = JSON.parse(row.data);
-      const scoped = scopeRecordsForActor(actor, row.collection, [record])[0];
+      const scoped = scopeRecordsForActor(actor, row.collection, [record], extraScope)[0];
       if (!scoped) continue;
       if (!out[row.collection]) out[row.collection] = [];
       out[row.collection].push(scoped);

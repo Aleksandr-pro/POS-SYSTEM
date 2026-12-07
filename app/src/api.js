@@ -1186,7 +1186,7 @@
   var originalSaveDB = window.saveDB;
   window.saveDB = function () {
     var result = originalSaveDB.apply(this, arguments);
-    if (isServerConfigured() && serverConfig().autoSync) scheduleSync(2500);
+    if (isServerConfigured() && serverConfig().autoSync) scheduleSync(1200);
     return result;
   };
 
