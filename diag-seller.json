@@ -93,44 +93,903 @@
       }
     ],
     "duplicatePointNames": {},
+    "users": [
+      {
+        "username": "testus",
+        "fullName": "ТЕСТОВЫЙ ПОЛЬЗОВАТЕЛЬ",
+        "role": "seller",
+        "points": [],
+        "pointIds": [],
+        "hasPassword": true
+      },
+      {
+        "username": "aleksei12",
+        "fullName": "Александр",
+        "role": "dev",
+        "points": [],
+        "pointIds": [],
+        "hasPassword": true
+      },
+      {
+        "username": "owner",
+        "fullName": "owner",
+        "role": "admin",
+        "points": [],
+        "pointIds": [],
+        "hasPassword": true
+      },
+      {
+        "username": "admin2025",
+        "fullName": "Юлия",
+        "role": "admin",
+        "points": [],
+        "pointIds": [],
+        "hasPassword": true
+      },
+      {
+        "username": "Almina",
+        "fullName": "Исанова Альмина",
+        "role": "seller",
+        "points": [
+          "Гипс • Skay"
+        ],
+        "pointIds": [
+          "0c182b2f-5394-4331-a66d-3df0067a1f36"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Karlygash",
+        "fullName": "Ануарова Қарлығаш",
+        "role": "seller",
+        "points": [
+          "Гипс • Skay"
+        ],
+        "pointIds": [
+          "0c182b2f-5394-4331-a66d-3df0067a1f36"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Aisulu",
+        "fullName": "Тлес Айсулу",
+        "role": "seller",
+        "points": [
+          "Гипс • Skay",
+          "Косички •Skay"
+        ],
+        "pointIds": [
+          "0c182b2f-5394-4331-a66d-3df0067a1f36",
+          "633eae9f-cde3-424e-b370-59b81a7181de"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Aisha_",
+        "fullName": "Тулеу Айша",
+        "role": "seller",
+        "points": [
+          "Гипс • Керуен"
+        ],
+        "pointIds": [
+          "ead00954-9dc0-44df-a030-5020a382d7c9"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Adylbai",
+        "fullName": "Адильбай Адия",
+        "role": "seller",
+        "points": [
+          "Косички •Skay"
+        ],
+        "pointIds": [
+          "633eae9f-cde3-424e-b370-59b81a7181de"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Salima",
+        "fullName": "Кайса Салима",
+        "role": "seller",
+        "points": [
+          "Гипс • Керуен"
+        ],
+        "pointIds": [
+          "ead00954-9dc0-44df-a030-5020a382d7c9"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Nurdana_",
+        "fullName": "Мусаева Нурдана",
+        "role": "seller",
+        "points": [
+          "Косички •Skay"
+        ],
+        "pointIds": [
+          "633eae9f-cde3-424e-b370-59b81a7181de"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Zhangeldi",
+        "fullName": "Жангельді Айжан",
+        "role": "seller",
+        "points": [
+          "Гипс • Керуен"
+        ],
+        "pointIds": [
+          "ead00954-9dc0-44df-a030-5020a382d7c9"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Nurdana_1",
+        "fullName": "Калыбай Нурдана",
+        "role": "seller",
+        "points": [
+          "Гипс • Skay"
+        ],
+        "pointIds": [
+          "0c182b2f-5394-4331-a66d-3df0067a1f36"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Sarsenbaeva",
+        "fullName": "Сарсенбаева Адина",
+        "role": "seller",
+        "points": [
+          "Косички •Skay"
+        ],
+        "pointIds": [
+          "633eae9f-cde3-424e-b370-59b81a7181de"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Phatima",
+        "fullName": "Артур Фатима",
+        "role": "seller",
+        "points": [
+          "Гипс • Skay"
+        ],
+        "pointIds": [
+          "0c182b2f-5394-4331-a66d-3df0067a1f36"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Alina_1",
+        "fullName": "Шойонова Алина",
+        "role": "seller",
+        "points": [
+          "Косички • Керуен"
+        ],
+        "pointIds": [
+          "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Zhanerke",
+        "fullName": "Айгаеым Жанерке",
+        "role": "seller",
+        "points": [
+          "Косички •MyKids"
+        ],
+        "pointIds": [
+          "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Angelina",
+        "fullName": "Ангелина Сыпко",
+        "role": "seller",
+        "points": [
+          "Аквагрим • Керуен",
+          "Косички • Керуен"
+        ],
+        "pointIds": [
+          "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+          "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "adikona",
+        "fullName": "Адия",
+        "role": "seller",
+        "points": [
+          "Косички •MyKids"
+        ],
+        "pointIds": [
+          "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Akbota",
+        "fullName": "Акбота",
+        "role": "seller",
+        "points": [
+          "Аквагрим • Керуен",
+          "Косички • Керуен"
+        ],
+        "pointIds": [
+          "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+          "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "kamila.keryen",
+        "fullName": "kamila.keryen",
+        "role": "seller",
+        "points": [
+          "Аквагрим • Керуен",
+          "Косички • Керуен"
+        ],
+        "pointIds": [
+          "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+          "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Kamilla",
+        "fullName": "Дюсенова Камилла",
+        "role": "seller",
+        "points": [
+          "Гипс • Skay",
+          "Гипс • Керуен"
+        ],
+        "pointIds": [
+          "0c182b2f-5394-4331-a66d-3df0067a1f36",
+          "ead00954-9dc0-44df-a030-5020a382d7c9"
+        ],
+        "hasPassword": true
+      }
+    ],
+    "productPointKinds": {
+      "по точкам": 80,
+      "(пусто — виден всем)": 1
+    },
+    "productsWithStockLimited": 0,
     "usersWithLostPoints": []
   },
   "sellers": [
     {
-      "username": "yerkenaz_1",
-      "login": 401,
-      "error": "Неверное имя пользователя или пароль",
-      "verdict": "вход не выполнен: Неверное имя пользователя или пароль"
+      "username": "testus",
+      "login": 200,
+      "error": null,
+      "userPointIds": [],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 1,
+        "settings": 1,
+        "hasMore": false
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 1,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "НЕТ НИ ОДНОЙ ТОЧКИ в аккаунте"
     },
     {
-      "username": "veronika_",
-      "login": 401,
-      "error": "Неверное имя пользователя или пароль",
-      "verdict": "вход не выполнен: Неверное имя пользователя или пароль"
+      "username": "Almina",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 29,
+        "stock": 25,
+        "settings": 1,
+        "points": 1,
+        "time": 2,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "0c182b2f-5394-4331-a66d-3df0067a1f36",
+          "name": "Гипс • Skay"
+        }
+      ],
+      "stockPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36"
+      ],
+      "stockRows": 25,
+      "stockQty": 238,
+      "products": 29,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 25 строк / 238 шт, товаров 29"
     },
     {
-      "username": "alina",
-      "login": 401,
-      "error": "Неверное имя пользователя или пароль",
-      "verdict": "вход не выполнен: Неверное имя пользователя или пароль"
+      "username": "Karlygash",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 29,
+        "stock": 25,
+        "settings": 1,
+        "points": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "0c182b2f-5394-4331-a66d-3df0067a1f36",
+          "name": "Гипс • Skay"
+        }
+      ],
+      "stockPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36"
+      ],
+      "stockRows": 25,
+      "stockQty": 238,
+      "products": 29,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 25 строк / 238 шт, товаров 29"
     },
     {
-      "username": "kamillagips",
-      "login": 401,
-      "error": "Неверное имя пользователя или пароль",
-      "verdict": "вход не выполнен: Неверное имя пользователя или пароль"
+      "username": "Aisulu",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36",
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "stockChecks": 1,
+        "products": 60,
+        "stock": 54,
+        "settings": 1,
+        "points": 2,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "633eae9f-cde3-424e-b370-59b81a7181de",
+          "name": "Косички •Skay"
+        },
+        {
+          "id": "0c182b2f-5394-4331-a66d-3df0067a1f36",
+          "name": "Гипс • Skay"
+        }
+      ],
+      "stockPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36",
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "stockRows": 54,
+      "stockQty": 690,
+      "products": 60,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 54 строк / 690 шт, товаров 60"
     },
     {
-      "username": "aissulu_04",
-      "login": 401,
-      "error": "Неверное имя пользователя или пароль",
-      "verdict": "вход не выполнен: Неверное имя пользователя или пароль"
+      "username": "Aisha_",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "ead00954-9dc0-44df-a030-5020a382d7c9"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 28,
+        "time": 2,
+        "settings": 1,
+        "stock": 21,
+        "points": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "ead00954-9dc0-44df-a030-5020a382d7c9",
+          "name": "Гипс • Керуен"
+        }
+      ],
+      "stockPointIds": [
+        "ead00954-9dc0-44df-a030-5020a382d7c9"
+      ],
+      "stockRows": 21,
+      "stockQty": 154,
+      "products": 28,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 21 строк / 154 шт, товаров 28"
     },
     {
-      "username": "qaraqat",
+      "username": "Adylbai",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "stockChecks": 1,
+        "products": 32,
+        "stock": 29,
+        "settings": 1,
+        "points": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "633eae9f-cde3-424e-b370-59b81a7181de",
+          "name": "Косички •Skay"
+        }
+      ],
+      "stockPointIds": [
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "stockRows": 29,
+      "stockQty": 452,
+      "products": 32,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 29 строк / 452 шт, товаров 32"
+    },
+    {
+      "username": "Salima",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "ead00954-9dc0-44df-a030-5020a382d7c9"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 28,
+        "time": 1,
+        "settings": 1,
+        "stock": 21,
+        "points": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "ead00954-9dc0-44df-a030-5020a382d7c9",
+          "name": "Гипс • Керуен"
+        }
+      ],
+      "stockPointIds": [
+        "ead00954-9dc0-44df-a030-5020a382d7c9"
+      ],
+      "stockRows": 21,
+      "stockQty": 154,
+      "products": 28,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 21 строк / 154 шт, товаров 28"
+    },
+    {
+      "username": "Nurdana_",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "stockChecks": 1,
+        "products": 32,
+        "time": 1,
+        "stock": 29,
+        "settings": 1,
+        "points": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "633eae9f-cde3-424e-b370-59b81a7181de",
+          "name": "Косички •Skay"
+        }
+      ],
+      "stockPointIds": [
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "stockRows": 29,
+      "stockQty": 452,
+      "products": 32,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 29 строк / 452 шт, товаров 32"
+    },
+    {
+      "username": "Zhangeldi",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "ead00954-9dc0-44df-a030-5020a382d7c9"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 28,
+        "settings": 1,
+        "stock": 21,
+        "points": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "ead00954-9dc0-44df-a030-5020a382d7c9",
+          "name": "Гипс • Керуен"
+        }
+      ],
+      "stockPointIds": [
+        "ead00954-9dc0-44df-a030-5020a382d7c9"
+      ],
+      "stockRows": 21,
+      "stockQty": 154,
+      "products": 28,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 21 строк / 154 шт, товаров 28"
+    },
+    {
+      "username": "Nurdana_1",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 29,
+        "stock": 25,
+        "settings": 1,
+        "time": 1,
+        "points": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "0c182b2f-5394-4331-a66d-3df0067a1f36",
+          "name": "Гипс • Skay"
+        }
+      ],
+      "stockPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36"
+      ],
+      "stockRows": 25,
+      "stockQty": 238,
+      "products": 29,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 25 строк / 238 шт, товаров 29"
+    },
+    {
+      "username": "Sarsenbaeva",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "stockChecks": 1,
+        "products": 32,
+        "time": 1,
+        "stock": 29,
+        "settings": 1,
+        "points": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "633eae9f-cde3-424e-b370-59b81a7181de",
+          "name": "Косички •Skay"
+        }
+      ],
+      "stockPointIds": [
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "stockRows": 29,
+      "stockQty": 452,
+      "products": 32,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 29 строк / 452 шт, товаров 32"
+    },
+    {
+      "username": "Phatima",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 29,
+        "stock": 25,
+        "settings": 1,
+        "time": 1,
+        "points": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "0c182b2f-5394-4331-a66d-3df0067a1f36",
+          "name": "Гипс • Skay"
+        }
+      ],
+      "stockPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36"
+      ],
+      "stockRows": 25,
+      "stockQty": 238,
+      "products": 29,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 25 строк / 238 шт, товаров 29"
+    },
+    {
+      "username": "Alina_1",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 29,
+        "settings": 1,
+        "stock": 27,
+        "points": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "6437a74e-adfe-4c6c-b8f0-a5ec0120872c",
+          "name": "Косички • Керуен"
+        }
+      ],
+      "stockPointIds": [
+        "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+      ],
+      "stockRows": 27,
+      "stockQty": 356,
+      "products": 29,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 27 строк / 356 шт, товаров 29"
+    },
+    {
+      "username": "Zhanerke",
       "login": 401,
       "error": "Неверное имя пользователя или пароль",
-      "verdict": "вход не выполнен: Неверное имя пользователя или пароль"
+      "verdict": "вход не выполнен (пароль не совпадает с логином): Неверное имя пользователя или пароль"
+    },
+    {
+      "username": "Angelina",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+        "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "time": 1,
+        "products": 34,
+        "settings": 1,
+        "stock": 32,
+        "points": 2,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "6437a74e-adfe-4c6c-b8f0-a5ec0120872c",
+          "name": "Косички • Керуен"
+        },
+        {
+          "id": "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+          "name": "Аквагрим • Керуен"
+        }
+      ],
+      "stockPointIds": [
+        "6437a74e-adfe-4c6c-b8f0-a5ec0120872c",
+        "e26b0fe1-6199-462a-a3ed-b3ff157900e5"
+      ],
+      "stockRows": 32,
+      "stockQty": 2856,
+      "products": 34,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 32 строк / 2856 шт, товаров 34"
+    },
+    {
+      "username": "adikona",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 32,
+        "settings": 1,
+        "points": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "01d38980-f7b8-4f4e-aca9-1ff0b519a265",
+          "name": "Косички •MyKids"
+        }
+      ],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 32,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "точка есть, остатков на ней нет"
+    },
+    {
+      "username": "Akbota",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+        "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 34,
+        "settings": 1,
+        "stock": 32,
+        "points": 2,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "6437a74e-adfe-4c6c-b8f0-a5ec0120872c",
+          "name": "Косички • Керуен"
+        },
+        {
+          "id": "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+          "name": "Аквагрим • Керуен"
+        }
+      ],
+      "stockPointIds": [
+        "6437a74e-adfe-4c6c-b8f0-a5ec0120872c",
+        "e26b0fe1-6199-462a-a3ed-b3ff157900e5"
+      ],
+      "stockRows": 32,
+      "stockQty": 2856,
+      "products": 34,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 32 строк / 2856 шт, товаров 34"
+    },
+    {
+      "username": "kamila.keryen",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+        "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 34,
+        "settings": 1,
+        "stock": 32,
+        "points": 2,
+        "time": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "6437a74e-adfe-4c6c-b8f0-a5ec0120872c",
+          "name": "Косички • Керуен"
+        },
+        {
+          "id": "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+          "name": "Аквагрим • Керуен"
+        }
+      ],
+      "stockPointIds": [
+        "6437a74e-adfe-4c6c-b8f0-a5ec0120872c",
+        "e26b0fe1-6199-462a-a3ed-b3ff157900e5"
+      ],
+      "stockRows": 32,
+      "stockQty": 2856,
+      "products": 34,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 32 строк / 2856 шт, товаров 34"
+    },
+    {
+      "username": "Kamilla",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36",
+        "ead00954-9dc0-44df-a030-5020a382d7c9"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 31,
+        "stock": 46,
+        "settings": 1,
+        "points": 2,
+        "time": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "ead00954-9dc0-44df-a030-5020a382d7c9",
+          "name": "Гипс • Керуен"
+        },
+        {
+          "id": "0c182b2f-5394-4331-a66d-3df0067a1f36",
+          "name": "Гипс • Skay"
+        }
+      ],
+      "stockPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36",
+        "ead00954-9dc0-44df-a030-5020a382d7c9"
+      ],
+      "stockRows": 46,
+      "stockQty": 392,
+      "products": 31,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 46 строк / 392 шт, товаров 31"
     }
   ]
 }
