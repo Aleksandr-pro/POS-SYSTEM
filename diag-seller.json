@@ -5,15 +5,15 @@
     "role": "admin",
     "sync": 200,
     "counts": {
-      "sales": 703,
+      "sales": 705,
       "categories": 21,
       "supplies": 3,
-      "stockChecks": 5,
-      "time": 15,
+      "stockChecks": 7,
+      "time": 16,
       "users": 24,
       "products": 81,
       "points": 7,
-      "stock": 131,
+      "stock": 161,
       "settings": 1,
       "hasMore": false
     },
@@ -56,6 +56,12 @@
     ],
     "stockPerPoint": [
       {
+        "pointId": "01d38980-f7b8-4f4e-aca9-1ff0b519a265",
+        "point": "Косички •MyKids",
+        "rows": 30,
+        "qty": 495
+      },
+      {
         "pointId": "633eae9f-cde3-424e-b370-59b81a7181de",
         "point": "Косички •Skay",
         "rows": 29,
@@ -83,7 +89,7 @@
         "pointId": "ead00954-9dc0-44df-a030-5020a382d7c9",
         "point": "Гипс • Керуен",
         "rows": 21,
-        "qty": 154
+        "qty": 152
       },
       {
         "pointId": "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
@@ -378,19 +384,19 @@
       }
     ],
     "productPointKinds": {
-      "по точкам": 80,
-      "(пусто — виден всем)": 1
+      "(пусто — виден всем)": 12,
+      "по точкам": 69
     },
     "productsWithStockLimited": 0,
     "productsPerPoint": [
       {
-        "pointId": "633eae9f-cde3-424e-b370-59b81a7181de",
-        "point": "Косички •Skay",
-        "products": 31
-      },
-      {
         "pointId": "01d38980-f7b8-4f4e-aca9-1ff0b519a265",
         "point": "Косички •MyKids",
+        "products": 32
+      },
+      {
+        "pointId": "633eae9f-cde3-424e-b370-59b81a7181de",
+        "point": "Косички •Skay",
         "products": 31
       },
       {
@@ -419,49 +425,8 @@
         "products": 5
       }
     ],
-    "productsWithUnknownPointIds": [
-      {
-        "product": "Наклейка на лицо",
-        "pointId": "fc3b97db-0414-4b5c-989e-ede06d46a141"
-      },
-      {
-        "product": "Наклейка на лицо",
-        "pointId": "383184c5-177d-4227-88f9-5944b710cff1"
-      },
-      {
-        "product": "Наклейка на лицо",
-        "pointId": "fb3bc7d2-8647-4d46-92ad-b449bcd11504"
-      },
-      {
-        "product": "Браслет",
-        "pointId": "fc3b97db-0414-4b5c-989e-ede06d46a141"
-      },
-      {
-        "product": "Браслет",
-        "pointId": "383184c5-177d-4227-88f9-5944b710cff1"
-      },
-      {
-        "product": "Браслет",
-        "pointId": "fb3bc7d2-8647-4d46-92ad-b449bcd11504"
-      },
-      {
-        "product": "Хвостики короткие",
-        "pointId": "fc3b97db-0414-4b5c-989e-ede06d46a141"
-      },
-      {
-        "product": "Хвостики короткие",
-        "pointId": "383184c5-177d-4227-88f9-5944b710cff1"
-      },
-      {
-        "product": "Хвостики короткие",
-        "pointId": "fb3bc7d2-8647-4d46-92ad-b449bcd11504"
-      },
-      {
-        "product": "Фонарик 2500",
-        "pointId": "383184c5-177d-4227-88f9-5944b710cff1"
-      }
-    ],
-    "productsWithUnknownPointIdsTotal": 11,
+    "productsWithUnknownPointIds": [],
+    "productsWithUnknownPointIdsTotal": 0,
     "usersWithLostPoints": []
   },
   "sellers": [
@@ -474,7 +439,7 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 1,
+        "products": 12,
         "settings": 1,
         "hasMore": false
       },
@@ -482,7 +447,7 @@
       "stockPointIds": [],
       "stockRows": 0,
       "stockQty": 0,
-      "products": 1,
+      "products": 12,
       "sales": 0,
       "hasMore": false,
       "verdict": "НЕТ НИ ОДНОЙ ТОЧКИ в аккаунте"
@@ -498,7 +463,7 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 29,
+        "products": 40,
         "stock": 25,
         "settings": 1,
         "points": 1,
@@ -516,10 +481,10 @@
       ],
       "stockRows": 25,
       "stockQty": 238,
-      "products": 29,
+      "products": 40,
       "sales": 0,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 25 строк / 238 шт, товаров 29"
+      "verdict": "данные приходят: остатков 25 строк / 238 шт, товаров 40"
     },
     {
       "username": "Karlygash",
@@ -532,7 +497,7 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 29,
+        "products": 40,
         "stock": 25,
         "settings": 1,
         "points": 1,
@@ -549,10 +514,10 @@
       ],
       "stockRows": 25,
       "stockQty": 238,
-      "products": 29,
+      "products": 40,
       "sales": 0,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 25 строк / 238 шт, товаров 29"
+      "verdict": "данные приходят: остатков 25 строк / 238 шт, товаров 40"
     },
     {
       "username": "Aisulu",
@@ -567,7 +532,7 @@
       "counts": {
         "categories": 21,
         "stockChecks": 1,
-        "products": 60,
+        "products": 71,
         "stock": 54,
         "settings": 1,
         "points": 2,
@@ -590,10 +555,10 @@
       ],
       "stockRows": 54,
       "stockQty": 690,
-      "products": 60,
+      "products": 71,
       "sales": 0,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 54 строк / 690 шт, товаров 60"
+      "verdict": "данные приходят: остатков 54 строк / 690 шт, товаров 71"
     },
     {
       "username": "Aisha_",
@@ -606,11 +571,13 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 28,
+        "products": 39,
         "time": 2,
         "settings": 1,
         "stock": 21,
         "points": 1,
+        "stockChecks": 1,
+        "sales": 2,
         "hasMore": false
       },
       "points": [
@@ -623,11 +590,11 @@
         "ead00954-9dc0-44df-a030-5020a382d7c9"
       ],
       "stockRows": 21,
-      "stockQty": 154,
-      "products": 28,
-      "sales": 0,
+      "stockQty": 152,
+      "products": 39,
+      "sales": 2,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 21 строк / 154 шт, товаров 28"
+      "verdict": "данные приходят: остатков 21 строк / 152 шт, товаров 39"
     },
     {
       "username": "Adylbai",
@@ -641,7 +608,7 @@
       "counts": {
         "categories": 21,
         "stockChecks": 1,
-        "products": 32,
+        "products": 43,
         "stock": 29,
         "settings": 1,
         "points": 1,
@@ -658,10 +625,10 @@
       ],
       "stockRows": 29,
       "stockQty": 452,
-      "products": 32,
+      "products": 43,
       "sales": 0,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 29 строк / 452 шт, товаров 32"
+      "verdict": "данные приходят: остатков 29 строк / 452 шт, товаров 43"
     },
     {
       "username": "Salima",
@@ -674,11 +641,13 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 28,
+        "products": 39,
         "time": 1,
         "settings": 1,
         "stock": 21,
         "points": 1,
+        "stockChecks": 1,
+        "sales": 2,
         "hasMore": false
       },
       "points": [
@@ -691,11 +660,11 @@
         "ead00954-9dc0-44df-a030-5020a382d7c9"
       ],
       "stockRows": 21,
-      "stockQty": 154,
-      "products": 28,
-      "sales": 0,
+      "stockQty": 152,
+      "products": 39,
+      "sales": 2,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 21 строк / 154 шт, товаров 28"
+      "verdict": "данные приходят: остатков 21 строк / 152 шт, товаров 39"
     },
     {
       "username": "Nurdana_",
@@ -709,7 +678,7 @@
       "counts": {
         "categories": 21,
         "stockChecks": 1,
-        "products": 32,
+        "products": 43,
         "time": 1,
         "stock": 29,
         "settings": 1,
@@ -727,10 +696,10 @@
       ],
       "stockRows": 29,
       "stockQty": 452,
-      "products": 32,
+      "products": 43,
       "sales": 0,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 29 строк / 452 шт, товаров 32"
+      "verdict": "данные приходят: остатков 29 строк / 452 шт, товаров 43"
     },
     {
       "username": "Zhangeldi",
@@ -743,10 +712,12 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 28,
+        "products": 39,
         "settings": 1,
         "stock": 21,
         "points": 1,
+        "stockChecks": 1,
+        "sales": 2,
         "hasMore": false
       },
       "points": [
@@ -759,11 +730,11 @@
         "ead00954-9dc0-44df-a030-5020a382d7c9"
       ],
       "stockRows": 21,
-      "stockQty": 154,
-      "products": 28,
-      "sales": 0,
+      "stockQty": 152,
+      "products": 39,
+      "sales": 2,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 21 строк / 154 шт, товаров 28"
+      "verdict": "данные приходят: остатков 21 строк / 152 шт, товаров 39"
     },
     {
       "username": "Nurdana_1",
@@ -776,7 +747,7 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 29,
+        "products": 40,
         "stock": 25,
         "settings": 1,
         "time": 1,
@@ -794,10 +765,10 @@
       ],
       "stockRows": 25,
       "stockQty": 238,
-      "products": 29,
+      "products": 40,
       "sales": 0,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 25 строк / 238 шт, товаров 29"
+      "verdict": "данные приходят: остатков 25 строк / 238 шт, товаров 40"
     },
     {
       "username": "Sarsenbaeva",
@@ -811,7 +782,7 @@
       "counts": {
         "categories": 21,
         "stockChecks": 1,
-        "products": 32,
+        "products": 43,
         "time": 1,
         "stock": 29,
         "settings": 1,
@@ -829,10 +800,10 @@
       ],
       "stockRows": 29,
       "stockQty": 452,
-      "products": 32,
+      "products": 43,
       "sales": 0,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 29 строк / 452 шт, товаров 32"
+      "verdict": "данные приходят: остатков 29 строк / 452 шт, товаров 43"
     },
     {
       "username": "Phatima",
@@ -845,7 +816,7 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 29,
+        "products": 40,
         "stock": 25,
         "settings": 1,
         "time": 1,
@@ -863,10 +834,10 @@
       ],
       "stockRows": 25,
       "stockQty": 238,
-      "products": 29,
+      "products": 40,
       "sales": 0,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 25 строк / 238 шт, товаров 29"
+      "verdict": "данные приходят: остатков 25 строк / 238 шт, товаров 40"
     },
     {
       "username": "Alina_1",
@@ -879,10 +850,11 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 29,
+        "products": 40,
         "settings": 1,
         "stock": 27,
         "points": 1,
+        "stockChecks": 1,
         "hasMore": false
       },
       "points": [
@@ -896,10 +868,10 @@
       ],
       "stockRows": 27,
       "stockQty": 356,
-      "products": 29,
+      "products": 40,
       "sales": 0,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 27 строк / 356 шт, товаров 29"
+      "verdict": "данные приходят: остатков 27 строк / 356 шт, товаров 40"
     },
     {
       "username": "Zhanerke",
@@ -920,10 +892,11 @@
       "counts": {
         "categories": 21,
         "time": 1,
-        "products": 34,
+        "products": 45,
         "settings": 1,
         "stock": 32,
         "points": 2,
+        "stockChecks": 1,
         "hasMore": false
       },
       "points": [
@@ -942,10 +915,10 @@
       ],
       "stockRows": 32,
       "stockQty": 2856,
-      "products": 34,
+      "products": 45,
       "sales": 0,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 32 строк / 2856 шт, товаров 34"
+      "verdict": "данные приходят: остатков 32 строк / 2856 шт, товаров 45"
     },
     {
       "username": "adikona",
@@ -958,9 +931,10 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 32,
+        "products": 44,
         "settings": 1,
         "points": 1,
+        "stock": 30,
         "hasMore": false
       },
       "points": [
@@ -969,13 +943,15 @@
           "name": "Косички •MyKids"
         }
       ],
-      "stockPointIds": [],
-      "stockRows": 0,
-      "stockQty": 0,
-      "products": 32,
+      "stockPointIds": [
+        "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+      ],
+      "stockRows": 30,
+      "stockQty": 495,
+      "products": 44,
       "sales": 0,
       "hasMore": false,
-      "verdict": "точка есть, остатков на ней нет"
+      "verdict": "данные приходят: остатков 30 строк / 495 шт, товаров 44"
     },
     {
       "username": "Akbota",
@@ -989,10 +965,11 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 34,
+        "products": 45,
         "settings": 1,
         "stock": 32,
         "points": 2,
+        "stockChecks": 1,
         "hasMore": false
       },
       "points": [
@@ -1011,10 +988,10 @@
       ],
       "stockRows": 32,
       "stockQty": 2856,
-      "products": 34,
+      "products": 45,
       "sales": 0,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 32 строк / 2856 шт, товаров 34"
+      "verdict": "данные приходят: остатков 32 строк / 2856 шт, товаров 45"
     },
     {
       "username": "kamila.keryen",
@@ -1028,11 +1005,12 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 34,
+        "products": 44,
         "settings": 1,
         "stock": 32,
         "points": 2,
         "time": 1,
+        "stockChecks": 1,
         "hasMore": false
       },
       "points": [
@@ -1051,10 +1029,10 @@
       ],
       "stockRows": 32,
       "stockQty": 2856,
-      "products": 34,
+      "products": 44,
       "sales": 0,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 32 строк / 2856 шт, товаров 34"
+      "verdict": "данные приходят: остатков 32 строк / 2856 шт, товаров 44"
     },
     {
       "username": "Kamilla",
@@ -1068,11 +1046,13 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 31,
+        "products": 41,
         "stock": 46,
         "settings": 1,
         "points": 2,
         "time": 1,
+        "stockChecks": 1,
+        "sales": 2,
         "hasMore": false
       },
       "points": [
@@ -1090,11 +1070,11 @@
         "ead00954-9dc0-44df-a030-5020a382d7c9"
       ],
       "stockRows": 46,
-      "stockQty": 392,
-      "products": 31,
-      "sales": 0,
+      "stockQty": 390,
+      "products": 41,
+      "sales": 2,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 46 строк / 392 шт, товаров 31"
+      "verdict": "данные приходят: остатков 46 строк / 390 шт, товаров 41"
     },
     {
       "username": "milanayralsk",
@@ -1107,7 +1087,7 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 28,
+        "products": 38,
         "points": 1,
         "settings": 1,
         "stock": 24,
@@ -1125,10 +1105,10 @@
       ],
       "stockRows": 24,
       "stockQty": 256,
-      "products": 28,
+      "products": 38,
       "sales": 0,
       "hasMore": false,
-      "verdict": "данные приходят: остатков 24 строк / 256 шт, товаров 28"
+      "verdict": "данные приходят: остатков 24 строк / 256 шт, товаров 38"
     },
     {
       "username": "adiiayralsk",
@@ -1141,9 +1121,11 @@
       "sync": 200,
       "counts": {
         "categories": 21,
-        "products": 32,
+        "products": 43,
         "settings": 1,
         "points": 1,
+        "time": 1,
+        "stock": 30,
         "hasMore": false
       },
       "points": [
@@ -1152,13 +1134,15 @@
           "name": "Косички •MyKids"
         }
       ],
-      "stockPointIds": [],
-      "stockRows": 0,
-      "stockQty": 0,
-      "products": 32,
+      "stockPointIds": [
+        "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+      ],
+      "stockRows": 30,
+      "stockQty": 495,
+      "products": 43,
       "sales": 0,
       "hasMore": false,
-      "verdict": "точка есть, остатков на ней нет"
+      "verdict": "данные приходят: остатков 30 строк / 495 шт, товаров 43"
     }
   ]
 }
