@@ -1,13 +1,13 @@
 {
-  "checkedAt": "2026-11-29T12:56:19Z",
+  "checkedAt": "2026-12-07T10:22:47Z",
   "url": "https://pos-system.my-tt-accaunt235.workers.dev",
   "healthHttp": 200,
   "health": {
     "ok": true,
     "app": "POS Контроль API",
     "version": "1.0.0",
-    "time": 1795956979557,
-    "users": 70,
+    "time": 1796638967312,
+    "users": 22,
     "hasSecret": true,
     "db": true,
     "dbBinding": "DB",
@@ -23,15 +23,15 @@
       "JWT_SECRET"
     ]
   },
-  "loginAlinaHttp": 200,
+  "loginAlinaHttp": 401,
   "loginOwnerHttp": 200,
-  "alinaError": "",
+  "alinaError": "Неверное имя пользователя или пароль",
   "ownerError": "",
   "ownerRole": "admin",
   "content": {
     "tried": 34,
-    "okCount": 34,
-    "failedCount": 0,
+    "okCount": 3,
+    "failedCount": 31,
     "ok": [
       {
         "username": "owner",
@@ -39,112 +39,7 @@
         "points": 0
       },
       {
-        "username": "yerkenaz_1",
-        "role": "seller",
-        "points": 2
-      },
-      {
-        "username": "veronika_",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "alina",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "kamillagips",
-        "role": "seller",
-        "points": 2
-      },
-      {
-        "username": "aissulu_04",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "qaraqat",
-        "role": "seller",
-        "points": 2
-      },
-      {
-        "username": "allina",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "nurdana",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "fatimagips",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "200730",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "kazimoldir",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "erkenur",
-        "role": "seller",
-        "points": 0
-      },
-      {
-        "username": "ulpandostanova",
-        "role": "seller",
-        "points": 0
-      },
-      {
-        "username": "aruzhka",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "snezhanass",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "saltanat",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "shakhnaz6",
-        "role": "seller",
-        "points": 2
-      },
-      {
-        "username": "dashaa",
-        "role": "seller",
-        "points": 2
-      },
-      {
         "username": "adikona",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "dashaaa",
-        "role": "seller",
-        "points": 2
-      },
-      {
-        "username": "arina1",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "karlygash_04",
         "role": "seller",
         "points": 1
       },
@@ -152,259 +47,261 @@
         "username": "testus",
         "role": "seller",
         "points": 0
-      },
-      {
-        "username": "nurdana_2",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "adiya_a04",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "fatimagipss",
-        "role": "seller",
-        "points": 0
-      },
-      {
-        "username": "neli17",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "neli08",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "inaoflow",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "aneli0818",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "tolganau",
-        "role": "seller",
-        "points": 1
-      },
-      {
-        "username": "almina_04",
-        "role": "seller",
-        "points": 0
-      },
-      {
-        "username": "kamilla0",
-        "role": "seller",
-        "points": 1
       }
     ],
     "withoutPoints": [
       "owner",
-      "erkenur",
-      "ulpandostanova",
-      "testus",
-      "fatimagipss",
-      "almina_04"
+      "testus"
     ],
-    "failed": [],
+    "failed": [
+      {
+        "username": "yerkenaz_1",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "veronika_",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "alina",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "kamillagips",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "aissulu_04",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "qaraqat",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "allina",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "nurdana",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "fatimagips",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "200730",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "kazimoldir",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "erkenur",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "ulpandostanova",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "aruzhka",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "snezhanass",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "saltanat",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "shakhnaz6",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "dashaa",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "dashaaa",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "arina1",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "karlygash_04",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "nurdana_2",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "adiya_a04",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "fatimagipss",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "neli17",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "neli08",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "inaoflow",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "aneli0818",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "tolganau",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "almina_04",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      },
+      {
+        "username": "kamilla0",
+        "http": 401,
+        "error": "Неверное имя пользователя или пароль"
+      }
+    ],
     "codes": {
       "owner": 200,
-      "yerkenaz_1": 200,
-      "veronika_": 200,
-      "alina": 200,
-      "kamillagips": 200,
-      "aissulu_04": 200,
-      "qaraqat": 200,
-      "allina": 200,
-      "nurdana": 200,
-      "fatimagips": 200,
-      "200730": 200,
-      "kazimoldir": 200,
-      "erkenur": 200,
-      "ulpandostanova": 200,
-      "aruzhka": 200,
-      "snezhanass": 200,
-      "saltanat": 200,
-      "shakhnaz6": 200,
-      "dashaa": 200,
+      "yerkenaz_1": 401,
+      "veronika_": 401,
+      "alina": 401,
+      "kamillagips": 401,
+      "aissulu_04": 401,
+      "qaraqat": 401,
+      "allina": 401,
+      "nurdana": 401,
+      "fatimagips": 401,
+      "200730": 401,
+      "kazimoldir": 401,
+      "erkenur": 401,
+      "ulpandostanova": 401,
+      "aruzhka": 401,
+      "snezhanass": 401,
+      "saltanat": 401,
+      "shakhnaz6": 401,
+      "dashaa": 401,
       "adikona": 200,
-      "dashaaa": 200,
-      "arina1": 200,
-      "karlygash_04": 200,
+      "dashaaa": 401,
+      "arina1": 401,
+      "karlygash_04": 401,
       "testus": 200,
-      "nurdana_2": 200,
-      "adiya_a04": 200,
-      "fatimagipss": 200,
-      "neli17": 200,
-      "neli08": 200,
-      "inaoflow": 200,
-      "aneli0818": 200,
-      "tolganau": 200,
-      "almina_04": 200,
-      "kamilla0": 200
+      "nurdana_2": 401,
+      "adiya_a04": 401,
+      "fatimagipss": 401,
+      "neli17": 401,
+      "neli08": 401,
+      "inaoflow": 401,
+      "aneli0818": 401,
+      "tolganau": 401,
+      "almina_04": 401,
+      "kamilla0": 401
     },
     "content": {
-      "users": 70,
-      "points": 20,
+      "users": 22,
+      "points": 7,
       "pointsList": [
         {
-          "name": "Гипс Sky",
+          "name": "Гипс • My kids",
           "code": null
         },
         {
-          "name": "Косички Керуен",
+          "name": "Косички •MyKids",
           "code": null
         },
         {
-          "name": "Гипс. My kids",
+          "name": "Косички • Керуен",
           "code": null
         },
         {
-          "name": "Dalida plaza",
+          "name": "Аквагрим • Керуен",
           "code": null
         },
         {
-          "name": "Elegant park",
+          "name": "Гипс • Керуен",
           "code": null
         },
         {
-          "name": "Керуен",
+          "name": "Косички •Skay",
           "code": null
         },
         {
-          "name": "Sky",
-          "code": null
-        },
-        {
-          "name": "My Kids",
-          "code": null
-        },
-        {
-          "name": "Скай. Гипс",
-          "code": null
-        },
-        {
-          "name": "Скай. Косички",
-          "code": null
-        },
-        {
-          "name": "Уральск. Гипс",
-          "code": null
-        },
-        {
-          "name": "Уральск. Косички",
-          "code": null
-        },
-        {
-          "name": "Косички. Керуен",
-          "code": null
-        },
-        {
-          "name": "Гипс. Керуен",
-          "code": null
-        },
-        {
-          "name": "Аквагримм",
-          "code": null
-        },
-        {
-          "name": "Керуен",
-          "code": null
-        },
-        {
-          "name": "Косички керуен",
-          "code": null
-        },
-        {
-          "name": "Керуен",
-          "code": null
-        },
-        {
-          "name": "Аквагрим керуен",
-          "code": null
-        },
-        {
-          "name": "Косички керуен",
+          "name": "Гипс • Skay",
           "code": null
         }
       ],
       "logins": [
-        "200730",
-        "2007300",
+        "Adylbai",
+        "Aisha_",
+        "Aisulu",
+        "Akbota",
+        "Alina_1",
+        "Almina",
+        "Angelina",
+        "Kamilla",
+        "Karlygash",
+        "Nurdana_",
+        "Nurdana_1",
+        "Phatima",
+        "Salima",
+        "Sarsenbaeva",
+        "Zhanerke",
+        "Zhangeldi",
         "adikona",
-        "adikonaa",
-        "adiya_a0",
-        "adiya_a04",
         "admin2025",
-        "aissulu_04",
-        "aissulu_4",
         "aleksei12",
-        "alina",
-        "alina_",
-        "allina",
-        "almina_004",
-        "almina_04",
-        "aneli0818",
-        "aneli0819",
-        "angelina",
-        "arina1",
-        "arina_t",
-        "aruzhka",
-        "aruzhka_1",
-        "dasha",
-        "dasha_1",
-        "dashaa",
-        "dashaaa",
-        "erkenur",
-        "erkenur_",
-        "fatimagips",
-        "fatimagips_",
-        "fatimagips_04",
-        "fatimagipss",
-        "inaoflow",
-        "inaoflow_1",
-        "kamilla0",
-        "kamilla04",
-        "kamillagips",
-        "kamillagips_",
-        "karlygash_04",
-        "karlygash_4",
-        "kazimoldir",
-        "kazimoldir_",
-        "neli08",
-        "neli09",
-        "neli17",
-        "neli_04",
-        "nurdana",
-        "nurdana_0",
-        "nurdana_1",
-        "nurdana_2",
+        "kamila.keryen",
         "owner",
-        "qaraqat",
-        "qaraqat_",
-        "saltanat",
-        "saltanat_2",
-        "shakhnaz",
-        "shakhnaz6",
-        "snezhanas",
-        "snezhanass",
-        "testus",
-        "testus",
-        "tolganau",
-        "tolganau_2",
-        "ulpandostanova",
-        "ulpandostanova_1",
-        "veronika_",
-        "veronika_1",
-        "yerkenaz_1",
-        "yerkenaz_2",
-        "Ангелина"
+        "testus"
       ]
     }
   },
@@ -412,8 +309,21 @@
     "ok": true,
     "app": "POS Контроль API",
     "version": "1.0.0",
-    "time": 1795956998157,
-    "users": 70,
-    "hasSecret": true
+    "time": 1796638978713,
+    "users": 22,
+    "hasSecret": true,
+    "db": true,
+    "dbBinding": "DB",
+    "dbError": null,
+    "features": [
+      "init",
+      "db-alias",
+      "health"
+    ],
+    "bindings": [
+      "DB",
+      "INIT_KEY",
+      "JWT_SECRET"
+    ]
   }
 }
