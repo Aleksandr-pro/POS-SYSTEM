@@ -1,0 +1,23 @@
+— существующие хранилища KV:
+[]
+— создаю PHOTOS (если ещё нет):
+
+ ⛅️ wrangler 4.86.0
+───────────────────
+Resource location: remote 
+
+🌀 Creating namespace with title "PHOTOS"
+✨ Success!
+To access your new KV Namespace in your Worker, add the following snippet to your configuration file:
+[[kv_namespaces]]
+binding = "PHOTOS"
+id = "b82c6a366c314f6cb14b29bc31c51522"
+
+— что получилось:
+[
+  {
+    "id": "b82c6a366c314f6cb14b29bc31c51522",
+    "title": "PHOTOS",
+    "supports_url_encoding": true
+  }
+]
