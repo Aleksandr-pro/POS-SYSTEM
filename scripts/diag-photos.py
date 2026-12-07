@@ -55,6 +55,12 @@ def main():
 
     report = {'server': url}
 
+    # хранилище проверяется без входа: несуществующий ключ → 404 (есть), 501 (нет)
+    fake = 'p:' + 'a' * 64
+    code, raw, _ = call(url, '/api/photos/' + fake, None, None)
+    report['storage'] = {'status': code, 'body': raw[:120].decode('utf-8', 'replace')}
+    print('хранилище (без входа):', code, '(404 — подключено, 501 — нет)')
+
     code, raw, _ = call(url, '/api/login', {'username': 'owner', 'password': 'owner'})
     token = None
     try:
