@@ -1,0 +1,31 @@
+{
+  "server": "https://pos-system.my-tt-accaunt235.workers.dev",
+  "health": {
+    "status": 200,
+    "body": {
+      "ok": false,
+      "app": "POS Контроль API",
+      "version": "1.0.0",
+      "time": 1796654514591,
+      "users": -1,
+      "hasSecret": true,
+      "db": true,
+      "dbBinding": "DB",
+      "dbError": "D1_ERROR: Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue. See https://developers.cloudflare.com/d1/platform/limits/ for more details.",
+      "features": [
+        "init",
+        "db-alias",
+        "health"
+      ],
+      "bindings": [
+        "DB",
+        "INIT_KEY",
+        "JWT_SECRET"
+      ]
+    }
+  },
+  "login": {
+    "status": 500,
+    "error": "Внутренняя ошибка сервера"
+  }
+}
