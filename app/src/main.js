@@ -677,6 +677,16 @@
     applyTheme();
     // фотографии живут в IndexedDB: возвращаем их в память до отрисовки,
     // чтобы картинки были на месте с первого кадра
+    // у продавца база приходит только по его точкам, поэтому чинить привязку
+    // товаров может лишь админ/разработчик — иначе срежем чужие точки
+    try {
+      var bootUser = typeof currentUser === 'function' ? currentUser() : null;
+      if (bootUser && (bootUser.role === 'admin' || bootUser.role === 'dev') && typeof repairPointLinks === 'function') {
+        var repair = repairPointLinks();
+        if (repair.fixed) console.info('Привязка товаров к точкам поправлена:', repair);
+      }
+    } catch (e) { /* не мешаем запуску */ }
+
     try {
       if (typeof hydratePhotos === 'function') {
         hydratePhotos().catch(function () { /* без фото приложение работать должно */ });
@@ -695,6 +705,16 @@
         }
       });
       window.addEventListener('pos:sync-error', function () { refreshCloudPill(); });
+
+      // после каждой синхронизации админ заново проверяет привязку товаров к точкам:
+      // если товар пришёл со ссылкой на удалённую точку, он иначе исчезнет у продавцов
+      window.addEventListener('pos:sync', function () {
+        try {
+          var actor = typeof currentUser === 'function' ? currentUser() : null;
+          if (!actor || (actor.role !== 'admin' && actor.role !== 'dev')) return;
+          if (typeof repairPointLinks === 'function') repairPointLinks();
+        } catch (e) { /* не мешаем синхронизации */ }
+      });
       // Данные подтягиваются сами: при запуске, после входа и после обновления.
       setTimeout(function () {
         if (window.POS_API.ensureServerData) window.POS_API.ensureServerData({ silent: true });
