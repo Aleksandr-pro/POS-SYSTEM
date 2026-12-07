@@ -9,8 +9,8 @@
       "categories": 21,
       "supplies": 3,
       "stockChecks": 5,
-      "time": 13,
-      "users": 22,
+      "time": 15,
+      "users": 24,
       "products": 81,
       "points": 7,
       "stock": 131,
@@ -351,6 +351,30 @@
           "ead00954-9dc0-44df-a030-5020a382d7c9"
         ],
         "hasPassword": true
+      },
+      {
+        "username": "milanayralsk",
+        "fullName": "milanayralsk",
+        "role": "seller",
+        "points": [
+          "Гипс • My kids"
+        ],
+        "pointIds": [
+          "a3e100b8-e0b9-4338-94f8-1d031c862198"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "adiiayralsk",
+        "fullName": "adiiayralsk",
+        "role": "seller",
+        "points": [
+          "Косички •MyKids"
+        ],
+        "pointIds": [
+          "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+        ],
+        "hasPassword": true
       }
     ],
     "productPointKinds": {
@@ -547,6 +571,7 @@
         "stock": 54,
         "settings": 1,
         "points": 2,
+        "time": 1,
         "hasMore": false
       },
       "points": [
@@ -1070,6 +1095,70 @@
       "sales": 0,
       "hasMore": false,
       "verdict": "данные приходят: остатков 46 строк / 392 шт, товаров 31"
+    },
+    {
+      "username": "milanayralsk",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "a3e100b8-e0b9-4338-94f8-1d031c862198"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 28,
+        "points": 1,
+        "settings": 1,
+        "stock": 24,
+        "time": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "a3e100b8-e0b9-4338-94f8-1d031c862198",
+          "name": "Гипс • My kids"
+        }
+      ],
+      "stockPointIds": [
+        "a3e100b8-e0b9-4338-94f8-1d031c862198"
+      ],
+      "stockRows": 24,
+      "stockQty": 256,
+      "products": 28,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "данные приходят: остатков 24 строк / 256 шт, товаров 28"
+    },
+    {
+      "username": "adiiayralsk",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "categories": 21,
+        "products": 32,
+        "settings": 1,
+        "points": 1,
+        "hasMore": false
+      },
+      "points": [
+        {
+          "id": "01d38980-f7b8-4f4e-aca9-1ff0b519a265",
+          "name": "Косички •MyKids"
+        }
+      ],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 32,
+      "sales": 0,
+      "hasMore": false,
+      "verdict": "точка есть, остатков на ней нет"
     }
   ]
 }
