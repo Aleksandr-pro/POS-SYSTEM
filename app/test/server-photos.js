@@ -50,6 +50,8 @@ function check(name, cond, extra) {
   const second = await (await handlePhotoUpload(request(other), env)).json();
   check('другой снимок — другой ключ', second.key !== firstBody.key);
 
+  check('выдача снимка открыта до входа (тег <img> без токена)',
+    src.indexOf("request.method === 'GET') {\n        return withCors(await handlePhotoGet") !== -1);
   const got = await handlePhotoGet(env, firstBody.key);
   check('снимок отдаётся', got.status === 200);
   check('тип содержимого сохранён', got.headers.get('content-type') === 'image/jpeg');

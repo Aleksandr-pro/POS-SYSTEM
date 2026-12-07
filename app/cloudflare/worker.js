@@ -1294,7 +1294,6 @@ async function route(request, env) {
   if (path === '/api/ping' && method === 'GET') return handlePing(env, actor, url);
   if (path === '/api/devices' && method === 'GET') return handleDevices(env, actor);
   if (path === '/api/photos' && method === 'POST') return handlePhotoUpload(request, env);
-  if (path.indexOf('/api/photos/') === 0 && method === 'GET') return handlePhotoGet(env, path.slice('/api/photos/'.length));
   if (path === '/api/sync' && method === 'POST') return handleSync(request, env, actor);
   if (path === '/api/bootstrap' && method === 'GET') return handleBootstrap(env, actor);
   if (path === '/api/password' && method === 'POST') return handleChangePassword(request, env, actor);
@@ -1338,6 +1337,12 @@ export default {
         }, 500), request);
       }
       if (!env.JWT_SECRET) return withCors(json({ error: 'Не задан секрет JWT_SECRET' }, 500), request);
+
+      // Снимок открывается по прямой ссылке — в том числе тегом <img>, который
+      // не умеет присылать токен. Адрес — хеш содержимого, то есть неугадываемый.
+      if (path.indexOf('/api/photos/') === 0 && request.method === 'GET') {
+        return withCors(await handlePhotoGet(env, path.slice('/api/photos/'.length)), request);
+      }
 
       const contentLength = Number(request.headers.get('content-length') || 0);
       if (contentLength > MAX_BODY_BYTES) {
