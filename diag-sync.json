@@ -6,7 +6,7 @@
       "ok": false,
       "app": "POS Контроль API",
       "version": "1.0.0",
-      "time": 1796657477174,
+      "time": 1796659942112,
       "users": -1,
       "hasSecret": true,
       "db": true,
@@ -20,7 +20,8 @@
       "bindings": [
         "DB",
         "INIT_KEY",
-        "JWT_SECRET"
+        "JWT_SECRET",
+        "PHOTOS"
       ]
     }
   },
