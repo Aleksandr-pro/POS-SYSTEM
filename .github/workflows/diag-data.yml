@@ -67,3 +67,6 @@ jobs:
             echo '{"error":"отчёт не создан"}' > /tmp/diag-seller.json
           fi
           bash scripts/publish-status.sh /tmp/diag-seller.json diag-seller.json
+          if [ -f /tmp/seller-snapshot.json ]; then
+            bash scripts/publish-status.sh /tmp/seller-snapshot.json seller-snapshot.json
+          fi
