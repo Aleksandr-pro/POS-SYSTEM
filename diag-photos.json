@@ -1,0 +1,7 @@
+{
+  "server": "https://pos-system.my-tt-accaunt235.workers.dev",
+  "login": {
+    "status": 503,
+    "ok": false
+  }
+}
