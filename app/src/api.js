@@ -175,8 +175,13 @@
 
     if (!response.ok) {
       var msg = (data && (data.error || data.message)) || ('Ошибка сервера (' + response.status + ')');
+      // у сервера есть ещё details — без него ошибку не разобрать
+      if (data && data.details && String(data.details).indexOf(msg) === -1) {
+        msg += ': ' + String(data.details).slice(0, 180);
+      }
       var error = new Error(msg);
       error.status = response.status;
+      error.code = data && data.code;
       error.data = data;
       throw error;
     }
@@ -438,8 +443,14 @@
 
   /* ---------- синхронизация ---------- */
 
+  var quotaUntil = 0;   // до этого времени сервер просил не беспокоить
+
   async function syncNow(options) {
     options = options || {};
+    // пауза из-за дневного лимита сервера — но ручная кнопка всегда пробивает
+    if (Date.now() < quotaUntil && !options.force && options.silent !== false) {
+      return { skipped: true, quota: true };
+    }
     if (!isServerConfigured()) {
       if (!options.silent) toast('Сначала подключите сервер в настройках', 'warn');
       return { skipped: true };
@@ -540,6 +551,11 @@
       return summary;
     } catch (err) {
       lastError = err.networkError && err.host ? err.message + ' (' + err.host + ')' : err.message;
+      if (err.code === 'db-quota') {
+        // сервер жив, просто кончился дневной лимит базы: не долбим его каждую минуту
+        quotaUntil = (err.data && Number(err.data.resetAt)) || (Date.now() + 60 * 60 * 1000);
+        lastError = err.message;
+      }
       if (err.status === 401) {
         saveServerConfig({ token: '' });
         lastError = 'Сессия сервера истекла — войдите заново';
@@ -570,11 +586,11 @@
 
     autoTimer = setInterval(function () {
       if (document.visibilityState === 'visible' && isServerConfigured() && isOnline()) {
-        var stale = Date.now() - lastFullPull > 10 * 60 * 1000;
+        var stale = Date.now() - lastFullPull > 30 * 60 * 1000;
         if (stale) lastFullPull = Date.now();
         syncNow({ silent: true, full: stale });
       }
-    }, 60000);
+    }, 180000);
 
     window.addEventListener('online', function () {
       if (isServerConfigured()) {
@@ -585,8 +601,12 @@
     window.addEventListener('offline', function () {
       if (isServerConfigured()) toast('Нет интернета — работаем офлайн', 'warn');
     });
+    var lastVisibleSync = 0;
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible' && isServerConfigured()) syncNow({ silent: true });
+      if (document.visibilityState !== 'visible' || !isServerConfigured()) return;
+      if (Date.now() - lastVisibleSync < 60000) return;
+      lastVisibleSync = Date.now();
+      syncNow({ silent: true });
     });
   }
 
@@ -989,7 +1009,9 @@
       online: isOnline(),
       autoSync: cfg.autoSync !== false,
       readOnly: cfg.readOnly === true,
-      error: lastError
+      error: lastError,
+      quotaPaused: Date.now() < quotaUntil,
+      quotaUntil: quotaUntil
     };
   }
 
