@@ -38,19 +38,6 @@ jobs:
         run: |
           python3 scripts/diag-sync.py "${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}" --json /tmp/diag-sync.json
 
-      - name: Проверка хранилища снимков
-        if: always()
-        continue-on-error: true
-        run: |
-          set +e
-          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
-          KEY="p:$(printf 'a%.0s' {1..64})"
-          CODE="$(curl -sS -o /tmp/photo.json -w '%{http_code}' --max-time 25 "$URL/api/photos/$KEY")"
-          echo "хранилище снимков: HTTP ${CODE:-000} (404 — подключено, 501 — не подключено)"
-          { echo "хранилище снимков: HTTP ${CODE:-000} (404 — подключено, 501 — не подключено)"; cat /tmp/photo.json 2>/dev/null; echo; } > /tmp/photos-check.txt
-          cat /tmp/photos-check.txt
-          bash scripts/publish-status.sh /tmp/photos-check.txt photos-check.txt
-
       - name: Сводка прогона
         if: always()
         run: |

@@ -1273,6 +1273,7 @@ async function route(request, env) {
       dbBinding: env.DB ? (env._boundAs || 'DB') : null,
       dbError: dbError,
       features: ['init', 'db-alias', 'health'],
+      photos: !!env.PHOTOS,
       bindings: Object.keys(env).filter(function (k) { return k === k.toUpperCase() && k.length <= 12; })
     });
   }
