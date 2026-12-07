@@ -1,0 +1,136 @@
+{
+  "server": "https://pos-system.my-tt-accaunt235.workers.dev",
+  "owner": {
+    "login": 200,
+    "role": "admin",
+    "sync": 200,
+    "counts": {
+      "sales": 703,
+      "categories": 21,
+      "supplies": 3,
+      "stockChecks": 5,
+      "time": 13,
+      "users": 22,
+      "products": 81,
+      "points": 7,
+      "stock": 131,
+      "settings": 1,
+      "hasMore": false
+    },
+    "points": [
+      {
+        "id": "a3e100b8-e0b9-4338-94f8-1d031c862198",
+        "name": "Гипс • My kids",
+        "deleted": false
+      },
+      {
+        "id": "01d38980-f7b8-4f4e-aca9-1ff0b519a265",
+        "name": "Косички •MyKids",
+        "deleted": false
+      },
+      {
+        "id": "6437a74e-adfe-4c6c-b8f0-a5ec0120872c",
+        "name": "Косички • Керуен",
+        "deleted": false
+      },
+      {
+        "id": "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+        "name": "Аквагрим • Керуен",
+        "deleted": false
+      },
+      {
+        "id": "ead00954-9dc0-44df-a030-5020a382d7c9",
+        "name": "Гипс • Керуен",
+        "deleted": false
+      },
+      {
+        "id": "633eae9f-cde3-424e-b370-59b81a7181de",
+        "name": "Косички •Skay",
+        "deleted": false
+      },
+      {
+        "id": "0c182b2f-5394-4331-a66d-3df0067a1f36",
+        "name": "Гипс • Skay",
+        "deleted": false
+      }
+    ],
+    "stockPerPoint": [
+      {
+        "pointId": "633eae9f-cde3-424e-b370-59b81a7181de",
+        "point": "Косички •Skay",
+        "rows": 29,
+        "qty": 452
+      },
+      {
+        "pointId": "6437a74e-adfe-4c6c-b8f0-a5ec0120872c",
+        "point": "Косички • Керуен",
+        "rows": 27,
+        "qty": 356
+      },
+      {
+        "pointId": "0c182b2f-5394-4331-a66d-3df0067a1f36",
+        "point": "Гипс • Skay",
+        "rows": 25,
+        "qty": 238
+      },
+      {
+        "pointId": "a3e100b8-e0b9-4338-94f8-1d031c862198",
+        "point": "Гипс • My kids",
+        "rows": 24,
+        "qty": 256
+      },
+      {
+        "pointId": "ead00954-9dc0-44df-a030-5020a382d7c9",
+        "point": "Гипс • Керуен",
+        "rows": 21,
+        "qty": 154
+      },
+      {
+        "pointId": "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+        "point": "Аквагрим • Керуен",
+        "rows": 5,
+        "qty": 2500
+      }
+    ],
+    "duplicatePointNames": {},
+    "usersWithLostPoints": []
+  },
+  "sellers": [
+    {
+      "username": "yerkenaz_1",
+      "login": 401,
+      "error": "Неверное имя пользователя или пароль",
+      "verdict": "вход не выполнен: Неверное имя пользователя или пароль"
+    },
+    {
+      "username": "veronika_",
+      "login": 401,
+      "error": "Неверное имя пользователя или пароль",
+      "verdict": "вход не выполнен: Неверное имя пользователя или пароль"
+    },
+    {
+      "username": "alina",
+      "login": 401,
+      "error": "Неверное имя пользователя или пароль",
+      "verdict": "вход не выполнен: Неверное имя пользователя или пароль"
+    },
+    {
+      "username": "kamillagips",
+      "login": 401,
+      "error": "Неверное имя пользователя или пароль",
+      "verdict": "вход не выполнен: Неверное имя пользователя или пароль"
+    },
+    {
+      "username": "aissulu_04",
+      "login": 401,
+      "error": "Неверное имя пользователя или пароль",
+      "verdict": "вход не выполнен: Неверное имя пользователя или пароль"
+    },
+    {
+      "username": "qaraqat",
+      "login": 401,
+      "error": "Неверное имя пользователя или пароль",
+      "verdict": "вход не выполнен: Неверное имя пользователя или пароль"
+    }
+  ]
+}
