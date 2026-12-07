@@ -13,7 +13,7 @@ const API_VERSION = '1.0.0';
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;      // 30 дней
 const MAX_BODY_BYTES = 2 * 1024 * 1024;           // 2 МБ на запрос синхронизации
 const SYNC_OVERLAP_MS = 10 * 60 * 1000;           // перекрытие по времени при выборке
-const PULL_LIMIT = 1200;
+const PULL_LIMIT = 200;                    // меньше строк на запрос — меньше расход лимита D1
 
 const COLLECTIONS = ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'settings'];
 const SELLER_COLLECTIONS = ['sales', 'saleChanges', 'expenses', 'time', 'stock', 'stockChecks'];
@@ -526,7 +526,7 @@ async function sellerStockScope(env, actor) {
   if (!allowed.length) return { productIdsAtSellerPoints };
   try {
     const rows = await env.DB.prepare(
-      "SELECT data FROM records WHERE collection='stock' AND deleted_at IS NULL LIMIT 20000"
+      "SELECT data FROM records WHERE collection='stock' AND deleted_at IS NULL LIMIT 2000"
     ).all();
     for (const row of (rows.results || [])) {
       try {
@@ -544,6 +544,31 @@ async function sellerStockScope(env, actor) {
  * Что продавцу разрешено получать с сервера: только его точки, товары этих точек,
  * их склад и его собственные операции. Остальное не уходит на устройство вовсе.
  */
+/**
+ * Индексы по времени. Без них каждый запрос синхронизации читает ВСЮ таблицу
+ * (D1 считает строки по сканированию), и бесплатный лимит 5 млн строк в день
+ * выгорает за несколько часов работы 20 устройств.
+ */
+let indexesReady = false;
+async function ensureIndexes(env) {
+  if (indexesReady || !env || !env.DB) return false;
+  try {
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_records_updated ON records(updated_at)').run();
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_records_deleted ON records(deleted_at)').run();
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_records_collection ON records(collection, updated_at)').run();
+    indexesReady = true;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/** Ошибка лимита D1: бесплатный тариф кончился на сегодня. */
+function isQuotaError(err) {
+  const text = String((err && (err.message || err)) || '');
+  return /exceeded D1|daily row|free tier|rate limit|too many requests/i.test(text);
+}
+
 function scopeRecordsForActor(actor, collection, list, extra) {
   if (!actor || actor.role === 'admin' || actor.role === 'dev') return list;
   const allowed = userPointIdList(actor);
@@ -593,6 +618,7 @@ function canWrite(actor, collection, record) {
 }
 
 async function handleSync(request, env, actor) {
+  await ensureIndexes(env);
   const body = await request.json().catch(function () { return null; });
   if (!body) return json({ error: 'Некорректный запрос' }, 400);
 
@@ -707,7 +733,8 @@ async function handleSync(request, env, actor) {
   // ---- отдаём изменения другим устройствам ----
   // продавцу товар нужен и тогда, когда привязка к точке потерялась,
   // но остаток на его точке есть — собираем такие товары один раз
-  const extraScope = actor.role === 'seller' ? await sellerStockScope(env, actor) : null;
+  // снимок остатков нужен только на полной выборке: он дорогой по лимиту D1
+  const extraScope = (actor.role === 'seller' && since === 0) ? await sellerStockScope(env, actor) : null;
   const pullSince = Math.max(0, since - SYNC_OVERLAP_MS);
   const rows = await env.DB.prepare(
     "SELECT collection, id, data, updated_at FROM records WHERE updated_at > ? AND deleted_at IS NULL ORDER BY updated_at LIMIT ?"
@@ -1143,9 +1170,20 @@ export default {
       const response = await route(request, env);
       return withCors(response, request);
     } catch (err) {
+      const details = err && err.message ? String(err.message) : String(err);
+      if (isQuotaError(err)) {
+        // бесплатный лимит D1 на сегодня кончился — это не поломка, а ожидание
+        return withCors(json({
+          ok: false,
+          code: 'db-quota',
+          error: 'Дневной лимит базы исчерпан — данные обновятся после 05:00 (полночь UTC)',
+          details: details,
+          resetAt: Math.ceil(nowMs() / 86400000) * 86400000 - 5 * 3600 * 1000
+        }, 503), request);
+      }
       return withCors(json({
         error: 'Внутренняя ошибка сервера',
-        details: err && err.message ? String(err.message) : String(err)
+        details: details
       }, 500), request);
     }
   }
