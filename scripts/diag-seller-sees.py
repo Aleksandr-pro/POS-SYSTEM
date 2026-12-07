@@ -83,6 +83,12 @@ def main():
     out_file = None
     if '--json' in sys.argv:
         out_file = sys.argv[sys.argv.index('--json') + 1]
+    dump_user = None
+    dump_file = '/tmp/seller-snapshot.json'
+    if '--dump' in sys.argv:
+        dump_user = sys.argv[sys.argv.index('--dump') + 1]
+        if '--dump-file' in sys.argv:
+            dump_file = sys.argv[sys.argv.index('--dump-file') + 1]
 
     report = {'server': url, 'owner': {}, 'sellers': []}
 
@@ -146,6 +152,27 @@ def main():
             product_points[key] = product_points.get(key, 0) + 1
         report['owner']['productPointKinds'] = product_points
         report['owner']['productsWithStockLimited'] = sum(1 for row in products if row.get('stockLimited'))
+
+        point_ids = set(point_names.keys())
+        unknown = []
+        per_point_products = {}
+        for row in products:
+            ids = row.get('pointIds') or []
+            for pid in ids:
+                if pid not in point_ids:
+                    if len(unknown) < 10:
+                        unknown.append({'product': row.get('name'), 'pointId': pid})
+                    continue
+                per_point_products[pid] = per_point_products.get(pid, 0) + 1
+        report['owner']['productsPerPoint'] = [
+            {'pointId': pid, 'point': point_names.get(pid), 'products': count}
+            for pid, count in sorted(per_point_products.items(), key=lambda kv: -kv[1])
+        ]
+        report['owner']['productsWithUnknownPointIds'] = unknown
+        report['owner']['productsWithUnknownPointIdsTotal'] = sum(
+            1 for row in products
+            if any(pid not in point_ids for pid in (row.get('pointIds') or []))
+        )
 
         missing = []
         for row in users:
@@ -220,6 +247,16 @@ def main():
             verdict
         ))
 
+    if dump_user:
+        for item in report['sellers']:
+            if item.get('username') == dump_user and item.get('login') == 200:
+                code, token, _user, _error = login(url, dump_user, dump_user)
+                if token:
+                    _code, payload = snapshot(url, token)
+                    with open(dump_file, 'w', encoding='utf-8') as handle:
+                        json.dump(payload, handle, ensure_ascii=False)
+                    print('\nснимок для', dump_user, 'сохранён:', dump_file)
+
     if out_file:
         with open(out_file, 'w', encoding='utf-8') as handle:
             json.dump(report, handle, ensure_ascii=False, indent=2)
@@ -227,6 +264,9 @@ def main():
         'точек на сервере': len(report['owner'].get('points') or []),
         'дубли названий точек': report['owner'].get('duplicatePointNames'),
         'остатки по точкам': report['owner'].get('stockPerPoint'),
+        'товаров привязано к точкам': report['owner'].get('productsPerPoint'),
+        'товары со ссылкой на несуществующие точки': report['owner'].get('productsWithUnknownPointIdsTotal'),
+        'примеры таких товаров': report['owner'].get('productsWithUnknownPointIds'),
         'сотрудники с несуществующими точками': report['owner'].get('usersWithLostPoints'),
     }, ensure_ascii=False, indent=2))
     return 0
