@@ -38,22 +38,13 @@ jobs:
         if: always()
         run: |
           if [ -f /tmp/diag-seller.json ]; then
-            {
-              echo '### Что отдаёт сервер продавцу'
-              echo '```json'
-              python3 - <<'PY'
-import json
-report = json.load(open('/tmp/diag-seller.json', encoding='utf-8'))
-owner = report.get('owner', {})
-print('точек на сервере:', len(owner.get('points') or []))
-print('дубли названий точек:', owner.get('duplicatePointNames'))
-print('остатки по точкам:', json.dumps(owner.get('stockPerPoint'), ensure_ascii=False))
-print('сотрудники с несуществующими точками:', json.dumps(owner.get('usersWithLostPoints'), ensure_ascii=False))
-for seller in report.get('sellers', []):
-    print('%-14s %s' % (seller.get('username'), seller.get('verdict')))
-PY
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+            jq -r '"точек на сервере: \(.owner.points | length)",
+                   "дубли названий точек: \(.owner.duplicatePointNames)",
+                   "остатки по точкам: \(.owner.stockPerPoint)",
+                   "сотрудники с несуществующими точками: \(.owner.usersWithLostPoints)",
+                   (.sellers[] | "\(.username) — \(.verdict)")' /tmp/diag-seller.json > /tmp/summary.txt 2>/dev/null || true
+            { echo '### Что отдаёт сервер продавцу'; echo '```'; cat /tmp/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            cat /tmp/summary.txt
           fi
 
       - name: Опубликовать отчёт
