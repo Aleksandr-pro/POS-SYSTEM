@@ -629,6 +629,20 @@ async function dataVersion(env) {
   return { v: Number(row && row.v) || 0, d: Number(row && row.d) || 0 };
 }
 
+/**
+ * Новый курсор после выборки.
+ *
+ * Частичная выборка (только справочники) курсор НЕ двигает: иначе продажи,
+ * которые ещё не приехали на устройство, оказались бы «позади» курсора и
+ * потерялись бы навсегда. Это главная ловушка частичной синхронизации.
+ */
+function cursorAfterPull(options) {
+  const since = Number(options && options.since) || 0;
+  if (options && options.partial) return since;
+  const maxUpdated = Number(options && options.maxUpdated) || 0;
+  return Math.max(0, Math.max(maxUpdated, since) - 500);
+}
+
 let devicesReady = false;
 
 /** Список устройств: кто, с какой версией и когда последний раз выходил на связь. */
@@ -1002,7 +1016,7 @@ async function handleSync(request, env, actor) {
     // Раньше он прыгал на nowMs()-1000, и если другое устройство успевало
     // записать данные с чуть более старым updated_at, они больше никогда
     // не попадали в выборку — устройства переставали видеть правки друг друга.
-    cursor: Math.max(0, Math.max(maxUpdated, since) - 500),
+    cursor: cursorAfterPull({ since: since, maxUpdated: maxUpdated, partial: !!(only && only.length) }),
     version: await dataVersion(env).catch(function () { return { v: 0, d: 0 }; }),
     collections: body.versions === true ? await catalogVersions(env) : null,
     device: await noteDevice(env, actor, body.deviceId, body.appVersion, body.platform),
