@@ -573,7 +573,15 @@
       });
 
       var auditFixBtn = container.querySelector('#stockAuditFix');
-      if (auditFixBtn) auditFixBtn.addEventListener('click', function () {
+      if (auditFixBtn) auditFixBtn.addEventListener('click', async function () {
+        // сначала свежие данные с сервера: иначе правим устаревшую картину
+        // и «исправляем» одно и то же по кругу
+        var api = window.POS_API;
+        if (api) {
+          auditFixBtn.disabled = true;
+          await api.syncNow({ silent: true, manual: true });
+          auditFixBtn.disabled = false;
+        }
         confirmDialog({
           title: 'Исправить расхождения?',
           message: 'В журнал движений будут добавлены корректирующие записи: недостающие списания по проданным товарам и выравнивание остатков. Существующие продажи и их суммы не меняются.',
