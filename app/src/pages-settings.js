@@ -25,6 +25,27 @@
   }
 
 
+  var PULL_CHOICES = [
+    { value: 2 * 60 * 60 * 1000, label: 'Раз в 2 часа — рекомендуется' },
+    { value: 60 * 60 * 1000, label: 'Раз в час' },
+    { value: 30 * 60 * 1000, label: 'Раз в 30 минут — больше расход лимита' },
+    { value: 15 * 60 * 1000, label: 'Раз в 15 минут — самый большой расход' },
+    { value: 0, label: 'Только по кнопке «Обновить»' }
+  ];
+
+  function pullEveryOptions(current) {
+    var found = false;
+    var html = PULL_CHOICES.map(function (choice) {
+      var selected = Number(current) === choice.value;
+      if (selected) found = true;
+      return '<option value="' + choice.value + '"' + (selected ? ' selected' : '') + '>' + esc(choice.label) + '</option>';
+    }).join('');
+    if (!found) {
+      html = '<option value="' + Number(current) + '" selected>Особый интервал</option>' + html;
+    }
+    return html;
+  }
+
   function serverCardHtml(user) {
     var api = window.POS_API;
     if (!api) return '';
@@ -84,7 +105,24 @@
         '<div class="about-row"><span class="k">Последняя синхронизация</span><span class="v">' + lastSync + '</span></div>' +
         '<div class="about-row"><span class="k">В очереди</span><span class="v">' + (st.pending ? st.pending + ' ' + plural(st.pending, 'запись', 'записи', 'записей') : 'нет изменений') + '</span></div>' +
         '<div class="about-row"><span class="k">Связь</span><span class="v">' + (st.online ? '<span class="badge success">' + icon('check', 12) + ' онлайн</span>' : '<span class="badge warn">офлайн</span>') + '</span></div>' +
+        '<div class="about-row"><span class="k">Данные с сервера</span><span class="v">' +
+          (st.lastPullAt ? 'на ' + fmtTime(st.lastPullAt) + ', ' + fmtDate(st.lastPullAt) : 'ещё не забирались') +
+          ((st.serverHasNew && (st.serverHasNew.catalog || st.serverHasNew.data))
+            ? ' <span class="badge warn">' + icon('alert', 12) + ' есть новое</span>'
+            : '') + '</span></div>' +
+        '<div class="about-row"><span class="k">Забрано записей сегодня</span><span class="v">' +
+          fmtNumber(st.readRows) + ' <span class="tiny muted">из ' + fmtNumber(st.readLimit) + ' безопасных</span>' +
+          (st.budgetLevel === 'soft' ? ' <span class="badge warn">реже</span>' : '') +
+          (st.budgetLevel === 'hard' ? ' <span class="badge success">обновление по кнопке</span>' : '') +
+        '</span></div>' +
       '</div>' +
+      '<div class="field" style="margin-top:10px"><label for="srvPullEvery">Как часто забирать данные с сервера</label>' +
+        '<select class="input" id="srvPullEvery">' +
+          pullEveryOptions(st.pullEvery) +
+        '</select>' +
+        '<div class="hint">Свои продажи и остатки уходят на сервер сразу — это записи, они лимит почти не тратят. ' +
+          'А чужие данные забираются по этому расписанию: чем реже, тем меньше расход лимита базы. ' +
+          'Справочники (товары, цены, точки) проверяются каждые 10 минут отдельно и тянутся только при изменении.</div></div>' +
       roleMismatch +
       (st.error ? '<div class="form-note warn">' + icon('alert', 15) + '<span>' + esc(st.error) + '</span></div>' : '') +
       '<label class="check" style="margin-top:4px"><input type="checkbox" id="srvAuto"' + (st.autoSync ? ' checked' : '') + '><span>Синхронизировать автоматически</span></label>' +
@@ -269,11 +307,21 @@
     if (syncBtn) syncBtn.addEventListener('click', async function () {
       var btn = this;
       setButtonBusy(btn, true, 'Синхронизируем…');
-      var res = await api.syncNow({ silent: true });
+      var res = await api.syncNow({ silent: true, manual: true, full: !api.serverConfig().lastSync });
       setButtonBusy(btn, false);
       if (res && res.error) { toast(res.error, 'error', 4600); ctx.rerender(); return; }
       if (res && res.skipped) { toast(res.offline ? 'Нет интернета — изменения отправим позже' : 'Сервер не подключён', 'warn'); return; }
       toast('Готово: отправлено ' + (res.pushed || 0) + ', получено ' + (res.pulled || 0), 'success');
+      ctx.rerender();
+    });
+
+    var pullSelect = root.querySelector('#srvPullEvery');
+    if (pullSelect) pullSelect.addEventListener('change', function () {
+      var value = Number(this.value) || 0;
+      api.setPullEvery(value);
+      note(value === 0
+        ? 'Данные с сервера будут приходить только по кнопке «Синхронизировать». Свои данные уходят по-прежнему сразу.'
+        : 'Данные с сервера будут забираться ' + (value >= 3600000 ? 'раз в ' + Math.round(value / 3600000) + ' ч' : 'раз в ' + Math.round(value / 60000) + ' мин') + '.', 'info');
       ctx.rerender();
     });
 

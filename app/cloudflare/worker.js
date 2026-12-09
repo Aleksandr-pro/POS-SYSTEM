@@ -774,6 +774,21 @@ async function handleDevices(env, actor) {
   }
 }
 
+async function catalogVersions(env) {
+  try {
+    const rows = await env.DB.prepare(
+      'SELECT collection, MAX(updated_at) AS v, MAX(deleted_at) AS d FROM records GROUP BY collection'
+    ).all();
+    const out = {};
+    for (const row of (rows.results || [])) {
+      out[row.collection] = { v: Number(row.v) || 0, d: Number(row.d) || 0 };
+    }
+    return out;
+  } catch (e) {
+    return null;
+  }
+}
+
 async function handlePing(env, actor, url) {
   await ensureIndexes(env);
   const version = await dataVersion(env);
@@ -784,7 +799,12 @@ async function handlePing(env, actor, url) {
       await noteDevice(env, actor, deviceId, url.searchParams.get('v'), url.searchParams.get('p'));
     }
   }
-  return json({ ok: true, v: version.v, d: version.d, serverTime: nowMs() });
+  // версии по коллекциям: устройство видит, изменились ли справочники
+  // (товары, цены, точки) отдельно от продаж — и тянет только нужное
+  const byCollection = url && url.searchParams.get('collections') !== '0'
+    ? await catalogVersions(env)
+    : null;
+  return json({ ok: true, v: version.v, d: version.d, collections: byCollection, serverTime: nowMs() });
 }
 
 async function handleSync(request, env, actor) {
@@ -900,15 +920,49 @@ async function handleSync(request, env, actor) {
     }
   }
 
+  // Режим «только отправка»: устройство присылает своё, но ничего не забирает.
+  // Записи на лимит почти не влияют, а чтения — основной расход, поэтому
+  // частые отправки делаются именно так.
+  const pushOnly = body.mode === 'push';
+  const only = Array.isArray(body.only)
+    ? body.only.filter(function (name) { return COLLECTIONS.indexOf(name) !== -1; }).slice(0, 8)
+    : null;
+
+  if (pushOnly) {
+    if (written) {
+      await audit(env, actor, 'sync.push', null, null, request.headers.get('CF-Connecting-IP'));
+    }
+    return json({
+      ok: true,
+      serverTime: nowMs(),
+      mode: 'push',
+      cursor: since,
+      version: await dataVersion(env).catch(function () { return { v: 0, d: 0 }; }),
+      device: await noteDevice(env, actor, body.deviceId, body.appVersion, body.platform),
+      accepted: accepted,
+      rejected: rejected,
+      changes: {},
+      deletions: {},
+      hasMore: false,
+      written: written,
+      user: publicUser(actor)
+    });
+  }
+
   // ---- отдаём изменения другим устройствам ----
   // продавцу товар нужен и тогда, когда привязка к точке потерялась,
   // но остаток на его точке есть — собираем такие товары один раз
   // снимок остатков нужен только на полной выборке: он дорогой по лимиту D1
   const extraScope = (actor.role === 'seller' && since === 0) ? await sellerStockScope(env, actor) : null;
   const pullSince = Math.max(0, since - SYNC_OVERLAP_MS);
-  const rows = await env.DB.prepare(
-    "SELECT collection, id, data, updated_at FROM records WHERE updated_at > ? AND deleted_at IS NULL ORDER BY updated_at LIMIT ?"
-  ).bind(pullSince, PULL_LIMIT).all();
+  const collectionFilter = (only && only.length)
+    ? ' AND collection IN (' + only.map(function () { return '?'; }).join(',') + ')'
+    : '';
+  const pullStatement = env.DB.prepare(
+    "SELECT collection, id, data, updated_at FROM records WHERE updated_at > ? AND deleted_at IS NULL" +
+    collectionFilter + " ORDER BY updated_at LIMIT ?"
+  );
+  const rows = await pullStatement.bind.apply(pullStatement, [pullSince].concat(only && only.length ? only : [], [PULL_LIMIT])).all();
 
   const serverChanges = {};
   let maxUpdated = since;
@@ -923,9 +977,11 @@ async function handleSync(request, env, actor) {
     if (row.updated_at > maxUpdated) maxUpdated = row.updated_at;
   }
 
-  const tombRows = await env.DB.prepare(
-    "SELECT collection, id, deleted_at FROM records WHERE deleted_at > ? ORDER BY deleted_at LIMIT ?"
-  ).bind(pullSince, PULL_LIMIT).all();
+  const tombStatement = env.DB.prepare(
+    "SELECT collection, id, deleted_at FROM records WHERE deleted_at > ?" +
+    collectionFilter + " ORDER BY deleted_at LIMIT ?"
+  );
+  const tombRows = await tombStatement.bind.apply(tombStatement, [pullSince].concat(only && only.length ? only : [], [PULL_LIMIT])).all();
 
   const serverDeletions = {};
   for (const row of (tombRows.results || [])) {
@@ -948,6 +1004,7 @@ async function handleSync(request, env, actor) {
     // не попадали в выборку — устройства переставали видеть правки друг друга.
     cursor: Math.max(0, Math.max(maxUpdated, since) - 500),
     version: await dataVersion(env).catch(function () { return { v: 0, d: 0 }; }),
+    collections: body.versions === true ? await catalogVersions(env) : null,
     device: await noteDevice(env, actor, body.deviceId, body.appVersion, body.platform),
     accepted: accepted,
     rejected: rejected,

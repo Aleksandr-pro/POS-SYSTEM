@@ -3,7 +3,7 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.16',
+  version: '3.6.17',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -1862,9 +1862,20 @@ function parseSaleMoment(dateStr, timeStr) {
  * и сдвигаем остатки всех последующих движений, чтобы отчёты за прошлые дни сходились.
  */
 function stockDeductAt(pointId, productId, qty, at, sale, actor) {
-  var row = stockRow(pointId, productId);
   var amount = Math.abs(qty || 0);
-  if (!row || !amount) return false;
+  if (!amount) return false;
+  var row = stockRow(pointId, productId);
+  if (!row) {
+    // Позиции на складе не было. Раньше списание просто пропускалось, и потом
+    // сверка показывала «продано 1, списано 0». Заводим позицию, чтобы
+    // списание записалось, а товар закрепился за точкой.
+    row = {
+      id: uid(), pointId: pointId, productId: productId,
+      qty: 0, baseQty: 0, updatedAt: Date.now(), history: []
+    };
+    DB.stock.push(row);
+    if (typeof ensureProductPointLink === 'function') ensureProductPointLink(productId, pointId);
+  }
   var hist = Array.isArray(row.history) ? row.history : (row.history = []);
   var delta = -amount;
 
