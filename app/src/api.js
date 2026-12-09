@@ -78,6 +78,17 @@
       // версия данных сервера на момент последней синхронизации —
       // по ней дешёвый пинг понимает, изменилось ли что-то вообще
       lastDeviceReport: Number(cfg.lastDeviceReport) || 0,
+      // как часто забирать данные с сервера (0 — только по кнопке)
+      pullEvery: (function () {
+        var value = Number(cfg.pullEvery);
+        if (!isFinite(value)) return DEFAULT_PULL_EVERY;
+        return value >= 0 ? value : DEFAULT_PULL_EVERY;
+      })(),
+      lastPullAt: Number(cfg.lastPullAt) || 0,
+      readRows: cfg.readRows && typeof cfg.readRows === 'object'
+        ? { day: String(cfg.readRows.day || ''), rows: Number(cfg.readRows.rows) || 0 }
+        : null,
+      catalogVer: cfg.catalogVer && typeof cfg.catalogVer === 'object' ? cfg.catalogVer : null,
       serverVersion: cfg.serverVersion && typeof cfg.serverVersion === 'object'
         ? { v: Number(cfg.serverVersion.v) || 0, d: Number(cfg.serverVersion.d) || 0 }
         : null,
@@ -258,6 +269,70 @@
     var exists = state.deleted[collection].some(function (x) { return x.id === id; });
     if (!exists) state.deleted[collection].push({ id: id, at: Date.now() });
     saveDB();
+  }
+
+  /** Сегодняшняя дата строкой — для дневного бюджета чтений. */
+  function dayStamp(date) {
+    var d = date || new Date();
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+
+  /** Сколько строк мы получили с сервера за сегодня (по нашей же статистике). */
+  function readRowsToday() {
+    var cfg = serverConfig();
+    var today = dayStamp();
+    if (!cfg.readRows || cfg.readRows.day !== today) return 0;
+    return Number(cfg.readRows.rows) || 0;
+  }
+
+  function addReadRows(count) {
+    if (!count || count < 0) return;
+    var today = dayStamp();
+    var current = readRowsToday();
+    saveServerConfig({ readRows: { day: today, rows: current + Math.round(count) } });
+  }
+
+  /** Предохранитель: чем больше прочитали, тем реже ходим сами. */
+  function budgetState() {
+    var rows = readRowsToday();
+    if (rows >= READ_HARD_LIMIT) return { level: 'hard', rows: rows, factor: 0 };
+    if (rows >= READ_SOFT_LIMIT) return { level: 'soft', rows: rows, factor: 2 };
+    return { level: 'ok', rows: rows, factor: 1 };
+  }
+
+  /** Индикаторы «есть новое на сервере» по группам данных. */
+  var serverHasNew = { catalog: false, data: false };
+
+  /** Запомнить, что сервер сообщил о новых данных (для значка «есть новое»). */
+  function noteServerVersions(ping) {
+    if (!ping) return;
+    var cfg = serverConfig();
+    var known = cfg.serverVersion || null;
+    if (!known || Number(ping.v) !== Number(known.v) || Number(ping.d) !== Number(known.d)) {
+      serverHasNew.data = true;
+    }
+    if (catalogChanged(cfg.catalogVer, ping.collections)) serverHasNew.catalog = true;
+  }
+
+  /** Изменились ли справочники: товары, цены, точки, пользователи, настройки. */
+  function catalogChanged(prev, next) {
+    if (!next || typeof next !== 'object') return false;
+    if (!prev || typeof prev !== 'object') return false;
+    for (var i = 0; i < CATALOG_COLLECTIONS.length; i++) {
+      var name = CATALOG_COLLECTIONS[i];
+      var before = prev[name] || { v: 0, d: 0 };
+      var now = next[name] || { v: 0, d: 0 };
+      if (Number(before.v) !== Number(now.v) || Number(before.d) !== Number(now.d)) return true;
+    }
+    return false;
+  }
+
+  function collectionsOf(groups) {
+    var out = {};
+    (groups || []).forEach(function (group) {
+      out[group] = true;
+    });
+    return out;
   }
 
   /** Версия приложения — её видит администратор в списке устройств. */
@@ -537,7 +612,9 @@
     var changes = collectChanges();
     var deletions = collectDeletions();
     var count = 0;
-    Object.keys(changes).forEach(function (c) { count += changes[c].length; });
+    // настройки синхронизируются всегда и не помечаются принятыми:
+    // в счётчике «в очереди» они висели бы вечно
+    Object.keys(changes).forEach(function (c) { if (c === 'settings') return; count += changes[c].length; });
     Object.keys(deletions).forEach(function (c) { count += deletions[c].length; });
     return count;
   }
@@ -676,8 +753,15 @@
 
   /* ---------- синхронизация ---------- */
 
+  var DEFAULT_PULL_EVERY = 2 * 60 * 60 * 1000;   // 2 часа
+  var CATALOG_EVERY = 10 * 60 * 1000;            // справочники проверяем часто, но дёшево
+  var PUSH_EVERY = 5 * 60 * 1000;                // своё отправляем часто: это записи, не чтения
+  var READ_SOFT_LIMIT = 40000;                   // далее интервалы удваиваются
+  var READ_HARD_LIMIT = 120000;                  // далее автоматические обновления встают
+  var CATALOG_COLLECTIONS = ['products', 'points', 'categories', 'users', 'settings'];
   var quotaUntil = 0;      // до этого времени сервер просил не беспокоить
   var lastUserAction = 0;  // когда пользователь последний раз что-то нажимал
+  var nightTimer = null;   // таймер ночной сверки
 
   async function syncNow(options) {
     options = options || {};
@@ -751,11 +835,22 @@
         Object.keys(deletions).length > 0;
       var knownVersion = cfg.serverVersion || null;
 
-      // Всё, что нам нужно знать, — изменилось ли что-то на сервере.
-      // Пинг читает две строки вместо сотен, поэтому «пустые» опросы почти
-      // ничего не стоят по лимиту D1. Если сервер старый и пинга нет —
-      // просто идём обычной синхронизацией.
-      if (!options.full && knownVersion && !hasLocalChanges && !trimmed) {
+      // ---- режим работы: отправка (записи) или получение (чтения) ----
+      // Записи почти не тратят лимит, чтения — основной расход. Поэтому своё
+      // отправляем часто, а чужое забираем по расписанию.
+      var manual = options.manual === true;
+      var manualPull = manual || options.full === true;
+      var budget = budgetState();
+      var factor = budget.level === 'hard' ? 1 : budget.factor;
+      var pullEvery = cfg.pullEvery;
+      var duePull = pullEvery > 0 && Date.now() - (cfg.lastPullAt || 0) >= pullEvery * factor;
+      var wantPull = manualPull || duePull || options.pull === true || !!options.only;
+      if (!manualPull && budget.level === 'hard') wantPull = false;
+      var pushOnly = !wantPull;
+
+      // Отправка без чтений: сервер принимает данные и ничего не отдаёт.
+      if (pushOnly && !hasLocalChanges && !trimmed) {
+        var pingVersions = null;
         try {
           var reportDevice = Date.now() - (cfg.lastDeviceReport || 0) > 30 * 60 * 1000;
           var pingUrl = '/api/ping';
@@ -764,18 +859,35 @@
               '&v=' + encodeURIComponent(appVersion()) +
               '&p=' + encodeURIComponent(platformName());
           }
-          var ping = await apiRequest(pingUrl, { timeout: 10000 });
+          var ping = await apiRequest(pingUrl, { timeout: 15000 });
           if (reportDevice) saveServerConfig({ lastDeviceReport: Date.now() });
           if (ping && ping.ok) {
-            if (Number(ping.v) === Number(knownVersion.v) && Number(ping.d) === Number(knownVersion.d)) {
-              ensureSyncState().lastSyncAt = Date.now();
-              lastError = null;
-              return { unchanged: true, pulled: 0, pushed: 0 };
-            }
+            pingVersions = ping;
+            noteServerVersions(ping);
           }
         } catch (pingErr) {
           if (pingErr && pingErr.code === 'db-quota') throw pingErr;
-          // пинга нет (старый сервер) или он не ответил — работаем как раньше
+          // пинга нет (старый сервер) или он не ответил — идём обычным путём
+        }
+
+        // Справочники (товар, цена, точка) важнее расписания: продавец не должен
+        // продавать по старой цене. Их тянем сразу — это десятки строк.
+        var catalogIsNew = pingVersions && catalogChanged(cfg.catalogVer, pingVersions.collections);
+        if (catalogIsNew) {
+          options = Object.assign({}, options, { only: CATALOG_COLLECTIONS, pull: true });
+          wantPull = true;
+          pushOnly = false;
+        } else if (pingVersions && Number(pingVersions.v) === Number(knownVersion && knownVersion.v) &&
+            Number(pingVersions.d) === Number(knownVersion && knownVersion.d)) {
+          ensureSyncState().lastSyncAt = Date.now();
+          lastError = null;
+          return { unchanged: true, pulled: 0, pushed: 0 };
+        } else if (pingVersions) {
+          // новое есть, но не критичное: покажем «есть новое» и дождёмся расписания
+          serverHasNew.data = true;
+          ensureSyncState().lastSyncAt = Date.now();
+          lastError = null;
+          return { unchanged: false, pending: true, pulled: 0, pushed: 0 };
         }
       }
 
@@ -789,6 +901,9 @@
         appVersion: appVersion(),
         platform: platformName()
       };
+      if (pushOnly) payload.mode = 'push';
+      if (options.only && options.only.length) payload.only = options.only;
+      if (!pushOnly) payload.versions = true;
 
       var result = await apiRequest('/api/sync', { method: 'POST', body: payload });
 
@@ -822,6 +937,14 @@
       });
 
       var applied = mergeCollections(result.changes, result.deletions);
+      if (!pushOnly) {
+        var patch = { lastPullAt: Date.now() };
+        if (result.collections) patch.catalogVer = result.collections;
+        if (options.only && options.only.length === CATALOG_COLLECTIONS.length) serverHasNew.catalog = false;
+        saveServerConfig(patch);
+        serverHasNew.data = false;
+        addReadRows(applied);
+      }
       // ссылки на снимки подтягиваем следом, понемногу, чтобы не тормозить синхронизацию
       if (applied) setTimeout(function () { pullPhotoLinks(3); }, 800);
 
@@ -887,22 +1010,22 @@
       syncNow({ silent: true, full: true });
     }
 
-    // Опрос подстраивается под сеть и активность: на 2G и на «спящем»
-    // устройстве сервер дёргаем редко, при работе — как раньше.
+    // Опрос подстраивается под сеть и активность. Каждый такой опрос — это
+    // либо отправка своих изменений (записи, дешёво), либо пинг на 2 строки.
+    // Данные с сервера забираются отдельно, по расписанию из настроек.
     function syncInterval() {
       var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
       var type = conn && conn.effectiveType ? String(conn.effectiveType) : '';
-      if (type.indexOf('2g') !== -1) return 600000;          // 10 минут
+      if (type.indexOf('2g') !== -1) return 15 * 60 * 1000;      // 2G — 15 минут
       var idle = Date.now() - lastUserAction > 5 * 60 * 1000;
-      if (idle) return 600000;                                // никто не трогал — 10 минут
-      return 180000;                                          // обычная работа — 3 минуты
+      if (idle) return 15 * 60 * 1000;                            // никто не трогал — 15 минут
+      return PUSH_EVERY;                                          // обычная работа — 5 минут
     }
 
     function tick() {
       if (document.visibilityState !== 'visible' || !isServerConfigured() || !isOnline()) return;
-      var stale = Date.now() - lastFullPull > 30 * 60 * 1000;
-      if (stale) lastFullPull = Date.now();
-      syncNow({ silent: true, full: stale });
+      // решение «отправлять или забирать» принимает syncNow по расписанию
+      syncNow({ silent: true });
     }
 
     // сами себя переносим: интервал пересчитывается после каждого опроса
@@ -914,6 +1037,24 @@
       }, syncInterval());
     }
     schedule();
+
+    // Ночная сверка: один полный снимок в сутки, когда никто не работает.
+    // К утру на всех устройствах гарантированно одинаковые цифры.
+    function scheduleNightly() {
+      var now = new Date();
+      var next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 3, 0, 0, 0);
+      if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1);
+      // разброс до 40 минут, чтобы 20 устройств не ударили в сервер одновременно
+      var delay = next.getTime() - now.getTime() + Math.floor(Math.random() * 40 * 60 * 1000);
+      clearTimeout(nightTimer);
+      nightTimer = setTimeout(function () {
+        if (isServerConfigured() && isOnline()) {
+          syncNow({ silent: true, full: true, pull: true });
+        }
+        scheduleNightly();
+      }, delay);
+    }
+    scheduleNightly();
 
     ['click', 'keydown', 'touchstart'].forEach(function (name) {
       window.addEventListener(name, function () { lastUserAction = Date.now(); }, { passive: true });
@@ -1338,7 +1479,13 @@
       readOnly: cfg.readOnly === true,
       error: lastError,
       quotaPaused: Date.now() < quotaUntil,
-      quotaUntil: quotaUntil
+      quotaUntil: quotaUntil,
+      pullEvery: cfg.pullEvery,
+      lastPullAt: cfg.lastPullAt || 0,
+      readRows: readRowsToday(),
+      readLimit: READ_HARD_LIMIT,
+      budgetLevel: budgetState().level,
+      serverHasNew: { catalog: !!serverHasNew.catalog, data: !!serverHasNew.data }
     };
   }
 
@@ -1506,6 +1653,10 @@
     syncStatus: syncStatus,
     slowNetwork: slowNetwork,
     pullPhotoLinks: pullPhotoLinks,
+    setPullEvery: function (value) {
+      return saveServerConfig({ pullEvery: Math.max(0, Number(value) || 0) });
+    },
+    readRowsToday: readRowsToday,
     photosOff: function () { return photosOff; },
     devices: function () { return apiRequest('/api/devices', { timeout: 20000 }); },
     appVersion: appVersion,

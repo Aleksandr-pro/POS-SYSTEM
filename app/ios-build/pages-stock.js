@@ -6,6 +6,19 @@
   var PAGES = window.PAGES = window.PAGES || {};
   var pageState = { pointId: null, search: '', periodFrom: null, periodTo: null };
 
+  /** Когда данные последний раз забирались с сервера — сверка считается по ним. */
+  function freshnessLabel() {
+    var api = window.POS_API;
+    if (!api) return 'этом устройстве';
+    var st = api.syncStatus();
+    if (!st.configured || !st.lastPullAt) return 'этом устройстве';
+    var time = fmtTime(st.lastPullAt);
+    if (st.serverHasNew && (st.serverHasNew.catalog || st.serverHasNew.data)) {
+      return time + ' (на сервере есть новее — нажмите «Обновить данные»)';
+    }
+    return time;
+  }
+
   function stockData(pointId) {
     return productsForPoint(pointId).map(function (product) {
       var row = stockRow(pointId, product.id);
@@ -465,10 +478,14 @@
               (auditProblems
                 ? 'Продано по чекам и списано со склада должно совпадать. Найдено: ' + audit.sold.length + ' по продажам, ' + audit.balance.length + ' по остаткам.'
                 : 'Продажи, списания и остатки совпадают за ' + fmtDate(parseDayKey(auditFrom)) + ' — ' + fmtDate(parseDayKey(auditTo)) + '.') +
+              ' <span class="tiny muted">данные на ' + freshnessLabel() + '</span>' +
             '</div></div>' +
-            (auditProblems && user.role === 'admin'
-              ? '<button type="button" class="btn btn-secondary btn-sm" id="stockAuditFix">' + icon('check', 15) + ' Исправить</button>'
-              : '') +
+            '<div class="flex gap-8 wrap">' +
+              '<button type="button" class="btn btn-ghost btn-sm" id="stockRefresh">' + icon('sync', 15) + ' Обновить данные</button>' +
+              (auditProblems && user.role === 'admin'
+                ? '<button type="button" class="btn btn-secondary btn-sm" id="stockAuditFix">' + icon('check', 15) + ' Исправить</button>'
+                : '') +
+            '</div>' +
           '</div>' +
           (auditList.length
             ? '<div class="card-body" style="padding-top:0"><ul class="audit-list small">' + auditList.join('') + '</ul>' +
@@ -543,6 +560,18 @@
           tr.style.display = hay.indexOf(q) === -1 ? 'none' : '';
         });
       });
+      var refreshBtn = container.querySelector('#stockRefresh');
+      if (refreshBtn) refreshBtn.addEventListener('click', async function () {
+        var btn = this;
+        btn.disabled = true;
+        var api = window.POS_API;
+        if (api) await api.syncNow({ silent: true, manual: true });
+        btn.disabled = false;
+        toast('Данные обновлены с сервера', 'success', 3000);
+        render();
+        onChanged();
+      });
+
       var auditFixBtn = container.querySelector('#stockAuditFix');
       if (auditFixBtn) auditFixBtn.addEventListener('click', function () {
         confirmDialog({
