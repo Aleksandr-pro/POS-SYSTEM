@@ -3,7 +3,7 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.17',
+  version: '3.6.18',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -1090,8 +1090,17 @@ function stockTrimHistory(row) {
   if (!row || !row.history || row.history.length <= STOCK_HISTORY_LIMIT) return;
   var dropped = row.history.slice(STOCK_HISTORY_LIMIT);
   var sum = 0;
-  for (var i = 0; i < dropped.length; i++) sum += (Number(dropped[i].delta) || 0);
+  var lastAt = Number(row.baseAt) || 0;
+  for (var i = 0; i < dropped.length; i++) {
+    sum += (Number(dropped[i].delta) || 0);
+    var at = Number(dropped[i].at) || 0;
+    if (at > lastAt) lastAt = at;
+  }
   row.baseQty = (Number(row.baseQty) || 0) + sum;
+  // Граница: всё, что старше baseAt, уже сидит в baseQty. Без этой отметки
+  // при слиянии двух устройств (одно обрезало журнал, другое нет) одни и те же
+  // движения считались дважды — и остаток уезжал вниз.
+  row.baseAt = lastAt;
   row.history = row.history.slice(0, STOCK_HISTORY_LIMIT);
 }
 
@@ -1116,6 +1125,17 @@ function migrateStockLedger() {
 /** Записать движение в журнал, не меняя остаток (используется только сверкой). */
 function stockAppendEntry(row, entry) {
   row.history = Array.isArray(row.history) ? row.history : [];
+  if (entry && (entry.saleId || entry.repairDay)) {
+    if (!entry.productId && row.productId) entry.productId = row.productId;
+    // Одна продажа — одно списание по товару. Сверка за один день по одному
+    // товару тоже правит только раз: иначе каждое нажатие «Исправить» списывало
+    // ещё раз, и остаток уползал вниз.
+    var key = stockMoveKey(entry);
+    var dup = row.history.some(function (h) {
+      return h && (h.saleId || h.repairDay) && stockMoveKey(h) === key;
+    });
+    if (dup) return;
+  }
   row.history.unshift(entry);
   stockTrimHistory(row);
 }
@@ -1127,6 +1147,7 @@ function stockAppendEntry(row, entry) {
  */
 function stockApply(pointId, productId, delta, opts) {
   opts = opts || {};
+  if (opts.repairDay && !opts.productId) opts.productId = productId;
   var d = Math.round(Number(delta) || 0);
   if (!d) return null;
   var row = stockRow(pointId, productId);
@@ -1135,6 +1156,24 @@ function stockApply(pointId, productId, delta, opts) {
     DB.stock.push(row);
   }
   if (row.baseQty === undefined) row.baseQty = (Number(row.qty) || 0) - stockLedgerSum(row);
+
+  // Проверяем дубль ДО изменения остатка: иначе повторное применение той же
+  // продажи (или повторная сверка за день) списывало бы второй раз.
+  if (opts.saleId || opts.repairDay) {
+    var probe = {
+      saleId: opts.saleId,
+      repairDay: opts.repairDay,
+      productId: opts.productId || productId,
+      delta: d,
+      kind: opts.kind || 'sale'
+    };
+    var probeKey = stockMoveKey(probe);
+    var already = (row.history || []).some(function (h) {
+      return h && (h.saleId || h.repairDay) && stockMoveKey(h) === probeKey;
+    });
+    if (already) return row;
+  }
+
   row.qty = (Number(row.qty) || 0) + d;
   row.updatedAt = Date.now();
   var entry = {
@@ -1146,6 +1185,7 @@ function stockApply(pointId, productId, delta, opts) {
     by: opts.by || 'Система'
   };
   if (opts.saleId) entry.saleId = opts.saleId;
+  if (opts.repairDay) { entry.repairDay = opts.repairDay; entry.productId = productId; }
   if (opts.supplyId) entry.supplyId = opts.supplyId;
   if (opts.checkId) entry.checkId = opts.checkId;
   stockAppendEntry(row, entry);
@@ -1574,16 +1614,32 @@ function isSaleCancelStockMove(h) {
 
 function stockMoveKey(h) {
   if (!h) return '';
-  if (h.saleId) return 'sale:' + h.saleId + ':' + (Number(h.delta) || 0);
+  // для продажи ключ — «продажа + товар»: повторное применение того же чека
+  // (повторная синхронизация, двойное нажатие) уже не создаст второе списание
+  if (h.saleId) return 'sale:' + h.saleId + ':' + (h.productId || '') + ':' + (Number(h.delta) || 0);
   if (h.supplyId) return 'supply:' + h.supplyId + ':' + (Number(h.delta) || 0);
+  if (h.repairDay) return 'repair:' + (h.productId || '') + ':' + h.repairDay + ':' + (h.kind || '');
   return 'm:' + (Number(h.at) || 0) + ':' + (Number(h.delta) || 0) + ':' + (h.kind || '') + ':' + (h.note || '');
 }
 
 function mergeStockRows(local, incoming) {
-  var base = Math.max(Number(local && local.baseQty) || 0, Number(incoming && incoming.baseQty) || 0);
+  // Чей baseQty главнее: тот, у кого обрезка журнала зашла дальше.
+  // Так движения, уже свёрнутые в baseQty, не считаются второй раз.
+  var localBaseAt = Number(local && local.baseAt) || 0;
+  var incomingBaseAt = Number(incoming && incoming.baseAt) || 0;
+  var base, baseAt;
+  if (localBaseAt >= incomingBaseAt) {
+    base = Number(local && local.baseQty) || 0;
+    baseAt = localBaseAt;
+  } else {
+    base = Number(incoming && incoming.baseQty) || 0;
+    baseAt = incomingBaseAt;
+  }
   var seen = {}, out = [];
   function add(h) {
     if (!h || !h.delta) return;
+    // всё, что не новее границы, уже учтено в baseQty
+    if ((Number(h.at) || 0) <= baseAt) return;
     var k = stockMoveKey(h);
     if (seen[k]) return;
     seen[k] = 1;
@@ -1597,6 +1653,7 @@ function mergeStockRows(local, incoming) {
 
   var row = Object.assign({}, local || {}, incoming || {});
   row.baseQty = base;
+  if (baseAt) row.baseAt = baseAt;
   row.history = out;
   row.qty = base + sum;
   row.updatedAt = Math.max(Number(local && local.updatedAt) || 0, Number(incoming && incoming.updatedAt) || 0);
@@ -1705,6 +1762,8 @@ function stockRepair(opts, actor) {
       qtyAfter: row.qty,          // остаток не трогаем — приводим к нему журнал
       note: 'Сверка: журнал приведён к остатку',
       kind: 'repair',
+      productId: item.productId,
+      repairDay: dayKey(new Date()),
       by: actor ? actor.fullName : 'Система'
     });
     fixed++;
@@ -1717,6 +1776,7 @@ function stockRepair(opts, actor) {
     stockApply(item.pointId, item.productId, -item.diff, {
       kind: 'sale-repair',
       note: note,
+      repairDay: dayKey(new Date()),
       by: actor ? actor.fullName : 'Система'
     });
     adjusted++;
