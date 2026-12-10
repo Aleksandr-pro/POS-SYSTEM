@@ -722,6 +722,35 @@ const PHOTO_KEY_RE = /^p:[a-f0-9]{64}$/;
  * то есть запись тратится только когда появляется новое фото.
  * Если хранилище недоступно, приложение пришлёт снимок внутри записи, как раньше.
  */
+const CATALOG_SET = ['products', 'points', 'categories', 'users', 'settings'];
+
+/**
+ * Версия справочников (товары, точки, сотрудники, настройки) в KV.
+ *
+ * Правка справочника — событие редкое, поэтому версию обновляем только тогда,
+ * когда что-то реально изменилось. Устройство проверяет её одним чтением KV:
+ * строки D1 при этом не тратятся вообще, а изменения видны за секунды.
+ */
+async function bumpCatalogVersion(env) {
+  if (!env || !env.PHOTOS) return null;
+  try {
+    const v = String(nowMs());
+    await env.PHOTOS.put('meta:catalog', v);
+    return v;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function readCatalogVersion(env) {
+  if (!env || !env.PHOTOS) return null;
+  try {
+    return await env.PHOTOS.get('meta:catalog');
+  } catch (e) {
+    return null;
+  }
+}
+
 async function handlePhotoUpload(request, env) {
   if (!env || !env.PHOTOS) {
     return json({ error: 'Хранилище фото не подключено', code: 'photos-off' }, 501);
@@ -815,10 +844,11 @@ async function handlePing(env, actor, url) {
   }
   // версии по коллекциям: устройство видит, изменились ли справочники
   // (товары, цены, точки) отдельно от продаж — и тянет только нужное
+  const catalogVersion = await readCatalogVersion(env);
   const byCollection = url && url.searchParams.get('collections') !== '0'
     ? await catalogVersions(env)
     : null;
-  return json({ ok: true, v: version.v, d: version.d, collections: byCollection, serverTime: nowMs() });
+  return json({ ok: true, v: version.v, d: version.d, catalog: catalogVersion, collections: byCollection, serverTime: nowMs() });
 }
 
 async function handleSync(request, env, actor) {
@@ -937,6 +967,13 @@ async function handleSync(request, env, actor) {
   // Режим «только отправка»: устройство присылает своё, но ничего не забирает.
   // Записи на лимит почти не влияют, а чтения — основной расход, поэтому
   // частые отправки делаются именно так.
+  // справочники изменились → двигаем версию, чтобы другие устройства
+  // увидели это за секунды, не читая базу
+  const touchedCatalog = Object.keys(accepted).some(function (name) {
+    return CATALOG_SET.indexOf(name) !== -1 && (accepted[name] || []).length > 0;
+  });
+  if (touchedCatalog) await bumpCatalogVersion(env);
+
   const pushOnly = body.mode === 'push';
   const only = Array.isArray(body.only)
     ? body.only.filter(function (name) { return COLLECTIONS.indexOf(name) !== -1; }).slice(0, 8)
@@ -1408,6 +1445,16 @@ export default {
         }, 500), request);
       }
       if (!env.JWT_SECRET) return withCors(json({ error: 'Не задан секрет JWT_SECRET' }, 500), request);
+
+      // Версия справочников: одно чтение KV, база не участвует.
+      // По ней устройства узнают о новых сотрудниках и привязках за секунды.
+      if (path === '/api/catalog-version' && request.method === 'GET') {
+        const auth = request.headers.get('Authorization') || '';
+        const token = auth.replace(/^Bearer\s+/i, '');
+        const payload = token ? await verifyToken(token, env.JWT_SECRET) : null;
+        if (!payload) return withCors(json({ error: 'Требуется авторизация' }, 401), request);
+        return withCors(json({ ok: true, v: await readCatalogVersion(env) }), request);
+      }
 
       // Снимок открывается по прямой ссылке — в том числе тегом <img>, который
       // не умеет присылать токен. Адрес — хеш содержимого, то есть неугадываемый.
