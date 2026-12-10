@@ -335,6 +335,77 @@
     return out;
   }
 
+  /* ---------- Справочники: правки уходят сразу и приходят за секунды ---------- */
+
+  var pushSoonTimer = null;
+  var lastCatalogSignature = null;
+  var catalogWatchTimer = null;
+  var lastCatalogVersion = null;
+
+  /** Отпечаток справочников на устройстве: любой признак правки. */
+  function catalogSignature() {
+    if (!DB) return '';              // база ещё не загружена
+    var parts = [];
+    ['users', 'points', 'products', 'categories'].forEach(function (name) {
+      (DB[name] || []).forEach(function (row) {
+        if (!row || !row.id) return;
+        parts.push(row.id + ':' + (row.updatedAt || row.createdAt || 0) + ':' + (row.qty || ''));
+      });
+    });
+    var settings = DB.settings || {};
+    parts.push('s:' + (settings.updatedAt || 0));
+    return parts.join('|');
+  }
+
+  /** Новая привязка товара к точке, сотрудник, пароль, точка — отправляем сразу. */
+  function noteCatalogTouched() {
+    if (!DB) return;
+    var signature = catalogSignature();
+    if (lastCatalogSignature === null) { lastCatalogSignature = signature; return; }
+    if (signature === lastCatalogSignature) return;
+    lastCatalogSignature = signature;
+    if (!isServerConfigured() || !isOnline()) return;
+    // пришли чужие правки — отправлять нечего
+    if (pendingCount() === 0) return;
+    clearTimeout(pushSoonTimer);
+    // короткая пауза: несколько правок подряд уезжают одним пакетом
+    pushSoonTimer = setTimeout(function () {
+      syncNow({ silent: true, push: true, force: true });
+    }, 900);
+  }
+
+  /** Проверка версии справочников на сервере: одно чтение KV, без строк D1. */
+  async function catalogVersionNow() {
+    try {
+      var res = await apiRequest('/api/catalog-version', { timeout: 12000 });
+      return res && res.ok ? String(res.v || '') : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /**
+   * Сторож справочников: пока приложение открыто, раз в 20 секунд смотрим
+   * версию в KV. Дёшево (строки D1 не тратятся), а новый сотрудник, смена
+   * пароля или привязка товара появляются на других устройствах за секунды.
+   */
+  function startCatalogWatch(interval) {
+    if (catalogWatchTimer) clearInterval(catalogWatchTimer);
+    if (!isServerConfigured()) return;
+    lastCatalogVersion = null;
+    catalogWatchTimer = setInterval(async function () {
+      if (document.visibilityState !== 'visible' || !isServerConfigured() || !isOnline()) return;
+      var version = await catalogVersionNow();
+      if (!version) return;
+      if (lastCatalogVersion === null) { lastCatalogVersion = version; return; }
+      if (version === lastCatalogVersion) return;
+      lastCatalogVersion = version;
+      serverHasNew.catalog = true;
+      // справочники изменились — забираем сразу, это десятки строк
+      syncNow({ silent: true, only: CATALOG_COLLECTIONS, pull: true, force: true });
+    }, Math.max(200, Number(interval) || 20000));
+  }
+
   /** Версия приложения — её видит администратор в списке устройств. */
   function appVersion() {
     try { return (typeof APP_CONFIG !== 'undefined' && APP_CONFIG.version) || ''; } catch (e) { return ''; }
@@ -845,7 +916,9 @@
       var pullEvery = cfg.pullEvery;
       var duePull = pullEvery > 0 && Date.now() - (cfg.lastPullAt || 0) >= pullEvery * factor;
       var wantPull = manualPull || duePull || options.pull === true || !!options.only;
-      if (!manualPull && budget.level === 'hard') wantPull = false;
+      if (!manualPull && options.force !== true && budget.level === 'hard') wantPull = false;
+      // отправка своей правки — это записи: забирать данные незачем
+      if (options.push === true) wantPull = false;
       var pushOnly = !wantPull;
 
       // Отправка без чтений: сервер принимает данные и ничего не отдаёт.
@@ -1052,6 +1125,7 @@
           syncNow({ silent: true, full: true, pull: true });
         }
         scheduleNightly();
+    startCatalogWatch();
       }, delay);
     }
     scheduleNightly();
@@ -1635,6 +1709,21 @@
 
   /* ---------- глобальные хуки ---------- */
 
+  // Любая правка справочников (сотрудники, точки, привязки товаров, настройки)
+  // проходит через saveDB. Ловим её здесь, чтобы не трогать каждый обработчик.
+  (function watchCatalogSaves() {
+    var original = window.saveDB;
+    if (typeof original !== 'function' || original.__catalogWrapped) return;
+    var wrapped = function () {
+      var result = original.apply(this, arguments);
+      try { noteCatalogTouched(); } catch (e) { /* отпечаток не критичен */ }
+      return result;
+    };
+    wrapped.__catalogWrapped = true;
+    window.saveDB = wrapped;
+    try { lastCatalogSignature = catalogSignature(); } catch (e) { lastCatalogSignature = null; }
+  })();
+
   window.POS_API = {
     serverConfig: serverConfig,
     saveServerConfig: saveServerConfig,
@@ -1653,6 +1742,9 @@
     syncStatus: syncStatus,
     slowNetwork: slowNetwork,
     pullPhotoLinks: pullPhotoLinks,
+    noteCatalogTouched: noteCatalogTouched,
+    startCatalogWatch: startCatalogWatch,
+    catalogVersionNow: catalogVersionNow,
     setPullEvery: function (value) {
       return saveServerConfig({ pullEvery: Math.max(0, Number(value) || 0) });
     },
