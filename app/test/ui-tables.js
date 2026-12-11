@@ -73,6 +73,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     built.indexOf("pageState.salesPeriod || 'day'") !== -1 && built.indexOf('stockSalesDay') !== -1]);
   results.push(['месяц и год тоже выбираются', built.indexOf('stockSalesMonth') !== -1 && built.indexOf('stockSalesYear') !== -1]);
 
+  results.push(['у продаж точки есть способ оплаты', built.indexOf('paymentLabel(x.payment)') !== -1]);
+  results.push(['чек можно открыть из склада', built.indexOf('data-stock-receipt') !== -1 && built.indexOf('openImageViewer(sale.receipt') !== -1]);
+  results.push(['складские числа считаются за выбранный период',
+    built.indexOf("Продано · ' + esc(salesLabel)") !== -1 && built.indexOf("Поставки · ' + esc(salesLabel)") !== -1]);
+  results.push(['поставки берутся из выбранного периода',
+    built.indexOf('suppliesBetween(salesFromDate, salesToDate') !== -1]);
+
   let bad = 0;
   results.forEach(([n, c]) => { if (!c) bad++; console.log((c ? '  ✓ ' : '  ✗ ') + n); });
   console.log('\n=== Итог: ' + (results.length - bad) + ' успешно, ' + bad + ' с ошибками ===');
