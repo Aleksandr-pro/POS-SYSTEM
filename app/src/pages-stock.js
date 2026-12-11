@@ -4,7 +4,17 @@
 (function () {
   'use strict';
   var PAGES = window.PAGES = window.PAGES || {};
-  var pageState = { pointId: null, search: '', periodFrom: null, periodTo: null, salesPeriod: 'today', salesFrom: null, salesTo: null };
+  var MONTHS_RU = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+  function salesYearOptions(current) {
+    var y = new Date().getFullYear();
+    var out = '';
+    for (var i = 0; i <= 5; i++) {
+      var v = String(y - i);
+      out += '<option value="' + v + '"' + (String(current) === v ? ' selected' : '') + '>' + v + '</option>';
+    }
+    return out;
+  }
+  var pageState = { pointId: null, search: '', periodFrom: null, periodTo: null, salesPeriod: 'day', salesDay: null, salesMonth: null, salesYear: null, salesFrom: null, salesTo: null };
 
   /** Когда данные последний раз забирались с сервера — сверка считается по ним. */
   function freshnessLabel() {
@@ -480,64 +490,78 @@
                 : 'Продажи, списания и остатки совпадают за ' + fmtDate(parseDayKey(auditFrom)) + ' — ' + fmtDate(parseDayKey(auditTo)) + '.') +
               ' <span class="tiny muted">данные на ' + freshnessLabel() + '</span>' +
             '</div></div>' +
-            '<div class="flex gap-8 wrap">' +
-              '<button type="button" class="btn btn-ghost btn-sm" id="stockRefresh">' + icon('sync', 15) + ' Обновить данные</button>' +
-              (auditProblems && user.role === 'admin'
-                ? '<button type="button" class="btn btn-secondary btn-sm" id="stockAuditFix">' + icon('check', 15) + ' Исправить</button>'
-                : '') +
-            '</div>' +
           '</div>' +
-          (auditList.length
-            ? '<div class="card-body" style="padding-top:0"><ul class="audit-list small">' + auditList.join('') + '</ul>' +
-              (user.role !== 'admin' ? '<div class="form-note" style="margin-top:10px">' + icon('info', 15) + '<span>Исправляет администратор: он дополнит журнал движений, чтобы склад совпал с продажами.</span></div>' : '') +
-              '</div>'
-            : '') +
         '</div>';
 
-      // ---- продажи именно этой точки, с тем же выбором периода, что на панели ----
-      var salesPeriod = pageState.salesPeriod || 'today';
+      /* ---- продажи именно этой точки: день / месяц / год / период ---- */
+      var salesPeriod = pageState.salesPeriod || 'day';
       var nowDate = new Date();
-      var salesFromDate, salesToDate;
+      var todayKey = dayKey(nowDate);
+      if (!pageState.salesDay) pageState.salesDay = todayKey;
+      if (!pageState.salesMonth) pageState.salesMonth = todayKey.slice(0, 7);
+      if (!pageState.salesYear) pageState.salesYear = String(nowDate.getFullYear());
+      var salesFromDate, salesToDate, salesLabel;
       if (salesPeriod === 'month') {
-        salesFromDate = new Date(nowDate.getFullYear(), nowDate.getMonth(), 1);
-        salesToDate = endOfDay(nowDate);
+        var mp = pageState.salesMonth.split('-');
+        salesFromDate = new Date(Number(mp[0]), Number(mp[1]) - 1, 1);
+        salesToDate = endOfDay(new Date(Number(mp[0]), Number(mp[1]), 0));
+        salesLabel = MONTHS_RU[Number(mp[1]) - 1] + ' ' + mp[0];
+      } else if (salesPeriod === 'year') {
+        var selYear = Number(pageState.salesYear);
+        salesFromDate = new Date(selYear, 0, 1);
+        salesToDate = endOfDay(new Date(selYear, 11, 31));
+        salesLabel = String(selYear) + ' год';
       } else if (salesPeriod === 'period') {
         salesFromDate = startOfDay(parseDayKey(pageState.salesFrom || dayKey(addDays(nowDate, -29))) || nowDate);
-        salesToDate = endOfDay(parseDayKey(pageState.salesTo || dayKey(nowDate)) || nowDate);
+        salesToDate = endOfDay(parseDayKey(pageState.salesTo || todayKey) || nowDate);
+        salesLabel = fmtDate(salesFromDate) + ' — ' + fmtDate(salesToDate);
       } else {
-        salesFromDate = startOfDay(nowDate);
-        salesToDate = endOfDay(nowDate);
+        salesFromDate = startOfDay(parseDayKey(pageState.salesDay) || nowDate);
+        salesToDate = endOfDay(parseDayKey(pageState.salesDay) || nowDate);
+        salesLabel = pageState.salesDay === todayKey ? 'сегодня' : fmtDate(salesFromDate);
       }
-      var pointSales = salesBetween(salesFromDate, salesToDate, pointId ? { pointId: pointId } : {}).filter(function (s) { return !s.cancelled; })
+      var pointSales = salesBetween(salesFromDate, salesToDate, pointId ? { pointId: pointId } : {})
+        .filter(function (x) { return !x.cancelled; })
         .sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
-      var pointSalesTotal = pointSales.reduce(function (sum, s) { return sum + (Number(s.total) || 0); }, 0);
-      var pointSalesUnits = pointSales.reduce(function (sum, s) {
-        return sum + (s.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
+      var pointSalesTotal = pointSales.reduce(function (sum, x) { return sum + (Number(x.total) || 0); }, 0);
+      var pointSalesUnits = pointSales.reduce(function (sum, x) {
+        return sum + (x.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
       }, 0);
-      var salesRows = pointSales.slice(0, 40).map(function (s) {
-        var items = (s.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
+      var salesRows = pointSales.slice(0, 40).map(function (x) {
+        var units = (x.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
         return '<tr>' +
-          '<td class="cell-main">' + fmtTime(s.createdAt) + ' <span class="cell-sub">' + fmtDateShort(s.createdAt) + '</span></td>' +
-          '<td>' + esc(s.userName || '—') + '</td>' +
-          '<td>' + items + ' шт</td>' +
-          '<td class="cell-main">' + fmtNumber(s.total) + ' ' + APP_CONFIG.currency + '</td>' +
+          '<td class="cell-main">' + fmtTime(x.createdAt) + ' <span class="cell-sub">' + fmtDateShort(x.createdAt) + '</span></td>' +
+          '<td>' + esc(x.userName || '—') + '</td>' +
+          '<td>' + units + ' шт</td>' +
+          '<td class="cell-main">' + fmtNumber(x.total) + ' ' + APP_CONFIG.currency + '</td>' +
           '</tr>';
       }).join('');
+
       var salesCard =
         '<div class="card" style="margin-bottom:16px">' +
           '<div class="card-head" style="padding-bottom:10px">' +
-            '<div><h3>' + icon('cash', 17) + ' Продажи на точке' + (pointId ? ' · ' + esc(pointName(pointId)) : '') + '</h3>' +
-              '<div class="sub">Продано: <b>' + fmtNumber(pointSalesTotal) + ' ' + APP_CONFIG.currency + '</b> · ' +
+            '<div><h3 style="display:flex;align-items:center;gap:8px">' + icon('cash', 17) + ' Продажи на точке' + (pointId ? ' · ' + esc(pointName(pointId)) : '') + '</h3>' +
+              '<div class="sub">' + esc(salesLabel) + ' · продано: <b>' + fmtNumber(pointSalesTotal) + ' ' + APP_CONFIG.currency + '</b> · ' +
                 fmtNumber(pointSalesUnits) + ' шт · чеков: ' + pointSales.length + '</div></div>' +
             '<div class="flex gap-8 wrap">' +
               '<select class="select" id="stockSalesPeriod" style="width:auto;height:36px">' +
-                '<option value="today"' + (salesPeriod === 'today' ? ' selected' : '') + '>Сегодня</option>' +
-                '<option value="month"' + (salesPeriod === 'month' ? ' selected' : '') + '>За месяц</option>' +
-                '<option value="period"' + (salesPeriod === 'period' ? ' selected' : '') + '>За период</option>' +
+                '<option value="day"' + (salesPeriod === 'day' ? ' selected' : '') + '>День</option>' +
+                '<option value="month"' + (salesPeriod === 'month' ? ' selected' : '') + '>Месяц</option>' +
+                '<option value="year"' + (salesPeriod === 'year' ? ' selected' : '') + '>Год</option>' +
+                '<option value="period"' + (salesPeriod === 'period' ? ' selected' : '') + '>Период</option>' +
               '</select>' +
+              (salesPeriod === 'day'
+                ? '<input type="date" class="input" id="stockSalesDay" style="width:auto;height:36px" value="' + esc(pageState.salesDay) + '">'
+                : '') +
+              (salesPeriod === 'month'
+                ? '<input type="month" class="input" id="stockSalesMonth" style="width:auto;height:36px" value="' + esc(pageState.salesMonth) + '">'
+                : '') +
+              (salesPeriod === 'year'
+                ? '<select class="select" id="stockSalesYear" style="width:auto;height:36px">' + salesYearOptions(pageState.salesYear) + '</select>'
+                : '') +
               (salesPeriod === 'period'
                 ? '<input type="date" class="input" id="stockSalesFrom" style="width:auto;height:36px" value="' + esc(pageState.salesFrom || dayKey(addDays(nowDate, -29))) + '">' +
-                  '<input type="date" class="input" id="stockSalesTo" style="width:auto;height:36px" value="' + esc(pageState.salesTo || dayKey(nowDate)) + '">'
+                  '<input type="date" class="input" id="stockSalesTo" style="width:auto;height:36px" value="' + esc(pageState.salesTo || todayKey) + '">'
                 : '') +
             '</div>' +
           '</div>' +
@@ -618,18 +642,15 @@
       var salesPeriodSel = container.querySelector('#stockSalesPeriod');
       if (salesPeriodSel) salesPeriodSel.addEventListener('change', function () {
         pageState.salesPeriod = this.value;
-        if (this.value === 'period' && !pageState.salesFrom) {
-          pageState.salesFrom = dayKey(addDays(new Date(), -29));
-          pageState.salesTo = dayKey(new Date());
-        }
         render();
       });
-      ['stockSalesFrom', 'stockSalesTo'].forEach(function (id) {
-        var field = container.querySelector('#' + id);
+      [['stockSalesDay', 'salesDay'], ['stockSalesMonth', 'salesMonth'], ['stockSalesYear', 'salesYear'],
+       ['stockSalesFrom', 'salesFrom'], ['stockSalesTo', 'salesTo']].forEach(function (pair) {
+        var field = container.querySelector('#' + pair[0]);
         if (!field) return;
         field.addEventListener('change', function () {
-          if (id === 'stockSalesFrom') pageState.salesFrom = this.value;
-          else pageState.salesTo = this.value;
+          if (!this.value) return;
+          pageState[pair[1]] = this.value;
           render();
         });
       });
