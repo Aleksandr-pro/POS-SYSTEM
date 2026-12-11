@@ -45,7 +45,12 @@
       var range = rangeFor(state.period);
 
       var all = (DB.saleChanges || []).slice().sort(function (a, b) { return b.at - a.at; });
+      // продавец видит только свои изменения/отмены, админ — все
+      if (user.role === 'admin' || user.role === 'dev') {
+        if (markChangesSeen()) saveDB();   // значок на разделе гаснет после просмотра
+      }
       var list = all.filter(function (c) {
+        if (user.role === 'seller' && c.userId !== user.id) return false;
         if (c.at < range.from || c.at > range.to) return false;
         if (state.type !== 'all' && c.type !== state.type) return false;
         if (state.pointId !== 'all' && c.pointId !== state.pointId) return false;

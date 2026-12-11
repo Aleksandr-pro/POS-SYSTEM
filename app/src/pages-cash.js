@@ -224,6 +224,7 @@
       var from = Date.now() - SALE_EDIT_WINDOW_MS;
       var list = DB.sales.filter(function (s) {
         if (s.pointId !== pointId || s.createdAt < from) return false;
+        if (user.role === 'seller' && !canSeeSale(user, s)) return false;  // только свои
         if (user.role === 'seller' && !canEditSale(user, s) && !s.cancelled) return false;
         return true;
       }).sort(function (a, b) { return b.createdAt - a.createdAt; });
