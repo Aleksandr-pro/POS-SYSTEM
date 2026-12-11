@@ -30,10 +30,23 @@
   }
 
   function stockData(pointId) {
-    return productsForPoint(pointId).map(function (product) {
+    var list = productsForPoint(pointId).map(function (product) {
       var row = stockRow(pointId, product.id);
       return { product: product, row: row };
-    }).sort(function (a, b) { return a.product.name.localeCompare(b.product.name, 'ru'); });
+    });
+    // Продажа могла уйти на точку, к которой товар не привязан в каталоге, —
+    // тогда строка склада всё равно существует, и её обязательно показываем:
+    // иначе «продали, а на складе не списалось» выглядит как потеря данных.
+    var seen = {};
+    list.forEach(function (x) { seen[x.product.id] = true; });
+    (DB.stock || []).forEach(function (row) {
+      if (!row || row.pointId !== pointId || !row.productId || seen[row.productId]) return;
+      var product = getProduct(row.productId);
+      if (!product) return;
+      seen[row.productId] = true;
+      list.push({ product: product, row: row });
+    });
+    return list.sort(function (a, b) { return a.product.name.localeCompare(b.product.name, 'ru'); });
   }
 
   function stats(pointId) {

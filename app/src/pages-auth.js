@@ -202,13 +202,29 @@
       }
 
       bindServerStrip(root, ctx, function () { ctx.rerender(); });
-      root.querySelector('#goRegister').addEventListener('click', function () { ctx.navigate('register'); });
+      var goRegister = root.querySelector('#goRegister');
+      if (goRegister) {
+        var holder = goRegister.parentNode;
+        if (holder) holder.classList.add('hide');
+      }
 
       form.addEventListener('submit', async function (e) {
         e.preventDefault();
         errorBox.classList.add('hide');
         var username = form.username.value;
         var password = form.password.value;
+        // Свежие сотрудники и их точки — с сервера, до проверки пароля.
+        // Иначе новый сотрудник заходит на устройство, где его записи ещё нет,
+        // и «не видит назначенные точки».
+        try {
+          var api = window.POS_API;
+          if (api && typeof api.isServerConfigured === 'function' && api.isServerConfigured() &&
+              typeof api.syncNow === 'function') {
+            btn.disabled = true;
+            await api.syncNow({ silent: true, only: ['users', 'points'], pull: true, force: true });
+          }
+        } catch (err) { /* без сети — работаем с тем, что есть на устройстве */ }
+        finally { btn.disabled = false; }
         if (!username.trim() || !password) {
           showError('Введите имя пользователя и пароль');
           return;
@@ -289,6 +305,20 @@
 
   PAGES.register = {
     render: function (root, ctx) {
+      // Самостоятельная регистрация закрыта: сотрудников добавляет администратор.
+      root.innerHTML =
+        '<div class="auth">' + artSide() +
+          '<main class="auth-panel">' +
+            '<div class="auth-card" style="text-align:center">' +
+              '<h2 style="margin-bottom:10px">Регистрация закрыта</h2>' +
+              '<p class="muted" style="margin:0 0 18px">Новых сотрудников добавляет администратор в разделе «Сотрудники» и сразу назначает точки. Получите у него имя пользователя и пароль.</p>' +
+              '<button type="button" class="btn btn-primary btn-block" id="backToLogin">Войти</button>' +
+            '</div>' +
+          '</main>' +
+        '</div>';
+      root.querySelector('#backToLogin').addEventListener('click', function () { ctx.navigate('login'); });
+      return;
+      /* прежняя форма регистрации больше не используется */
       var hint = roleHintAfterRegister();
       root.innerHTML =
         '<div class="auth">' +

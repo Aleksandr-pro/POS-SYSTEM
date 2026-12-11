@@ -778,9 +778,30 @@
           applied++;
         } else {
           var localStamp = existing.row.updatedAt || existing.row.createdAt || 0;
+          if (collection === 'users') {
+            // Назначенные точки не должны пропадать: старый экземпляр записи без
+            // точек не затирает назначения, а объединяется с ними.
+            var localPointIds = Array.isArray(existing.row.pointIds) ? existing.row.pointIds.filter(Boolean) : [];
+            var incomingPointIds = Array.isArray(incoming.pointIds) ? incoming.pointIds.filter(Boolean) : [];
+            var unionIds = localPointIds.slice();
+            incomingPointIds.forEach(function (id) { if (unionIds.indexOf(id) === -1) unionIds.push(id); });
+            if (stamp > localStamp) {
+              var mergedUser = Object.assign({}, existing.row, incoming);
+              if (existing.row.pass) mergedUser.pass = existing.row.pass;
+              if (!incomingPointIds.length) mergedUser.pointIds = localPointIds;
+              else mergedUser.pointIds = unionIds;
+              DB[collection][existing.index] = mergedUser;
+              applied++;
+            } else if (unionIds.length !== localPointIds.length) {
+              existing.row.pointIds = unionIds;
+              applied++;
+            }
+            if (!state.versions[collection]) state.versions[collection] = {};
+            state.versions[collection][incoming.id] = Math.max(state.versions[collection][incoming.id] || 0, stamp);
+            return;
+          }
           if (stamp > localStamp) {
             var merged = Object.assign({}, existing.row, incoming);
-            if (collection === 'users' && existing.row.pass) merged.pass = existing.row.pass;
             DB[collection][existing.index] = merged;
             applied++;
           }

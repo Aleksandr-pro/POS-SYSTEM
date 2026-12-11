@@ -1853,6 +1853,16 @@ function deletePoint(pointId) {
 
 /* ---------- Продажи ---------- */
 function createSale(data, actor) {
+  // Точка продажи — ровно та, где продавец пробил чек. Если по какой-то причине
+  // пришла чужая точка, берём его рабочую: списание обязано попасть туда же,
+  // где продажа, иначе на второй точке склад «не списывается».
+  var salePointId = data.pointId;
+  if (actor && actor.role === 'seller' && userPointIds(actor).indexOf(salePointId) === -1) {
+    salePointId = activePointId(actor);
+  }
+  if (!salePointId) salePointId = data.pointId;
+  data = Object.assign({}, data, { pointId: salePointId });
+
   var sale = {
     id: uid(),
     code: shortId(),

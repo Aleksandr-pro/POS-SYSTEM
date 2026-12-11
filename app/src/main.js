@@ -423,15 +423,22 @@
     if (!('serviceWorker' in navigator) || window.Capacitor) return;
     if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
+      // Новая версия встала — обновляем страницу сами, чтобы человек сразу
+      // видел актуальные данные, а не жал «обновить».
       if (window.__swReloaded) return;
       window.__swReloaded = true;
-      toast('Обновление установлено — перезапустите приложение', 'info', 5000);
+      try { location.reload(); } catch (e) {}
     });
-    setInterval(function () {
+    function checkUpdate() {
       navigator.serviceWorker.getRegistration().then(function (reg) {
         if (reg) reg.update().catch(function () {});
       }).catch(function () {});
-    }, 30 * 60 * 1000);
+    }
+    setInterval(checkUpdate, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') checkUpdate();
+    });
+    checkUpdate();
   }
 
   /* ---------- iPhone: страница-инструкция и рамка в браузере ---------- */
