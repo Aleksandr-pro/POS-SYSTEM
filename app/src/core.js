@@ -104,15 +104,9 @@ function fmtMoney(n, withCurrency) {
 }
 
 function fmtCompact(n) {
-  n = Number(n) || 0;
-  var abs = Math.abs(n);
-  if (abs >= 1000000) return (n / 1000000).toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' млн';
-  if (abs >= 10000) return Math.round(n / 1000) + ' тыс';
-  if (abs >= 1000) {
-    var thousands = n / 1000;
-    return thousands.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' тыс';
-  }
-  return String(Math.round(n));
+  // Точные числа, без «тыс» и «млн»: в деньгах округление до тысяч
+  // выглядит как ошибка в учёте, поэтому показываем сумму как есть.
+  return fmtNumber(Math.round(Number(n) || 0));
 }
 
 function fmtNumber(n) {
