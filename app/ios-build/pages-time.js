@@ -257,7 +257,14 @@
       var points = DB.points;
       if (state.pointId !== 'all' && !getPoint(state.pointId)) state.pointId = 'all';
       var entries = DB.time.filter(function (t) { return t.date === state.date; });
+      // В табеле показываем только тех, кто в этот день реально был на работе
+      // (или сейчас в смене). Полный список сотрудников занимает место и время.
+      var workedIds = {};
+      entries.forEach(function (t) {
+        if (t && t.userId && t.arriveAt) workedIds[t.userId] = true;
+      });
       var filteredUsers = DB.users.filter(function (u) {
+        if (!workedIds[u.id]) return false;
         if (state.pointId === 'all') return true;
         return userPointIds(u).indexOf(state.pointId) !== -1;
       }).sort(function (a, b) {

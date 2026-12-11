@@ -284,12 +284,16 @@ textarea.input { height: auto; min-height: 84px; padding: 11px 13px; resize: ver
 .delta.down { color: var(--danger-600); background: var(--danger-soft); }
 .delta.flat { color: var(--muted); background: var(--surface-3); }
 
-.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-wrap { overflow: auto; max-height: 70vh; -webkit-overflow-scrolling: touch; }
+.card-body .table-wrap { max-height: none; }
 table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .tbl thead th {
   text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em;
   color: var(--muted); font-weight: 600; padding: 11px 14px; border-bottom: 1px solid var(--line);
   background: var(--surface-2); white-space: nowrap;
+  /* Шапка «прилипает» внутри своей прокрутки, а не к верху страницы:
+     иначе на планшетах и на компьютере она наезжает на первую строку. */
+  position: sticky; top: 0; z-index: 2;
 }
 .tbl thead th:first-child { border-top-left-radius: 0; }
 .tbl tbody td { padding: 12px 14px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
@@ -1309,7 +1313,7 @@ html[data-theme="dark"] .sync-pill.pending { color: #fbbf24; }
   .stat-value { font-size: 27px; }
   .stat-label { font-size: 13px; }
   .tbl { font-size: 13.5px; }
-  .tbl thead th { position: sticky; top: 68px; z-index: 3; padding: 12px 14px; }
+  .tbl thead th { position: sticky; top: 0; z-index: 2; padding: 12px 14px; }
   .tbl tbody td { padding: 11px 14px; }
   .tbl tbody tr { transition: background .12s ease; }
   .card-body .table-wrap { border-radius: 0 0 16px 16px; }
@@ -3259,7 +3263,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.19',
+  version: '3.6.20',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -12748,7 +12752,7 @@ window.addEventListener('pos:storage-error', function () {
 (function () {
   'use strict';
   var PAGES = window.PAGES = window.PAGES || {};
-  var pageState = { pointId: null, search: '', periodFrom: null, periodTo: null };
+  var pageState = { pointId: null, search: '', periodFrom: null, periodTo: null, salesPeriod: 'today', salesFrom: null, salesTo: null };
 
   /** Когда данные последний раз забирались с сервера — сверка считается по ним. */
   function freshnessLabel() {
@@ -13238,8 +13242,63 @@ window.addEventListener('pos:storage-error', function () {
             : '') +
         '</div>';
 
+      // ---- продажи именно этой точки, с тем же выбором периода, что на панели ----
+      var salesPeriod = pageState.salesPeriod || 'today';
+      var nowDate = new Date();
+      var salesFromDate, salesToDate;
+      if (salesPeriod === 'month') {
+        salesFromDate = new Date(nowDate.getFullYear(), nowDate.getMonth(), 1);
+        salesToDate = endOfDay(nowDate);
+      } else if (salesPeriod === 'period') {
+        salesFromDate = startOfDay(parseDayKey(pageState.salesFrom || dayKey(addDays(nowDate, -29))) || nowDate);
+        salesToDate = endOfDay(parseDayKey(pageState.salesTo || dayKey(nowDate)) || nowDate);
+      } else {
+        salesFromDate = startOfDay(nowDate);
+        salesToDate = endOfDay(nowDate);
+      }
+      var pointSales = salesBetween(salesFromDate, salesToDate, pointId ? { pointId: pointId } : {}).filter(function (s) { return !s.cancelled; })
+        .sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+      var pointSalesTotal = pointSales.reduce(function (sum, s) { return sum + (Number(s.total) || 0); }, 0);
+      var pointSalesUnits = pointSales.reduce(function (sum, s) {
+        return sum + (s.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
+      }, 0);
+      var salesRows = pointSales.slice(0, 40).map(function (s) {
+        var items = (s.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
+        return '<tr>' +
+          '<td class="cell-main">' + fmtTime(s.createdAt) + ' <span class="cell-sub">' + fmtDateShort(s.createdAt) + '</span></td>' +
+          '<td>' + esc(s.userName || '—') + '</td>' +
+          '<td>' + items + ' шт</td>' +
+          '<td class="cell-main">' + fmtNumber(s.total) + ' ' + APP_CONFIG.currency + '</td>' +
+          '</tr>';
+      }).join('');
+      var salesCard =
+        '<div class="card" style="margin-bottom:16px">' +
+          '<div class="card-head" style="padding-bottom:10px">' +
+            '<div><h3>' + icon('cash', 17) + ' Продажи на точке' + (pointId ? ' · ' + esc(pointName(pointId)) : '') + '</h3>' +
+              '<div class="sub">Продано: <b>' + fmtNumber(pointSalesTotal) + ' ' + APP_CONFIG.currency + '</b> · ' +
+                fmtNumber(pointSalesUnits) + ' шт · чеков: ' + pointSales.length + '</div></div>' +
+            '<div class="flex gap-8 wrap">' +
+              '<select class="select" id="stockSalesPeriod" style="width:auto;height:36px">' +
+                '<option value="today"' + (salesPeriod === 'today' ? ' selected' : '') + '>Сегодня</option>' +
+                '<option value="month"' + (salesPeriod === 'month' ? ' selected' : '') + '>За месяц</option>' +
+                '<option value="period"' + (salesPeriod === 'period' ? ' selected' : '') + '>За период</option>' +
+              '</select>' +
+              (salesPeriod === 'period'
+                ? '<input type="date" class="input" id="stockSalesFrom" style="width:auto;height:36px" value="' + esc(pageState.salesFrom || dayKey(addDays(nowDate, -29))) + '">' +
+                  '<input type="date" class="input" id="stockSalesTo" style="width:auto;height:36px" value="' + esc(pageState.salesTo || dayKey(nowDate)) + '">'
+                : '') +
+            '</div>' +
+          '</div>' +
+          (pointSales.length
+            ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Время</th><th>Продавец</th><th>Позиций</th><th>Сумма</th></tr></thead><tbody>' +
+              salesRows + '</tbody></table></div>' +
+              (pointSales.length > 40 ? '<div class="hint" style="padding:10px 16px">Показаны последние 40 чеков. Всего: ' + pointSales.length + '.</div>' : '')
+            : '<div class="card-body"><div class="hint">За выбранный период продаж на этой точке нет.</div></div>') +
+        '</div>';
+
       container.innerHTML =
         auditCard +
+        salesCard +
         '<div class="kpi-inline" style="margin-bottom:16px">' +
           '<div class="kpi-mini"><div class="l">Позиций на учёте</div><div class="v">' + s.positions + ' <span class="tiny muted">из ' + s.products + '</span></div></div>' +
           '<div class="kpi-mini"><div class="l">Всего единиц</div><div class="v">' + fmtNumber(s.total) + ' шт</div></div>' +
@@ -13304,6 +13363,25 @@ window.addEventListener('pos:storage-error', function () {
           tr.style.display = hay.indexOf(q) === -1 ? 'none' : '';
         });
       });
+      var salesPeriodSel = container.querySelector('#stockSalesPeriod');
+      if (salesPeriodSel) salesPeriodSel.addEventListener('change', function () {
+        pageState.salesPeriod = this.value;
+        if (this.value === 'period' && !pageState.salesFrom) {
+          pageState.salesFrom = dayKey(addDays(new Date(), -29));
+          pageState.salesTo = dayKey(new Date());
+        }
+        render();
+      });
+      ['stockSalesFrom', 'stockSalesTo'].forEach(function (id) {
+        var field = container.querySelector('#' + id);
+        if (!field) return;
+        field.addEventListener('change', function () {
+          if (id === 'stockSalesFrom') pageState.salesFrom = this.value;
+          else pageState.salesTo = this.value;
+          render();
+        });
+      });
+
       var refreshBtn = container.querySelector('#stockRefresh');
       if (refreshBtn) refreshBtn.addEventListener('click', async function () {
         var btn = this;
@@ -14872,7 +14950,14 @@ window.addEventListener('pos:storage-error', function () {
       var points = DB.points;
       if (state.pointId !== 'all' && !getPoint(state.pointId)) state.pointId = 'all';
       var entries = DB.time.filter(function (t) { return t.date === state.date; });
+      // В табеле показываем только тех, кто в этот день реально был на работе
+      // (или сейчас в смене). Полный список сотрудников занимает место и время.
+      var workedIds = {};
+      entries.forEach(function (t) {
+        if (t && t.userId && t.arriveAt) workedIds[t.userId] = true;
+      });
       var filteredUsers = DB.users.filter(function (u) {
+        if (!workedIds[u.id]) return false;
         if (state.pointId === 'all') return true;
         return userPointIds(u).indexOf(state.pointId) !== -1;
       }).sort(function (a, b) {
