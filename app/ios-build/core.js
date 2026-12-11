@@ -3,7 +3,7 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.23',
+  version: '3.6.24',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -2110,11 +2110,37 @@ function saleEditLeftMs(sale) {
 function canEditSale(user, sale) {
   if (!user || !sale) return false;
   if (sale.cancelled) return false;
-  if (user.role === 'admin') return true;                 // владелец — без ограничения по времени
+  if (user.role === 'admin' || user.role === 'dev') return true;  // владелец — без ограничения
   if (user.role !== 'seller') return false;
+  // Только своя продажа: чужой чек на своей точке править и отменять нельзя.
+  if (sale.userId !== user.id) return false;
   var allowed = userPointIds(user);
-  if (allowed.indexOf(sale.pointId) === -1) return false;  // только своя точка
+  if (allowed.indexOf(sale.pointId) === -1) return false;  // и только своя точка
   return saleEditLeftMs(sale) > 0;                         // ровно 2 суток
+}
+
+/** Что продавец вообще может видеть из продаж: только свои. */
+function canSeeSale(user, sale) {
+  if (!user || !sale) return false;
+  if (user.role === 'admin' || user.role === 'dev') return true;
+  return sale.userId === user.id;
+}
+
+/** Непрочитанные изменения/отмены — для значка на разделе «Изменения». */
+function unreadChangesCount(user) {
+  if (!user || (user.role !== 'admin' && user.role !== 'dev')) return 0;
+  var seenAt = Number((DB.settings && DB.settings.changesSeenAt) || 0);
+  return (DB.saleChanges || []).filter(function (c) { return c && (c.at || 0) > seenAt; }).length;
+}
+
+function markChangesSeen() {
+  if (!DB.settings) return;
+  var list = DB.saleChanges || [];
+  var last = list.reduce(function (m, c) { return Math.max(m, (c && c.at) || 0); }, 0);
+  if (!last || Number(DB.settings.changesSeenAt || 0) >= last) return false;
+  DB.settings.changesSeenAt = last;
+  DB.settings.updatedAt = Date.now();
+  return true;
 }
 
 function ensureSaleChanges() {

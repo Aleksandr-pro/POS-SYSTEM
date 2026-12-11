@@ -58,6 +58,10 @@
     if (page === 'time' && user.role === 'seller' && !timeEntryFor(user.id)) {
       tail = '<span class="tail" title="Приход не отмечен">!</span>';
     }
+    if (page === 'changes') {
+      var unread = (typeof unreadChangesCount === 'function') ? unreadChangesCount(user) : 0;
+      if (unread) tail = '<span class="tail" title="Новых изменений: ' + unread + '">' + (unread > 99 ? '99+' : unread) + '</span>';
+    }
     return '<button type="button" class="side-item' + (active ? ' active' : '') + '" data-nav="' + page + '" title="' + label + '">' +
       icon(item.icon, 18) + '<span>' + label + '</span>' + tail + '</button>';
   }
