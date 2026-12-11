@@ -47,7 +47,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await wait(1900);
 
   const results = [];
-  const built = html;
+  const built = html + '\n' + fs.readdirSync(__dirname + '/../dist')
+    .filter(f => /\.(js|css)$/.test(f))
+    .map(f => fs.readFileSync(__dirname + '/../dist/' + f, 'utf8')).join('\n');
 
   // 1. шапка таблиц
   results.push(['шапка таблицы не прилипает к верху страницы (нет top: 68px)',
@@ -65,8 +67,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // 3. продажи на точке
   results.push(['на складе есть подраздел «Продажи на точке»', built.indexOf('Продажи на точке') !== -1]);
   results.push(['у продаж точки есть выбор периода', built.indexOf('stockSalesPeriod') !== -1]);
-  results.push(['есть варианты «сегодня», «за месяц», «за период»',
-    built.indexOf('>За месяц<') !== -1 && built.indexOf('>За период<') !== -1]);
+  results.push(['есть выбор дня, месяца и года',
+    built.indexOf('>День<') !== -1 && built.indexOf('>Месяц<') !== -1 && built.indexOf('>Год<') !== -1]);
+  results.push(['по умолчанию открыт текущий день',
+    built.indexOf("pageState.salesPeriod || 'day'") !== -1 && built.indexOf('stockSalesDay') !== -1]);
+  results.push(['месяц и год тоже выбираются', built.indexOf('stockSalesMonth') !== -1 && built.indexOf('stockSalesYear') !== -1]);
 
   let bad = 0;
   results.forEach(([n, c]) => { if (!c) bad++; console.log((c ? '  ✓ ' : '  ✗ ') + n); });
