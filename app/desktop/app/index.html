@@ -285,7 +285,7 @@ textarea.input { height: auto; min-height: 84px; padding: 11px 13px; resize: ver
 .delta.flat { color: var(--muted); background: var(--surface-3); }
 
 .table-wrap { overflow: auto; max-height: 70vh; -webkit-overflow-scrolling: touch; }
-.card-body .table-wrap { max-height: none; }
+.card-body .table-wrap { max-height: 70vh; }
 table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .tbl thead th {
   text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em;
@@ -3265,7 +3265,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.30',
+  version: '3.6.31',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -11110,7 +11110,8 @@ window.addEventListener('pos:storage-error', function () {
               '</div>' +
               '<div class="card-body" style="padding-top:10px">' +
                 (function () {
-                  var recent = stats.sales.slice().sort(function (a, b) { return b.createdAt - a.createdAt; }).slice(0, 7);
+                  // показываем ВСЕ продажи периода, а не первые семь
+                  var recent = stats.sales.slice().sort(function (a, b) { return b.createdAt - a.createdAt; });
                   if (!recent.length) return emptyState('receipt', 'Продаж пока нет', 'Оформите первую продажу в разделе «Касса»', '<button class="btn btn-primary btn-sm" data-go-cash>' + icon('cash', 15) + ' Перейти в кассу</button>');
                   return '<div class="table-wrap"><table class="tbl"><thead><tr>' +
                     '<th>Продавец</th><th>Товары</th><th class="hide-sm">Время</th><th>Оплата</th><th class="text-right">Сумма</th><th></th>' +
@@ -12300,7 +12301,7 @@ window.addEventListener('pos:storage-error', function () {
           return;
         }
         box.innerHTML = '<div class="table-wrap"><table class="tbl"><thead><tr><th>Время</th><th>Продавец</th><th>Состав</th><th>Оплата</th><th class="text-right">Сумма</th><th></th></tr></thead><tbody>' +
-          list.slice(0, 12).map(function (s) {
+          list.map(function (s) {
             var itemsText = (s.items && s.items.length)
               ? (s.items || []).map(function (it) { return it.name + ' ×' + it.qty; }).join(', ')
               : (s.imported ? 'Импорт из старой системы' : '—');
@@ -13479,7 +13480,7 @@ window.addEventListener('pos:storage-error', function () {
       var pointSalesUnits = pointSales.reduce(function (sum, x) {
         return sum + (x.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
       }, 0);
-      var salesRows = pointSales.slice(0, 40).map(function (x) {
+      var salesRows = pointSales.map(function (x) {
         var units = (x.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
         var itemsText = (x.items || []).map(function (it) { return (it.name || (getProduct(it.productId) || {}).name || 'Товар') + ' ×' + Math.abs(Number(it.qty) || 0); }).join(', ');
         return '<tr>' +
@@ -13524,7 +13525,7 @@ window.addEventListener('pos:storage-error', function () {
           (pointSales.length
             ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Время</th><th>Продавец</th><th>Товары</th><th>Оплата</th><th class="text-right">Сумма</th><th></th></tr></thead><tbody>' +
               salesRows + '</tbody></table></div>' +
-              (pointSales.length > 40 ? '<div class="hint" style="padding:10px 16px">Показаны последние 40 чеков. Всего: ' + pointSales.length + '.</div>' : '')
+              ''
             : '<div class="card-body"><div class="hint">За выбранный период продаж на этой точке нет.</div></div>') +
         '</div>';
 

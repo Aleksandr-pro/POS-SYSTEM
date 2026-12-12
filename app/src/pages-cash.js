@@ -953,7 +953,7 @@
           return;
         }
         box.innerHTML = '<div class="table-wrap"><table class="tbl"><thead><tr><th>Время</th><th>Продавец</th><th>Состав</th><th>Оплата</th><th class="text-right">Сумма</th><th></th></tr></thead><tbody>' +
-          list.slice(0, 12).map(function (s) {
+          list.map(function (s) {
             var itemsText = (s.items && s.items.length)
               ? (s.items || []).map(function (it) { return it.name + ' ×' + it.qty; }).join(', ')
               : (s.imported ? 'Импорт из старой системы' : '—');

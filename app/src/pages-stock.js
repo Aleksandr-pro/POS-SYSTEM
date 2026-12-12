@@ -543,7 +543,7 @@
       var pointSalesUnits = pointSales.reduce(function (sum, x) {
         return sum + (x.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
       }, 0);
-      var salesRows = pointSales.slice(0, 40).map(function (x) {
+      var salesRows = pointSales.map(function (x) {
         var units = (x.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
         var itemsText = (x.items || []).map(function (it) { return (it.name || (getProduct(it.productId) || {}).name || 'Товар') + ' ×' + Math.abs(Number(it.qty) || 0); }).join(', ');
         return '<tr>' +
@@ -588,7 +588,7 @@
           (pointSales.length
             ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Время</th><th>Продавец</th><th>Товары</th><th>Оплата</th><th class="text-right">Сумма</th><th></th></tr></thead><tbody>' +
               salesRows + '</tbody></table></div>' +
-              (pointSales.length > 40 ? '<div class="hint" style="padding:10px 16px">Показаны последние 40 чеков. Всего: ' + pointSales.length + '.</div>' : '')
+              ''
             : '<div class="card-body"><div class="hint">За выбранный период продаж на этой точке нет.</div></div>') +
         '</div>';
 
