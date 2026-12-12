@@ -690,7 +690,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .qty-edit-hint { display: inline-flex; align-items: center; margin-left: 5px; color: var(--muted); opacity: .45; vertical-align: middle; }
 .qty-cell:hover .qty-edit-hint { opacity: 1; }
 .qty-inline { width: 92px; height: 34px; padding: 0 8px; text-align: center; font-weight: 700; }
-.stock-qty { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; }
+.stock-qty { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; display: inline-block; white-space: nowrap; }
+.stock-qty-none { font-weight: 600; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.tbl td.qty-cell { white-space: nowrap; vertical-align: middle; }
 .stock-qty.low { color: var(--warning); }
 .stock-qty.zero { color: var(--danger); }
 .stock-qty.neg { color: var(--danger); }
@@ -3263,7 +3265,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.28',
+  version: '3.6.29',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -13316,7 +13318,7 @@ window.addEventListener('pos:storage-error', function () {
             '<div style="min-width:0"><div class="nm truncate">' + esc(p.name) + '</div><div class="un">' + esc(categoryName(p.categoryId)) + ' · ' + fmtMoney(p.price) + '</div></div>' +
           '</div></td>' +
           '<td' + (user.role === 'admin' ? ' data-qty="' + p.id + '" class="qty-cell" title="Нажмите, чтобы изменить остаток"' : '') + '>' +
-            '<span class="stock-qty ' + qtyCls + '">' + (qty === null ? '<span class="badge neutral">не учтён</span>' : qty + ' шт') + '</span>' +
+            '<span class="stock-qty ' + qtyCls + '">' + (qty === null ? '<span class="stock-qty-none">не учтён</span>' : qty + ' шт') + '</span>' +
             (user.role === 'admin' ? '<span class="qty-edit-hint">' + icon('edit', 12) + '</span>' : '') + '</td>' +
           '<td class="hide-sm">' + (row
             ? '<div class="muted small nowrap">' + fmtDateTime(row.updatedAt) + '</div>' +
@@ -18114,6 +18116,26 @@ window.addEventListener('pos:storage-error', function () {
     };
   }
 
+  /**
+   * Касса и склад показывают остатки из своей базы. Если база давно не
+   * обновлялась, продавец видит «нет в наличии» при живом товаре на точке.
+   * При открытии этих разделов забираем свежие остатки (не чаще раза в минуту).
+   */
+  var stockFreshAt = 0;
+  function refreshStockOnOpen(page) {
+    if (page !== 'cash' && page !== 'stock') return;
+    var api = window.POS_API;
+    if (!api || typeof api.syncNow !== 'function' || typeof api.isServerConfigured !== 'function') return;
+    if (!api.isServerConfigured()) return;
+    if (Date.now() - stockFreshAt < 60000) return;
+    stockFreshAt = Date.now();
+    setTimeout(function () {
+      api.syncNow({ silent: true, only: ['stock', 'products', 'supplies'], pull: true, force: true })
+        .then(function () { try { window.dispatchEvent(new Event('hashchange')); } catch (e) {} })
+        .catch(function () {});
+    }, 300);
+  }
+
   function navItemHtml(page, user) {
     var item = NAV[page];
     var label = (page === 'settings' && user.role === 'seller') ? 'Профиль' : item.label;
@@ -18674,6 +18696,7 @@ window.addEventListener('pos:storage-error', function () {
     if (!pageRoot || !activeUser || !activePage) return;
     try {
       PAGES[activePage].render(pageRoot, pageCtx(activeUser, activePage));
+      refreshStockOnOpen(activePage);
       syncExportButton();
     } catch (err) {
       console.error('Ошибка раздела', err);
