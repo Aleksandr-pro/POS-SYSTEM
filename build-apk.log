@@ -24,8 +24,8 @@ android-34-ext8
 + '[' -z /usr/lib/jvm/temurin-25-jdk-amd64 ']'
 + SDK=/usr/local/lib/android/sdk
 + '[' -z '' ']'
-++ sort -V
 ++ ls -d '/usr/local/lib/android/sdk/android-*' /usr/local/lib/android/sdk/build-tools/34.0.0 /usr/local/lib/android/sdk/build-tools/35.0.0 /usr/local/lib/android/sdk/build-tools/35.0.1 /usr/local/lib/android/sdk/build-tools/36.0.0 /usr/local/lib/android/sdk/build-tools/36.1.0 /usr/local/lib/android/sdk/build-tools/37.0.0
+++ sort -V
 ++ tail -1
 ++ true
 + BT=/usr/local/lib/android/sdk/build-tools/37.0.0
@@ -184,7 +184,7 @@ warning: [options] To suppress warnings about obsolete options, use -Xlint:-opti
 + cp /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/base.apk /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/unsigned.apk
 + ls -l /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex
 total 28
--rw-r--r-- 1 runner runner 25184 Dec 12 11:26 classes.dex
+-rw-r--r-- 1 runner runner 25184 Dec 12 11:31 classes.dex
 + '[' '!' -f /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex/classes.dex ']'
 + python3 - /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/unsigned.apk /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex/classes.dex
    classes.dex добавлен, записей: 49
@@ -210,8 +210,8 @@ WARNING: Restricted methods will be blocked in a future release unless native ac
 == 11. Проверка подписи ==
 + python3 - /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.28.apk
    финальная проверка: classes.dex в APK есть, записей 52
-+ head -14
 + /usr/local/lib/android/sdk/build-tools/37.0.0/apksigner verify --verbose --print-certs /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.28.apk
++ head -14
 WARNING: A restricted method in java.lang.System has been called
 WARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/usr/local/lib/android/sdk/build-tools/37.0.0/lib/apksigner.jar)
 WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
@@ -236,7 +236,7 @@ V3.0 Signer: key algorithm: RSA
 + echo 'ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.28.apk'
 ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.28.apk
 + ls -lh /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.28.apk
--rw-r--r-- 1 runner runner 528K Dec 12 11:26 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.28.apk
+-rw-r--r-- 1 runner runner 528K Dec 12 11:31 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.28.apk
 === результат ===
--rw-r--r-- 1 runner runner 528K Dec 12 11:26 app/dist/POS-Kontrol-3.6.28.apk
-5e5c1bec0c043c5e3c71ee77e5eeccb9a17a19dd39b41f4bc3a98953cea631a1  app/dist/POS-Kontrol-3.6.28.apk
+-rw-r--r-- 1 runner runner 528K Dec 12 11:31 app/dist/POS-Kontrol-3.6.28.apk
+0616f44556162aa20e10f51337bd5cc7059a4eabe5569e3b299113c93d01c984  app/dist/POS-Kontrol-3.6.28.apk
