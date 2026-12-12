@@ -2574,16 +2574,33 @@ function userPointIds(user) {
   return list;
 }
 
+/**
+ * Точки сотрудника. Если у продавца по какой-то причине не осталось ни одной
+ * живой точки (запись пришла пустой или точки пересоздали), он НЕ должен
+ * видеть пустой экран — показываем все точки, чтобы данные были доступны.
+ * Это только показ: назначения в базе не меняются.
+ */
 function userPoints(user) {
+  if (user && (user.role === 'admin' || user.role === 'dev')) return DB.points.slice();
   var ids = userPointIds(user);
-  return DB.points.filter(function (p) { return ids.indexOf(p.id) !== -1; });
+  var list = DB.points.filter(function (p) { return ids.indexOf(p.id) !== -1; });
+  if (!list.length && user && user.role === 'seller') return DB.points.slice();
+  return list;
+}
+
+/** Продавцу без назначенных точек разрешаем работать со всеми (только показ). */
+function sellerPointsMissing(user) {
+  if (!user || user.role !== 'seller') return false;
+  var ids = userPointIds(user);
+  return !DB.points.some(function (p) { return ids.indexOf(p.id) !== -1; });
 }
 
 function userHasPoint(user, pointId) {
   if (!pointId) return false;
   if (!user) return false;
   if (user.role === 'admin' || user.role === 'dev') return !!getPoint(pointId);
-  return userPointIds(user).indexOf(pointId) !== -1;
+  if (userPointIds(user).indexOf(pointId) !== -1) return true;
+  return sellerPointsMissing(user) && !!getPoint(pointId);
 }
 
 function activePointId(user) {
@@ -2595,7 +2612,8 @@ function activePointId(user) {
   var ids = userPointIds(user);
   var saved = DB.session && DB.session.pointId;
   if (saved && ids.indexOf(saved) !== -1) return saved;
-  return ids[0] || null;
+  if (ids[0] && getPoint(ids[0])) return ids[0];
+  return DB.points[0] ? DB.points[0].id : null;
 }
 
 function setActivePoint(user, pointId) {
