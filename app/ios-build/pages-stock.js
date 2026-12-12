@@ -449,7 +449,7 @@
             '<div style="min-width:0"><div class="nm truncate">' + esc(p.name) + '</div><div class="un">' + esc(categoryName(p.categoryId)) + ' · ' + fmtMoney(p.price) + '</div></div>' +
           '</div></td>' +
           '<td' + (user.role === 'admin' ? ' data-qty="' + p.id + '" class="qty-cell" title="Нажмите, чтобы изменить остаток"' : '') + '>' +
-            '<span class="stock-qty ' + qtyCls + '">' + (qty === null ? '<span class="badge neutral">не учтён</span>' : qty + ' шт') + '</span>' +
+            '<span class="stock-qty ' + qtyCls + '">' + (qty === null ? '<span class="stock-qty-none">не учтён</span>' : qty + ' шт') + '</span>' +
             (user.role === 'admin' ? '<span class="qty-edit-hint">' + icon('edit', 12) + '</span>' : '') + '</td>' +
           '<td class="hide-sm">' + (row
             ? '<div class="muted small nowrap">' + fmtDateTime(row.updatedAt) + '</div>' +

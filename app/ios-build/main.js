@@ -50,6 +50,26 @@
     };
   }
 
+  /**
+   * Касса и склад показывают остатки из своей базы. Если база давно не
+   * обновлялась, продавец видит «нет в наличии» при живом товаре на точке.
+   * При открытии этих разделов забираем свежие остатки (не чаще раза в минуту).
+   */
+  var stockFreshAt = 0;
+  function refreshStockOnOpen(page) {
+    if (page !== 'cash' && page !== 'stock') return;
+    var api = window.POS_API;
+    if (!api || typeof api.syncNow !== 'function' || typeof api.isServerConfigured !== 'function') return;
+    if (!api.isServerConfigured()) return;
+    if (Date.now() - stockFreshAt < 60000) return;
+    stockFreshAt = Date.now();
+    setTimeout(function () {
+      api.syncNow({ silent: true, only: ['stock', 'products', 'supplies'], pull: true, force: true })
+        .then(function () { try { window.dispatchEvent(new Event('hashchange')); } catch (e) {} })
+        .catch(function () {});
+    }, 300);
+  }
+
   function navItemHtml(page, user) {
     var item = NAV[page];
     var label = (page === 'settings' && user.role === 'seller') ? 'Профиль' : item.label;
@@ -610,6 +630,7 @@
     if (!pageRoot || !activeUser || !activePage) return;
     try {
       PAGES[activePage].render(pageRoot, pageCtx(activeUser, activePage));
+      refreshStockOnOpen(activePage);
       syncExportButton();
     } catch (err) {
       console.error('Ошибка раздела', err);

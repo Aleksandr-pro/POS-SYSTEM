@@ -653,7 +653,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .qty-edit-hint { display: inline-flex; align-items: center; margin-left: 5px; color: var(--muted); opacity: .45; vertical-align: middle; }
 .qty-cell:hover .qty-edit-hint { opacity: 1; }
 .qty-inline { width: 92px; height: 34px; padding: 0 8px; text-align: center; font-weight: 700; }
-.stock-qty { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; }
+.stock-qty { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; display: inline-block; white-space: nowrap; }
+.stock-qty-none { font-weight: 600; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.tbl td.qty-cell { white-space: nowrap; vertical-align: middle; }
 .stock-qty.low { color: var(--warning); }
 .stock-qty.zero { color: var(--danger); }
 .stock-qty.neg { color: var(--danger); }
