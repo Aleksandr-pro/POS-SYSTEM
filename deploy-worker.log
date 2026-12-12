@@ -23,9 +23,9 @@ env.DB (poskontrol)                                              D1 Database
 env.JWT_SECRET ("SML4TNto907sFUakoF9J8OOyOPLlCWFSxaSUq...")      Environment Variable      
 env.INIT_KEY ("poskontrol-init-2026-11-29")                      Environment Variable      
 
-Uploaded pos-system (1.72 sec)
-Deployed pos-system triggers (0.52 sec)
+Uploaded pos-system (1.27 sec)
+Deployed pos-system triggers (0.44 sec)
   https://pos-system.my-tt-accaunt235.workers.dev
-Current Version ID: f4bc91b9-276d-470b-834d-a8f1b9c39410
+Current Version ID: 568301e2-b6ab-4f03-9095-1a1b16cbdd9a
 health: HTTP 200
-{"ok":true,"app":"POS Контроль API","version":"1.0.0","time":1797074765255,"users":29,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health"],"photos":true,"bindings":["DB","INIT_KEY","JWT_SECRET","PHOTOS"]}
+{"ok":true,"app":"POS Контроль API","version":"1.0.0","time":1797074781741,"users":29,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health"],"photos":true,"bindings":["DB","INIT_KEY","JWT_SECRET","PHOTOS"]}
