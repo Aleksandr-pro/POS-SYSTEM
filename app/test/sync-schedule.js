@@ -92,9 +92,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   results.push(['после отправки в очереди пусто', w.POS_API.pendingCount() === 0]);
 
   // ---- 2. пока не время — только пинг ----
+  await wait(1500);   // даём мгновенной отправке правок завершиться
   calls.length = 0;
   await w.POS_API.syncNow({ silent: true });
-  results.push(['не время забирать — только дешёвый пинг', syncCalls().length === 0 && pingCalls().length >= 1]);
+  // полной выборки нет: только пинг и, при смене версии, лёгкие справочники
+  results.push(['не время забирать — только дешёвый пинг',
+    !syncCalls().some(c => c.body && !c.body.only && c.body.mode !== 'push') && pingCalls().length >= 1]);
 
   // ---- 3. изменение справочника забирается сразу ----
   calls.length = 0;

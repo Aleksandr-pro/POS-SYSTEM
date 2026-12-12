@@ -722,7 +722,7 @@ const PHOTO_KEY_RE = /^p:[a-f0-9]{64}$/;
  * то есть запись тратится только когда появляется новое фото.
  * Если хранилище недоступно, приложение пришлёт снимок внутри записи, как раньше.
  */
-const CATALOG_SET = ['products', 'points', 'categories', 'users', 'settings'];
+const CATALOG_SET = ['products', 'points', 'categories', 'users', 'settings', 'supplies', 'stock'];
 
 /**
  * Версия справочников (товары, точки, сотрудники, настройки) в KV.
