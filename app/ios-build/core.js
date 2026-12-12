@@ -3,7 +3,7 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.26',
+  version: '3.6.27',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -2583,12 +2583,11 @@ function userPointIds(user) {
 function userPoints(user) {
   if (user && (user.role === 'admin' || user.role === 'dev')) return DB.points.slice();
   var ids = userPointIds(user);
-  var list = DB.points.filter(function (p) { return ids.indexOf(p.id) !== -1; });
-  if (!list.length && user && user.role === 'seller') return DB.points.slice();
-  return list;
+  // Продавец видит ТОЛЬКО назначенные ему точки. Никаких «покажем все».
+  return DB.points.filter(function (p) { return ids.indexOf(p.id) !== -1; });
 }
 
-/** Продавцу без назначенных точек разрешаем работать со всеми (только показ). */
+/** Продавец без назначенной точки — ему нужно назначение от администратора. */
 function sellerPointsMissing(user) {
   if (!user || user.role !== 'seller') return false;
   var ids = userPointIds(user);
@@ -2599,8 +2598,7 @@ function userHasPoint(user, pointId) {
   if (!pointId) return false;
   if (!user) return false;
   if (user.role === 'admin' || user.role === 'dev') return !!getPoint(pointId);
-  if (userPointIds(user).indexOf(pointId) !== -1) return true;
-  return sellerPointsMissing(user) && !!getPoint(pointId);
+  return userPointIds(user).indexOf(pointId) !== -1;
 }
 
 function activePointId(user) {
@@ -2612,8 +2610,7 @@ function activePointId(user) {
   var ids = userPointIds(user);
   var saved = DB.session && DB.session.pointId;
   if (saved && ids.indexOf(saved) !== -1) return saved;
-  if (ids[0] && getPoint(ids[0])) return ids[0];
-  return DB.points[0] ? DB.points[0].id : null;
+  return ids[0] || null;
 }
 
 function setActivePoint(user, pointId) {

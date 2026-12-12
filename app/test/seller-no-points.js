@@ -43,19 +43,20 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const oldPoint = w.eval("DB.users.find(u => u.id === 'u_y')");
   const admin = w.eval("DB.users.find(u => u.id === 'u_a')");
 
-  results.push(['продавец без точек видит все точки', w.userPoints(noPoints).length === 2]);
+  results.push(['продавец без точек не видит чужих точек', w.userPoints(noPoints).length === 0]);
   results.push(['это распознаётся как «точки не назначены»', w.sellerPointsMissing(noPoints) === true]);
-  results.push(['рабочая точка подставляется', !!w.activePointId(noPoints)]);
-  results.push(['работать с точкой разрешено', w.userHasPoint(noPoints, 'p2') === true]);
+  results.push(['рабочая точка не подставляется', w.activePointId(noPoints) === null]);
+  results.push(['чужая точка недоступна', w.userHasPoint(noPoints, 'p2') === false]);
   results.push(['товары без привязки видны', w.productsForPoint('p1').some(p => p.id === 'pr1')]);
   results.push(['товар с удалённой привязкой остаётся скрытым', !w.productsForPoint('p1').some(p => p.id === 'pr2')]);
   results.push(['товар чужой живой точки не подмешивается', !w.productsForPoint('p1').some(p => p.id === 'pr3')]);
-  results.push(['у продавца со старой точкой тоже видны точки', w.userPoints(oldPoint).length === 2]);
+  results.push(['у продавца со старой точкой — пусто, без чужих точек', w.userPoints(oldPoint).length === 0]);
   results.push(['админ работает как раньше', w.userPoints(admin).length === 2 && w.sellerPointsMissing(admin) === false]);
   results.push(['назначения в базе не переписаны', w.eval("JSON.stringify(DB.users.find(u => u.id === 'u_x').pointIds || [])") === '[]']);
 
   const body = String(w.document.body.textContent || '');
-  results.push(['касса не пустая', body.indexOf('Фигурка') !== -1 || body.indexOf('Керуен') !== -1]);
+  results.push(['вместо пустоты — просьба назначить точку', body.indexOf('Точка не назначена') !== -1]);
+  results.push(['чужие товары в кассе не показаны', body.indexOf('Только Скай') === -1]);
 
   let bad = 0;
   results.forEach(([n, c]) => { if (!c) bad++; console.log((c ? '  ✓ ' : '  ✗ ') + n); });

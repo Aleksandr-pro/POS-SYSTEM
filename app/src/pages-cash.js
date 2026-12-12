@@ -554,8 +554,11 @@
         countEl.textContent = list.length + ' ' + plural(list.length, 'товар', 'товара', 'товаров');
 
         if (!catalog.length) {
-          gridEl.innerHTML = emptyState('package', 'На точке нет товаров',
-            user.role === 'seller' ? 'Товары для вашей точки ещё не добавлены администратором.' : 'Добавьте товары в каталог и назначьте их этой точке.',
+          var needPoint = user.role === 'seller' && typeof sellerPointsMissing === 'function' && sellerPointsMissing(user);
+          gridEl.innerHTML = emptyState('package', needPoint ? 'Точка не назначена' : 'На точке нет товаров',
+            needPoint
+              ? 'Обратитесь к администратору: он назначит вашу точку, после этого появятся товары.'
+              : (user.role === 'seller' ? 'Товары для вашей точки ещё не добавлены администратором.' : 'Добавьте товары в каталог и назначьте их этой точке.'),
             user.role !== 'seller' ? '<button class="btn btn-primary btn-sm" id="cashGoProducts">' + icon('plus', 15) + ' Добавить товар</button>' : '');
           var gp = gridEl.querySelector('#cashGoProducts');
           if (gp) gp.addEventListener('click', function () { ctx.navigate('products'); });
