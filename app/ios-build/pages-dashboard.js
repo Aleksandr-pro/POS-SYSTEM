@@ -199,7 +199,8 @@
               '</div>' +
               '<div class="card-body" style="padding-top:10px">' +
                 (function () {
-                  var recent = stats.sales.slice().sort(function (a, b) { return b.createdAt - a.createdAt; }).slice(0, 7);
+                  // показываем ВСЕ продажи периода, а не первые семь
+                  var recent = stats.sales.slice().sort(function (a, b) { return b.createdAt - a.createdAt; });
                   if (!recent.length) return emptyState('receipt', 'Продаж пока нет', 'Оформите первую продажу в разделе «Касса»', '<button class="btn btn-primary btn-sm" data-go-cash>' + icon('cash', 15) + ' Перейти в кассу</button>');
                   return '<div class="table-wrap"><table class="tbl"><thead><tr>' +
                     '<th>Продавец</th><th>Товары</th><th class="hide-sm">Время</th><th>Оплата</th><th class="text-right">Сумма</th><th></th>' +
