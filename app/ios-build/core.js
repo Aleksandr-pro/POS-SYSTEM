@@ -3,7 +3,7 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.29',
+  version: '3.6.30',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -2664,6 +2664,16 @@ function summarize(from, to, opts) {
   var byMethod = { cash: 0, qr: 0, mixed: 0 };
   var salesCountTotal = null, profitExtra = 0;
 
+  // Дни, где уже есть настоящие чеки: за такие дни агрегированную запись
+  // истории («заглушку») не считаем — иначе день складывается дважды.
+  var daysWithReal = {};
+  sales.forEach(function (s) {
+    if (!isHistoryStub(s)) daysWithReal[dayKey(s.createdAt)] = true;
+  });
+  sales = sales.filter(function (s) {
+    return !(isHistoryStub(s) && daysWithReal[dayKey(s.createdAt)]);
+  });
+
   sales.forEach(function (s) {
     revenue += s.total || 0;
     byMethod[s.payment] = (byMethod[s.payment] || 0) + (s.total || 0);
@@ -2763,6 +2773,60 @@ function summarize(from, to, opts) {
     byMethod: byMethod,
     sales: sales,
     expenseList: expenses
+  };
+}
+
+/**
+ * Проверка выручки «по-честному»: сколько чеков, сколько отменено, сколько
+ * пришло из истории и совпадает ли сумма способов оплаты с итогом.
+ * Ничего не меняет — только считает.
+ */
+function revenueAudit(from, to, opts) {
+  opts = opts || {};
+  var all = DB.sales.filter(function (s) {
+    if (!s || s.createdAt < from || s.createdAt > to) return false;
+    if (opts.pointId && s.pointId !== opts.pointId) return false;
+    return true;
+  });
+  var live = all.filter(function (s) { return !s.cancelled; });
+  var cancelled = all.length - live.length;
+  var daysReal = {};
+  live.forEach(function (s) { if (!isHistoryStub(s)) daysReal[dayKey(s.createdAt)] = true; });
+  var stubs = live.filter(function (s) { return isHistoryStub(s) && !daysReal[dayKey(s.createdAt)]; });
+  var skippedStubs = live.filter(function (s) { return isHistoryStub(s) && daysReal[dayKey(s.createdAt)]; });
+  var real = live.filter(function (s) { return !isHistoryStub(s); });
+  var sumBy = function (list) { return list.reduce(function (n, s) { return n + (Number(s.total) || 0); }, 0); };
+  var counted = real.concat(stubs);
+  var cash = 0, qr = 0, mixed = 0;
+  counted.forEach(function (s) {
+    if (s.payment === 'cash') cash += Number(s.total) || 0;
+    else if (s.payment === 'qr') qr += Number(s.total) || 0;
+    else if (s.payment === 'mixed') mixed += Number(s.total) || 0;
+    else cash += Number(s.total) || 0;
+  });
+  var total = sumBy(counted);
+  var summary = summarize(from, to, opts);
+  return {
+    checks: counted.length,
+    cancelled: cancelled,
+    history: stubs.length,
+    skippedStubs: skippedStubs.length,
+    historySum: sumBy(stubs),
+    realChecks: real.length,
+    realSum: sumBy(real),
+    total: total,
+    byMethod: { cash: cash, qr: qr, mixed: mixed },
+    methodsSum: cash + qr + mixed,
+    methodsMatch: Math.abs((cash + qr + mixed) - total) < 0.01,
+    shown: summary.revenue,
+    shownMatches: Math.abs(summary.revenue - total) < 0.01,
+    diff: summary.revenue - total,
+    averageCheck: counted.length ? total / counted.length : 0,
+    duplicates: (function () {
+      var seen = {}, dup = 0;
+      counted.forEach(function (s) { if (s.id) { if (seen[s.id]) dup++; seen[s.id] = true; } });
+      return dup;
+    })()
   };
 }
 

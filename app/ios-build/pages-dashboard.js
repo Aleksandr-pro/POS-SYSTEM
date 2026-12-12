@@ -57,6 +57,7 @@
       var supplyList = suppliesBetween(range.from, range.to, opts);
       var supplySum = supplyTotals(supplyList);
       var prev = summarize(range.prevFrom, range.prevTo, opts);
+      var audit = revenueAudit(range.from, range.to, opts);
       var points = user.role === 'seller' ? userPoints(user) : DB.points;
       var multiPoint = user.role === 'seller' && points.length > 1;
       var showOnboarding = (user.role === 'admin') && (DB.points.length === 0 || DB.products.length === 0);
@@ -102,7 +103,9 @@
             '<div class="card stat-card">' +
               '<div class="stat-top"><div class="stat-icon indigo">' + icon('cash', 20) + '</div>' + deltaBadge(stats.revenue, prev.revenue) + '</div>' +
               '<div><div class="stat-label">Выручка</div><div class="stat-value">' + fmtMoney(stats.revenue) + '</div></div>' +
-              '<div class="stat-foot">' + stats.salesCount + ' ' + plural(stats.salesCount, 'продажа', 'продажи', 'продаж') + ' за период</div>' +
+              '<div class="stat-foot">' + stats.salesCount + ' ' + plural(stats.salesCount, 'продажа', 'продажи', 'продаж') + ' за период' +
+                (audit.cancelled ? ' · отменено: ' + audit.cancelled : '') +
+                (audit.history ? ' · история: ' + audit.history : '') + '</div>' +
             '</div>' +
             '<div class="card stat-card">' +
               '<div class="stat-top"><div class="stat-icon red">' + icon('wallet', 20) + '</div>' + deltaBadge(stats.expenses, prev.expenses, true) + '</div>' +
