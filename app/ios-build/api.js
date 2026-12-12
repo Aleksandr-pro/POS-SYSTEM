@@ -347,13 +347,25 @@
     if (!DB) return '';              // база ещё не загружена
     var parts = [];
     ['users', 'points', 'products', 'categories'].forEach(function (name) {
-      (DB[name] || []).forEach(function (row) {
-        if (!row || !row.id) return;
-        parts.push(row.id + ':' + (row.updatedAt || row.createdAt || 0) + ':' + (row.qty || ''));
+      var list = DB[name] || [];
+      var stamp = 0;
+      list.forEach(function (row) {
+        if (!row) return;
+        var t = row.updatedAt || row.createdAt || 0;
+        if (t > stamp) stamp = t;
       });
+      parts.push(name.charAt(0) + ':' + list.length + ':' + stamp);
     });
-    var settings = DB.settings || {};
-    parts.push('s:' + (settings.updatedAt || 0));
+    // поставка меняет документы и остатки — оба счётчика в отпечатке
+    var supplies = DB.supplies || [];
+    var supStamp = 0;
+    supplies.forEach(function (row) { if (row) { var t = row.updatedAt || row.createdAt || 0; if (t > supStamp) supStamp = t; } });
+    parts.push('sp:' + supplies.length + ':' + supStamp);
+    var stock = DB.stock || [];
+    var stockStamp = 0;
+    stock.forEach(function (row) { if (row && (row.updatedAt || 0) > stockStamp) stockStamp = row.updatedAt || 0; });
+    parts.push('st:' + stock.length + ':' + stockStamp);
+    parts.push('s:' + ((DB.settings && DB.settings.updatedAt) || 0));
     return parts.join('|');
   }
 
@@ -850,7 +862,8 @@
   var PUSH_EVERY = 5 * 60 * 1000;                // своё отправляем часто: это записи, не чтения
   var READ_SOFT_LIMIT = 40000;                   // далее интервалы удваиваются
   var READ_HARD_LIMIT = 120000;                  // далее автоматические обновления встают
-  var CATALOG_COLLECTIONS = ['products', 'points', 'categories', 'users', 'settings'];
+  // поставки и склад — тоже мгновенно: приход должен быть виден продавцу сразу
+  var CATALOG_COLLECTIONS = ['products', 'points', 'categories', 'users', 'settings', 'supplies', 'stock'];
   var quotaUntil = 0;      // до этого времени сервер просил не беспокоить
   var lastUserAction = 0;  // когда пользователь последний раз что-то нажимал
   var nightTimer = null;   // таймер ночной сверки
@@ -1765,6 +1778,7 @@
     pullPhotoLinks: pullPhotoLinks,
     noteCatalogTouched: noteCatalogTouched,
     startCatalogWatch: startCatalogWatch,
+    catalogSignature: catalogSignature,
     catalogVersionNow: catalogVersionNow,
     setPullEvery: function (value) {
       return saveServerConfig({ pullEvery: Math.max(0, Number(value) || 0) });

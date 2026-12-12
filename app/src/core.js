@@ -474,6 +474,11 @@ function forgetPhoto(collection, row, field) {
 }
 
 function saveDB() {
+  // Любая правка справочников, поставки или склада уходит на сервер сразу:
+  // хук api.js сравнивает отпечаток после записи (продажи его не двигают).
+  if (typeof window !== 'undefined' && window.POS_API && typeof window.POS_API.noteCatalogTouched === 'function') {
+    setTimeout(function () { try { window.POS_API.noteCatalogTouched(); } catch (e) { /* не критично */ } }, 0);
+  }
   if (!STORAGE_AVAILABLE) { LAST_SAVE_ERROR = 0; return; }
   try {
     localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(dbForStorage()));
