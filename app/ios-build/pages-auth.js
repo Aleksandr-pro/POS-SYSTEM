@@ -223,6 +223,14 @@
             btn.disabled = true;
             await api.syncNow({ silent: true, only: ['users', 'points'], pull: true, force: true });
           }
+          // Если на устройстве вообще нет точек или товаров (новый телефон,
+          // повреждённый кэш) — забираем полный снимок, иначе сотрудник увидит
+          // «точка не назначена» при живом назначении.
+          var needFull = !DB || !DB.points || !DB.points.length || !DB.products || !DB.products.length;
+          if (api && typeof api.isServerConfigured === 'function' && api.isServerConfigured() && needFull &&
+              typeof api.syncNow === 'function') {
+            await api.syncNow({ silent: true, full: true, pull: true, force: true });
+          }
         } catch (err) { /* без сети — работаем с тем, что есть на устройстве */ }
         finally { btn.disabled = false; }
         if (!username.trim() || !password) {

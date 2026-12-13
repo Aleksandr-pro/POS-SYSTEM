@@ -3265,7 +3265,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.31',
+  version: '3.6.32',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -10556,6 +10556,14 @@ window.addEventListener('pos:storage-error', function () {
             btn.disabled = true;
             await api.syncNow({ silent: true, only: ['users', 'points'], pull: true, force: true });
           }
+          // Если на устройстве вообще нет точек или товаров (новый телефон,
+          // повреждённый кэш) — забираем полный снимок, иначе сотрудник увидит
+          // «точка не назначена» при живом назначении.
+          var needFull = !DB || !DB.points || !DB.points.length || !DB.products || !DB.products.length;
+          if (api && typeof api.isServerConfigured === 'function' && api.isServerConfigured() && needFull &&
+              typeof api.syncNow === 'function') {
+            await api.syncNow({ silent: true, full: true, pull: true, force: true });
+          }
         } catch (err) { /* без сети — работаем с тем, что есть на устройстве */ }
         finally { btn.disabled = false; }
         if (!username.trim() || !password) {
@@ -11903,11 +11911,28 @@ window.addEventListener('pos:storage-error', function () {
 
         if (!catalog.length) {
           var needPoint = user.role === 'seller' && typeof sellerPointsMissing === 'function' && sellerPointsMissing(user);
+          var diag = 'Точек в системе: ' + DB.points.length + ' · назначено вам: ' + userPointIds(user).length +
+            ' · товаров: ' + DB.products.length;
           gridEl.innerHTML = emptyState('package', needPoint ? 'Точка не назначена' : 'На точке нет товаров',
             needPoint
-              ? 'Обратитесь к администратору: он назначит вашу точку, после этого появятся товары.'
-              : (user.role === 'seller' ? 'Товары для вашей точки ещё не добавлены администратором.' : 'Добавьте товары в каталог и назначьте их этой точке.'),
-            user.role !== 'seller' ? '<button class="btn btn-primary btn-sm" id="cashGoProducts">' + icon('plus', 15) + ' Добавить товар</button>' : '');
+              ? 'Нажмите «Обновить данные» — если не помогло, покажите администратору цифры ниже.'
+              : (user.role === 'seller' ? 'Товары для вашей точки ещё не добавлены администратором.' : 'Добавьте товар в каталог и назначьте его этой точке.'),
+            '<button type="button" class="btn btn-primary btn-sm" id="cashReloadData">' + icon('refresh', 15) + ' Обновить данные</button>' +
+            '<div class="muted small" style="margin-top:10px">' + esc(diag) + '</div>' +
+            (user.role !== 'seller' ? '<button class="btn btn-primary btn-sm" id="cashGoProducts">' + icon('plus', 15) + ' Добавить товар</button>' : ''));
+          var reloadBtn = gridEl.querySelector('#cashReloadData');
+          if (reloadBtn) reloadBtn.addEventListener('click', async function () {
+            reloadBtn.disabled = true;
+            reloadBtn.textContent = 'Обновляю…';
+            try {
+              if (window.POS_API && typeof window.POS_API.syncNow === 'function') {
+                await window.POS_API.syncNow({ silent: true, full: true, pull: true, force: true });
+              }
+            } catch (e) { /* без сети покажем как есть */ }
+            reloadBtn.disabled = false;
+            ctx.rerender();
+          });
+
           var gp = gridEl.querySelector('#cashGoProducts');
           if (gp) gp.addEventListener('click', function () { ctx.navigate('products'); });
           return;
@@ -18197,8 +18222,12 @@ window.addEventListener('pos:storage-error', function () {
     if (!api.isServerConfigured()) return;
     if (Date.now() - stockFreshAt < 60000) return;
     stockFreshAt = Date.now();
+    var emptyBase = !DB || !DB.points || !DB.points.length || !DB.products || !DB.products.length;
     setTimeout(function () {
-      api.syncNow({ silent: true, only: ['stock', 'products', 'supplies'], pull: true, force: true })
+      var options = emptyBase
+        ? { silent: true, full: true, pull: true, force: true }
+        : { silent: true, only: ['stock', 'products', 'supplies'], pull: true, force: true };
+      api.syncNow(options)
         .then(function () { try { window.dispatchEvent(new Event('hashchange')); } catch (e) {} })
         .catch(function () {});
     }, 300);
