@@ -57,6 +57,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const body = String(w.document.body.textContent || '');
   results.push(['вместо пустоты — просьба назначить точку', body.indexOf('Точка не назначена') !== -1]);
   results.push(['чужие товары в кассе не показаны', body.indexOf('Только Скай') === -1]);
+  results.push(['есть кнопка «Обновить данные»', body.indexOf('Обновить данные') !== -1]);
+  results.push(['показана диагностика назначения', body.indexOf('назначено вам') !== -1]);
+  results.push(['вход делает полный снимок при пустой базе',
+    fs.readFileSync(__dirname + '/../dist/index.html', 'utf8').indexOf('full: true, pull: true, force: true') !== -1]);
 
   let bad = 0;
   results.forEach(([n, c]) => { if (!c) bad++; console.log((c ? '  ✓ ' : '  ✗ ') + n); });

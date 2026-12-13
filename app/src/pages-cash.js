@@ -555,11 +555,28 @@
 
         if (!catalog.length) {
           var needPoint = user.role === 'seller' && typeof sellerPointsMissing === 'function' && sellerPointsMissing(user);
+          var diag = 'Точек в системе: ' + DB.points.length + ' · назначено вам: ' + userPointIds(user).length +
+            ' · товаров: ' + DB.products.length;
           gridEl.innerHTML = emptyState('package', needPoint ? 'Точка не назначена' : 'На точке нет товаров',
             needPoint
-              ? 'Обратитесь к администратору: он назначит вашу точку, после этого появятся товары.'
-              : (user.role === 'seller' ? 'Товары для вашей точки ещё не добавлены администратором.' : 'Добавьте товары в каталог и назначьте их этой точке.'),
-            user.role !== 'seller' ? '<button class="btn btn-primary btn-sm" id="cashGoProducts">' + icon('plus', 15) + ' Добавить товар</button>' : '');
+              ? 'Нажмите «Обновить данные» — если не помогло, покажите администратору цифры ниже.'
+              : (user.role === 'seller' ? 'Товары для вашей точки ещё не добавлены администратором.' : 'Добавьте товар в каталог и назначьте его этой точке.'),
+            '<button type="button" class="btn btn-primary btn-sm" id="cashReloadData">' + icon('refresh', 15) + ' Обновить данные</button>' +
+            '<div class="muted small" style="margin-top:10px">' + esc(diag) + '</div>' +
+            (user.role !== 'seller' ? '<button class="btn btn-primary btn-sm" id="cashGoProducts">' + icon('plus', 15) + ' Добавить товар</button>' : ''));
+          var reloadBtn = gridEl.querySelector('#cashReloadData');
+          if (reloadBtn) reloadBtn.addEventListener('click', async function () {
+            reloadBtn.disabled = true;
+            reloadBtn.textContent = 'Обновляю…';
+            try {
+              if (window.POS_API && typeof window.POS_API.syncNow === 'function') {
+                await window.POS_API.syncNow({ silent: true, full: true, pull: true, force: true });
+              }
+            } catch (e) { /* без сети покажем как есть */ }
+            reloadBtn.disabled = false;
+            ctx.rerender();
+          });
+
           var gp = gridEl.querySelector('#cashGoProducts');
           if (gp) gp.addEventListener('click', function () { ctx.navigate('products'); });
           return;

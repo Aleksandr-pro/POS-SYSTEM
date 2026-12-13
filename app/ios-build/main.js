@@ -63,8 +63,12 @@
     if (!api.isServerConfigured()) return;
     if (Date.now() - stockFreshAt < 60000) return;
     stockFreshAt = Date.now();
+    var emptyBase = !DB || !DB.points || !DB.points.length || !DB.products || !DB.products.length;
     setTimeout(function () {
-      api.syncNow({ silent: true, only: ['stock', 'products', 'supplies'], pull: true, force: true })
+      var options = emptyBase
+        ? { silent: true, full: true, pull: true, force: true }
+        : { silent: true, only: ['stock', 'products', 'supplies'], pull: true, force: true };
+      api.syncNow(options)
         .then(function () { try { window.dispatchEvent(new Event('hashchange')); } catch (e) {} })
         .catch(function () {});
     }, 300);
