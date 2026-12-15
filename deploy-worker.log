@@ -23,9 +23,9 @@ env.DB (poskontrol)                                              D1 Database
 env.JWT_SECRET ("SML4TNto907sFUakoF9J8OOyOPLlCWFSxaSUq...")      Environment Variable      
 env.INIT_KEY ("poskontrol-init-2026-11-29")                      Environment Variable      
 
-Uploaded pos-system (2.07 sec)
-Deployed pos-system triggers (0.63 sec)
+Uploaded pos-system (2.21 sec)
+Deployed pos-system triggers (0.86 sec)
   https://pos-system.my-tt-accaunt235.workers.dev
-Current Version ID: 1c615c83-861a-40fb-b563-c5a06097722d
+Current Version ID: e6534b35-3af9-4a8c-bcd0-aed14ae6f95c
 health: HTTP 200
-{"ok":true,"app":"POS Контроль API","version":"1.0.0","time":1797357706144,"users":30,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health"],"photos":true,"bindings":["DB","INIT_KEY","JWT_SECRET","PHOTOS"]}
+{"ok":false,"app":"POS Контроль API","version":"1.0.0","time":1797357722550,"users":-1,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":"D1_ERROR: Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue. See https://developers.cloudflare.com/d1/platform/limits/ for more details.","features":["init","db-alias","health"],"photos":true,"bindings":["DB","INIT_KEY","JWT_SECRET","PHOTOS"]}
