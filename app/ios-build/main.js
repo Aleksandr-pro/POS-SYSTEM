@@ -61,13 +61,13 @@
     var api = window.POS_API;
     if (!api || typeof api.syncNow !== 'function' || typeof api.isServerConfigured !== 'function') return;
     if (!api.isServerConfigured()) return;
-    if (Date.now() - stockFreshAt < 60000) return;
+    if (Date.now() - stockFreshAt < 300000) return;
     stockFreshAt = Date.now();
     var emptyBase = !DB || !DB.points || !DB.points.length || !DB.products || !DB.products.length;
     setTimeout(function () {
       var options = emptyBase
         ? { silent: true, full: true, pull: true, force: true }
-        : { silent: true, only: ['stock', 'products', 'supplies'], pull: true, force: true };
+        : { silent: true, only: ['stock', 'products'], pull: true, force: true };
       api.syncNow(options)
         .then(function () { try { window.dispatchEvent(new Event('hashchange')); } catch (e) {} })
         .catch(function () {});

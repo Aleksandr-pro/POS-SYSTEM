@@ -361,10 +361,8 @@
     var supStamp = 0;
     supplies.forEach(function (row) { if (row) { var t = row.updatedAt || row.createdAt || 0; if (t > supStamp) supStamp = t; } });
     parts.push('sp:' + supplies.length + ':' + supStamp);
-    var stock = DB.stock || [];
-    var stockStamp = 0;
-    stock.forEach(function (row) { if (row && (row.updatedAt || 0) > stockStamp) stockStamp = row.updatedAt || 0; });
-    parts.push('st:' + stock.length + ':' + stockStamp);
+    // Склад намеренно не входит в отпечаток: он меняется от каждой продажи, и
+    // любое такое изменение гнало бы перечитывание данных на всех устройствах.
     parts.push('s:' + ((DB.settings && DB.settings.updatedAt) || 0));
     return parts.join('|');
   }
@@ -405,6 +403,8 @@
     if (catalogWatchTimer) clearInterval(catalogWatchTimer);
     if (!isServerConfigured()) return;
     lastCatalogVersion = null;
+    // раз в минуту: чаще — лишние запросы к серверу и риск упереться в лимит D1
+    var every = Number(interval) > 0 ? Number(interval) : 60000;
     catalogWatchTimer = setInterval(async function () {
       if (document.visibilityState !== 'visible' || !isServerConfigured() || !isOnline()) return;
       var version = await catalogVersionNow();
@@ -415,7 +415,7 @@
       serverHasNew.catalog = true;
       // справочники изменились — забираем сразу, это десятки строк
       syncNow({ silent: true, only: CATALOG_COLLECTIONS, pull: true, force: true });
-    }, Math.max(200, Number(interval) || 20000));
+    }, Math.max(200, every));
   }
 
   /** Версия приложения — её видит администратор в списке устройств. */

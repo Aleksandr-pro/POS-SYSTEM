@@ -61,7 +61,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
   results.push(['поставки в мгновенном канале клиента', built.indexOf("'supplies', 'stock']") !== -1]);
   results.push(['склад в мгновенном канале клиента', /CATALOG_COLLECTIONS = \[[^\]]*'supplies', 'stock'\]/.test(built)]);
-  results.push(['сервер двигает версию при поставке', /CATALOG_SET = \[[^\]]*'supplies', 'stock'\]/.test(worker)]);
+  results.push(['сервер двигает версию при поставке', /CATALOG_SET = \[[^\]]*'supplies'\]/.test(worker)]);
 
   // отпечаток реагирует на поставку и на приход на склад
   const before = w.POS_API.catalogSignature();
@@ -70,7 +70,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   w.eval("DB.stock.push({ id: 'st1', pointId: 'p1', productId: 'pr1', qty: 10, baseQty: 10, updatedAt: Date.now() + 5, history: [] })");
   const afterStock = w.POS_API.catalogSignature();
   results.push(['новая поставка меняет отпечаток', afterSupply !== before]);
-  results.push(['приход на склад меняет отпечаток', afterStock !== afterSupply]);
+  results.push(['склад сам по себе волну не поднимает', afterStock === afterSupply]);
 
   // отправка уходит сразу, с поставками в теле
   await w.POS_API.syncNow({ silent: true, full: true, manual: true });
