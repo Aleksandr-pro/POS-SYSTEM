@@ -3265,7 +3265,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.33',
+  version: '3.6.34',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -12991,6 +12991,32 @@ window.addEventListener('pos:storage-error', function () {
     return time;
   }
 
+  /** Период, выбранный в «Продажах на точке» — по нему считаем и склад. */
+  function stockPeriod() {
+    var period = pageState.salesPeriod || 'day';
+    var now = new Date();
+    var todayKey = dayKey(now);
+    if (!pageState.salesDay) pageState.salesDay = todayKey;
+    if (!pageState.salesMonth) pageState.salesMonth = todayKey.slice(0, 7);
+    if (!pageState.salesYear) pageState.salesYear = String(now.getFullYear());
+    if (period === 'month') {
+      var mp = pageState.salesMonth.split('-');
+      return { from: new Date(Number(mp[0]), Number(mp[1]) - 1, 1).getTime(),
+        to: endOfDay(new Date(Number(mp[0]), Number(mp[1]), 0)), label: MONTHS_RU[Number(mp[1]) - 1] + ' ' + mp[0] };
+    }
+    if (period === 'year') {
+      var y = Number(pageState.salesYear);
+      return { from: new Date(y, 0, 1).getTime(), to: endOfDay(new Date(y, 11, 31)), label: y + ' год' };
+    }
+    if (period === 'period') {
+      var f = parseDayKey(pageState.salesFrom || dayKey(addDays(now, -29))) || now;
+      var t = parseDayKey(pageState.salesTo || todayKey) || now;
+      return { from: startOfDay(f).getTime(), to: endOfDay(t).getTime(), label: fmtDate(f) + ' — ' + fmtDate(t) };
+    }
+    var d = parseDayKey(pageState.salesDay) || now;
+    return { from: startOfDay(d).getTime(), to: endOfDay(d).getTime(), label: pageState.salesDay === todayKey ? 'сегодня' : fmtDate(d) };
+  }
+
   function stockData(pointId) {
     var list = productsForPoint(pointId).map(function (product) {
       var row = stockRow(pointId, product.id);
@@ -13399,9 +13425,19 @@ window.addEventListener('pos:storage-error', function () {
         return;
       }
 
+      var periodInfo = stockPeriod();
       var rowsHtml = data.map(function (item) {
         var p = item.product, row = item.row;
         var qty = row ? row.qty : null;
+        var soldInPeriod = 0, supplyInPeriod = 0, netInPeriod = 0;
+        ((row && row.history) || []).forEach(function (h) {
+          var at = (h && h.at) || 0;
+          if (at < periodInfo.from || at > periodInfo.to) return;
+          var d = Number(h.delta) || 0;
+          netInPeriod += d;
+          if (d < 0) soldInPeriod += -d; else supplyInPeriod += d;
+        });
+        var startQty = qty === null ? null : qty - netInPeriod;
         var qtyCls = qty === null ? '' : (qty < 0 ? 'neg' : (qty === 0 ? 'zero' : (qty <= 5 ? 'low' : '')));
         return '<tr data-stock-row data-name="' + esc(p.name.toLowerCase()) + '" data-cat="' + esc(categoryName(p.categoryId).toLowerCase()) + '">' +
           '<td><div class="user-cell">' +
@@ -13413,6 +13449,9 @@ window.addEventListener('pos:storage-error', function () {
           '<td' + (user.role === 'admin' ? ' data-qty="' + p.id + '" class="qty-cell" title="Нажмите, чтобы изменить остаток"' : '') + '>' +
             '<span class="stock-qty ' + qtyCls + '">' + (qty === null ? '<span class="stock-qty-none">не учтён</span>' : qty + ' шт') + '</span>' +
             (user.role === 'admin' ? '<span class="qty-edit-hint">' + icon('edit', 12) + '</span>' : '') + '</td>' +
+          '<td class="text-right"><span class="stock-qty ' + (soldInPeriod ? '' : 'muted') + '">' + (soldInPeriod ? '−' + fmtNumber(soldInPeriod) : '0') + '</span></td>' +
+          '<td class="text-right"><span class="stock-qty ' + (supplyInPeriod ? '' : 'muted') + '">' + (supplyInPeriod ? '+' + fmtNumber(supplyInPeriod) : '0') + '</span></td>' +
+          '<td class="text-right hide-sm">' + (startQty === null ? '<span class="muted small">—</span>' : fmtNumber(startQty) + ' шт') + '</td>' +
           '<td class="hide-sm">' + (row
             ? '<div class="muted small nowrap">' + fmtDateTime(row.updatedAt) + '</div>' +
               (row.history && row.history[0] ? '<div class="cell-sub truncate" style="max-width:170px" title="' + esc(row.history[0].note) + '">' + esc(row.history[0].note) + '</div>' : '')
@@ -13471,29 +13510,10 @@ window.addEventListener('pos:storage-error', function () {
       var salesPeriod = pageState.salesPeriod || 'day';
       var nowDate = new Date();
       var todayKey = dayKey(nowDate);
-      if (!pageState.salesDay) pageState.salesDay = todayKey;
-      if (!pageState.salesMonth) pageState.salesMonth = todayKey.slice(0, 7);
-      if (!pageState.salesYear) pageState.salesYear = String(nowDate.getFullYear());
-      var salesFromDate, salesToDate, salesLabel;
-      if (salesPeriod === 'month') {
-        var mp = pageState.salesMonth.split('-');
-        salesFromDate = new Date(Number(mp[0]), Number(mp[1]) - 1, 1);
-        salesToDate = endOfDay(new Date(Number(mp[0]), Number(mp[1]), 0));
-        salesLabel = MONTHS_RU[Number(mp[1]) - 1] + ' ' + mp[0];
-      } else if (salesPeriod === 'year') {
-        var selYear = Number(pageState.salesYear);
-        salesFromDate = new Date(selYear, 0, 1);
-        salesToDate = endOfDay(new Date(selYear, 11, 31));
-        salesLabel = String(selYear) + ' год';
-      } else if (salesPeriod === 'period') {
-        salesFromDate = startOfDay(parseDayKey(pageState.salesFrom || dayKey(addDays(nowDate, -29))) || nowDate);
-        salesToDate = endOfDay(parseDayKey(pageState.salesTo || todayKey) || nowDate);
-        salesLabel = fmtDate(salesFromDate) + ' — ' + fmtDate(salesToDate);
-      } else {
-        salesFromDate = startOfDay(parseDayKey(pageState.salesDay) || nowDate);
-        salesToDate = endOfDay(parseDayKey(pageState.salesDay) || nowDate);
-        salesLabel = pageState.salesDay === todayKey ? 'сегодня' : fmtDate(salesFromDate);
-      }
+      var unifiedPeriod = stockPeriod();
+      var salesFromDate = new Date(unifiedPeriod.from);
+      var salesToDate = new Date(unifiedPeriod.to);
+      var salesLabel = unifiedPeriod.label;
       var pointSales = salesBetween(salesFromDate, salesToDate, pointId ? { pointId: pointId } : {})
         .filter(function (x) { return !x.cancelled; })
         .sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
@@ -13585,7 +13605,11 @@ window.addEventListener('pos:storage-error', function () {
           '</div>' +
           '<div class="card-body" style="padding-top:0">' +
             '<div class="table-wrap"><table class="tbl" id="stockTable"><thead><tr>' +
-              '<th>Товар</th><th>Остаток</th><th class="hide-sm">Обновлено</th><th style="width:170px"></th>' +
+              '<th>Товар</th><th class="text-right">Остаток</th>' +
+              '<th class="text-right">Продано · ' + esc(periodInfo.label) + '</th>' +
+              '<th class="text-right">Приход</th>' +
+              '<th class="text-right hide-sm">Было на начало</th>' +
+              '<th class="hide-sm">Обновлено</th><th style="width:170px"></th>' +
             '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
           '</div>' +
         '</div>' +
