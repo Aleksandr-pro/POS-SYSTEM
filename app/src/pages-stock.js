@@ -612,9 +612,62 @@
             : '<div class="card-body"><div class="hint">За выбранный период продаж на этой точке нет.</div></div>') +
         '</div>';
 
+      // ---- финансы точки за тот же период, что и продажи ----
+      var fin = summarize(salesFromDate.getTime(), salesToDate.getTime(), { pointId: pointId });
+      var cashPure = fin.cashPure;
+      var qrPure = fin.qrPure;
+      var financeCard =
+        '<div class="card" style="margin-bottom:16px">' +
+          '<div class="card-head" style="padding-bottom:10px">' +
+            '<div><h3 style="display:flex;align-items:center;gap:8px">' + icon('wallet', 17) + ' Финансы точки' +
+              (pointId ? ' · ' + esc(pointName(pointId)) : '') + '</h3>' +
+              '<div class="sub">' + esc(salesLabel) + ' · чеков: ' + fmtNumber(fin.salesCount) +
+                ' · средний чек: ' + fmtMoney(fin.avgCheck) + '</div></div>' +
+          '</div>' +
+          '<div class="card-body" style="padding-top:0">' +
+            '<div class="kpi-inline">' +
+              '<div class="kpi-mini"><div class="l">Оборот</div><div class="v">' + fmtMoney(fin.revenue) + '</div></div>' +
+              '<div class="kpi-mini"><div class="l">Наличными</div><div class="v">' + fmtMoney(cashPure) + '</div></div>' +
+              '<div class="kpi-mini"><div class="l">Kaspi QR</div><div class="v">' + fmtMoney(qrPure) + '</div></div>' +
+              '<div class="kpi-mini"><div class="l">Смешанная оплата</div><div class="v">' + fmtMoney(fin.mixedTotal) + '</div></div>' +
+            '</div>' +
+            '<div class="table-wrap" style="margin-top:12px;max-height:none">' +
+              '<table class="tbl"><thead><tr>' +
+                '<th>Вид оплаты</th><th class="text-right">Сумма</th><th class="text-right">Чеков</th><th class="text-right hide-sm">Доля</th>' +
+              '</tr></thead><tbody>' +
+                '<tr><td><span class="cell-main">Наличные</span><div class="cell-sub">без смешанных</div></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(cashPure) + '</span></td>' +
+                  '<td class="text-right">' + fmtNumber(fin.sales.filter(function (x) { return x.payment === 'cash'; }).length) + '</td>' +
+                  '<td class="text-right hide-sm">' + (fin.revenue ? Math.round(cashPure / fin.revenue * 100) + '%' : '—') + '</td></tr>' +
+                '<tr><td><span class="cell-main">Kaspi QR</span><div class="cell-sub">без смешанных</div></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(qrPure) + '</span></td>' +
+                  '<td class="text-right">' + fmtNumber(fin.sales.filter(function (x) { return x.payment === 'qr'; }).length) + '</td>' +
+                  '<td class="text-right hide-sm">' + (fin.revenue ? Math.round(qrPure / fin.revenue * 100) + '%' : '—') + '</td></tr>' +
+                '<tr><td><span class="cell-main">Смешанными</span><div class="cell-sub">нал ' + fmtMoney(fin.mixedCash) + ' · QR ' + fmtMoney(fin.mixedQr) + '</div></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(fin.mixedTotal) + '</span></td>' +
+                  '<td class="text-right">' + fmtNumber(fin.mixedCount) + '</td>' +
+                  '<td class="text-right hide-sm">' + (fin.revenue ? Math.round(fin.mixedTotal / fin.revenue * 100) + '%' : '—') + '</td></tr>' +
+                '<tr><td><span class="cell-main">Итого наличными</span><div class="cell-sub">включая долю смешанных</div></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(fin.cashTotal) + '</span></td>' +
+                  '<td class="text-right">—</td><td class="text-right hide-sm">' + (fin.revenue ? Math.round(fin.cashTotal / fin.revenue * 100) + '%' : '—') + '</td></tr>' +
+                '<tr><td><span class="cell-main">Итого Kaspi QR</span><div class="cell-sub">включая долю смешанных</div></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(fin.qrTotal) + '</span></td>' +
+                  '<td class="text-right">—</td><td class="text-right hide-sm">' + (fin.revenue ? Math.round(fin.qrTotal / fin.revenue * 100) + '%' : '—') + '</td></tr>' +
+                '<tr><td><span class="cell-main">Расходы</span></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(fin.expenses) + '</span></td>' +
+                  '<td class="text-right">' + fmtNumber(fin.expenseList.length) + '</td><td class="text-right hide-sm">—</td></tr>' +
+                '<tr><td><span class="cell-main">Прибыль</span><div class="cell-sub">оборот минус расходы</div></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(fin.profit) + '</span></td>' +
+                  '<td class="text-right">—</td><td class="text-right hide-sm">—</td></tr>' +
+              '</tbody></table>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
       container.innerHTML =
         auditCard +
         salesCard +
+        financeCard +
         '<div class="kpi-inline" style="margin-bottom:16px">' +
           '<div class="kpi-mini"><div class="l">Остаток сейчас · ' + fmtNumber(s.total) + ' шт</div><div class="v">' + s.positions + ' <span class="tiny muted">поз. из ' + s.products + '</span></div></div>' +
           '<div class="kpi-mini"><div class="l">Продано · ' + esc(salesLabel) + '</div><div class="v">' + fmtNumber(periodSoldUnits) + ' <span class="tiny muted">шт · ' + fmtNumber(pointSalesTotal) + ' ' + APP_CONFIG.currency + '</span></div></div>' +
