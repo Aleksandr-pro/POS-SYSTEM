@@ -3265,7 +3265,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.32',
+  version: '3.6.33',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
@@ -8172,10 +8172,8 @@ if (typeof module !== 'undefined' && module.exports) {
     var supStamp = 0;
     supplies.forEach(function (row) { if (row) { var t = row.updatedAt || row.createdAt || 0; if (t > supStamp) supStamp = t; } });
     parts.push('sp:' + supplies.length + ':' + supStamp);
-    var stock = DB.stock || [];
-    var stockStamp = 0;
-    stock.forEach(function (row) { if (row && (row.updatedAt || 0) > stockStamp) stockStamp = row.updatedAt || 0; });
-    parts.push('st:' + stock.length + ':' + stockStamp);
+    // Склад намеренно не входит в отпечаток: он меняется от каждой продажи, и
+    // любое такое изменение гнало бы перечитывание данных на всех устройствах.
     parts.push('s:' + ((DB.settings && DB.settings.updatedAt) || 0));
     return parts.join('|');
   }
@@ -8216,6 +8214,8 @@ if (typeof module !== 'undefined' && module.exports) {
     if (catalogWatchTimer) clearInterval(catalogWatchTimer);
     if (!isServerConfigured()) return;
     lastCatalogVersion = null;
+    // раз в минуту: чаще — лишние запросы к серверу и риск упереться в лимит D1
+    var every = Number(interval) > 0 ? Number(interval) : 60000;
     catalogWatchTimer = setInterval(async function () {
       if (document.visibilityState !== 'visible' || !isServerConfigured() || !isOnline()) return;
       var version = await catalogVersionNow();
@@ -8226,7 +8226,7 @@ if (typeof module !== 'undefined' && module.exports) {
       serverHasNew.catalog = true;
       // справочники изменились — забираем сразу, это десятки строк
       syncNow({ silent: true, only: CATALOG_COLLECTIONS, pull: true, force: true });
-    }, Math.max(200, Number(interval) || 20000));
+    }, Math.max(200, every));
   }
 
   /** Версия приложения — её видит администратор в списке устройств. */
@@ -18220,13 +18220,13 @@ window.addEventListener('pos:storage-error', function () {
     var api = window.POS_API;
     if (!api || typeof api.syncNow !== 'function' || typeof api.isServerConfigured !== 'function') return;
     if (!api.isServerConfigured()) return;
-    if (Date.now() - stockFreshAt < 60000) return;
+    if (Date.now() - stockFreshAt < 300000) return;
     stockFreshAt = Date.now();
     var emptyBase = !DB || !DB.points || !DB.points.length || !DB.products || !DB.products.length;
     setTimeout(function () {
       var options = emptyBase
         ? { silent: true, full: true, pull: true, force: true }
-        : { silent: true, only: ['stock', 'products', 'supplies'], pull: true, force: true };
+        : { silent: true, only: ['stock', 'products'], pull: true, force: true };
       api.syncNow(options)
         .then(function () { try { window.dispatchEvent(new Event('hashchange')); } catch (e) {} })
         .catch(function () {});

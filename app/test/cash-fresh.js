@@ -58,8 +58,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const stockCall = calls.find(c => c.path === '/api/sync' && c.body && c.body.only);
   results.push(['касса сама забирает остатки', !!stockCall && stockCall.body.only.indexOf('stock') !== -1]);
   results.push(['и только нужное — без продаж', !!stockCall && stockCall.body.only.indexOf('sales') === -1]);
-  results.push(['товары и поставки тоже в запросе', !!stockCall &&
-    stockCall.body.only.indexOf('products') !== -1 && stockCall.body.only.indexOf('supplies') !== -1]);
+  results.push(['товары тоже в запросе, поставки — нет (экономим чтения)', !!stockCall &&
+    stockCall.body.only.indexOf('products') !== -1 && stockCall.body.only.indexOf('supplies') === -1]);
   results.push(['остаток после обновления применён', w.eval("(DB.stock.find(r => r.productId === 'pr1') || {}).qty") === 46]);
   results.push(['в кассе доступно 46, а не ноль',
     w.eval("(typeof availableStock === 'function' ? availableStock('p1','pr1') : DB.stock.find(r => r.productId==='pr1').qty)") === 46]);
@@ -68,7 +68,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     .filter(f => /\.(js|css)$/.test(f)).map(f => fs.readFileSync(__dirname + '/../dist/' + f, 'utf8')).join('\n');
   results.push(['«не учтён» больше не отдельным бейджем', built.indexOf("stock-qty-none") !== -1]);
   results.push(['ячейка количества не переносится', built.indexOf('td.qty-cell { white-space: nowrap') !== -1]);
-  results.push(['обновление не чаще раза в минуту', built.indexOf('Date.now() - stockFreshAt < 60000') !== -1]);
+  results.push(['обновление не чаще раза в 5 минут', built.indexOf('Date.now() - stockFreshAt < 300000') !== -1]);
 
   let bad = 0;
   results.forEach(([n, c]) => { if (!c) bad++; console.log((c ? '  ✓ ' : '  ✗ ') + n); });
