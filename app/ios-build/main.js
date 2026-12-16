@@ -56,6 +56,26 @@
    * При открытии этих разделов забираем свежие остатки (не чаще раза в минуту).
    */
   var stockFreshAt = 0;
+  var salesFreshAt = 0;
+  /**
+   * Отчёты (панель, аналитика, изменения) не должны показывать вчерашнюю
+   * картину: при открытии подтягиваем новые продажи с сервера, если прошло
+   * больше 3 минут. Запрос инкрементальный — читаются только новые строки.
+   */
+  function refreshSalesOnOpen(page) {
+    if (page !== 'dashboard' && page !== 'analytics' && page !== 'changes') return;
+    var api = window.POS_API;
+    if (!api || typeof api.syncNow !== 'function' || typeof api.isServerConfigured !== 'function') return;
+    if (!api.isServerConfigured()) return;
+    if (Date.now() - salesFreshAt < 180000) return;
+    salesFreshAt = Date.now();
+    setTimeout(function () {
+      api.syncNow({ silent: true, only: ['sales', 'saleChanges', 'expenses', 'time'], pull: true })
+        .then(function () { try { window.dispatchEvent(new Event('hashchange')); } catch (e) {} })
+        .catch(function () {});
+    }, 300);
+  }
+
   function refreshStockOnOpen(page) {
     if (page !== 'cash' && page !== 'stock') return;
     var api = window.POS_API;
@@ -634,7 +654,6 @@
     if (!pageRoot || !activeUser || !activePage) return;
     try {
       PAGES[activePage].render(pageRoot, pageCtx(activeUser, activePage));
-      refreshStockOnOpen(activePage);
       syncExportButton();
     } catch (err) {
       console.error('Ошибка раздела', err);
@@ -647,6 +666,8 @@
       var reload = pageRoot.querySelector('#errReload');
       if (reload) reload.addEventListener('click', function () { location.reload(); });
     }
+    // свежесть данных не зависит от того, как отрисовалась страница
+    try { refreshStockOnOpen(activePage); refreshSalesOnOpen(activePage); } catch (e) { /* не критично */ }
   }
 
   function renderApp(page, user) {
