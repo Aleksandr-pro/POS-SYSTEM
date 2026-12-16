@@ -40,6 +40,7 @@
           '<div class="page-head">' +
             '<div><h1>Помощь и документация</h1><div class="sub">Интерактивное руководство по работе с POS-системой · версия ' + APP_CONFIG.version + '</div></div>' +
             '<div class="page-actions">' +
+              '<button type="button" class="btn btn-secondary" id="helpCheck">' + icon('shield', 16) + ' Проверка</button>' +
               '<button type="button" class="btn btn-secondary" id="helpSettings">' + icon('sliders', 16) + ' Настройки</button>' +
               '<button type="button" class="btn btn-primary" id="helpGo">' + icon('grid', 16) + ' Перейти к панели</button>' +
             '</div>' +
@@ -340,6 +341,8 @@
         });
       });
       root.querySelector('#helpGo').addEventListener('click', function () { ctx.navigate(homePage); });
+      var helpCheckBtn = root.querySelector('#helpCheck');
+      if (helpCheckBtn) helpCheckBtn.addEventListener('click', function () { ctx.navigate('check'); });
       root.querySelector('#helpSettings').addEventListener('click', function () { ctx.navigate('settings'); });
       root.querySelector('#helpStart').addEventListener('click', function () {
         var section = root.querySelector('#sec-start');

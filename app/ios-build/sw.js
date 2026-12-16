@@ -1,14 +1,16 @@
 /* POS Контроль — service worker: офлайн-кеш оболочки приложения (в т.ч. для iOS) */
-var CACHE_NAME = 'pos-kontrol-v3.6.36';
+var CACHE_NAME = 'pos-kontrol-v3.6.37';
 var ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './safety.js',
   './xlsx.js',
   './import-data.js',
   './photo-store.js',
   './core.js',
   './api.js',
+  './selfcheck.js',
   './ui.js',
   './pages-auth.js',
   './pages-dashboard.js',
@@ -23,6 +25,7 @@ var ASSETS = [
   './pages-help.js',
   './server-audit.js',
   './pages-settings.js',
+  './pages-check.js',
   './main.js',
   './sw.js',
   './manifest.json',

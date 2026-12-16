@@ -15,6 +15,7 @@
     manual: { label: 'Ручные продажи', icon: 'edit' },
     changes: { label: 'Изменения', icon: 'history' },
     help: { label: 'Помощь', icon: 'book' },
+    check: { label: 'Проверка', icon: 'shield' },
     settings: { label: 'Настройки', icon: 'sliders' }
   };
   var WORK_ORDER = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'manual', 'changes'];
@@ -112,9 +113,9 @@
 
   function shellHtml(user, page) {
     var workItems = WORK_ORDER.filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
-    var systemItems = ['help', 'settings'].filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
+    var systemItems = ['help', 'check', 'settings'].filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
 
-    var shortNav = WORK_ORDER.concat(['help', 'settings']).filter(function (p) { return canAccess(user, p); }).slice(0, 4);
+    var shortNav = WORK_ORDER.concat(['help', 'check', 'settings']).filter(function (p) { return canAccess(user, p); }).slice(0, 4);
     var bottomItems = shortNav.map(function (p) {
       var label = (p === 'settings' && user.role === 'seller') ? 'Профиль' : NAV[p].label;
       return '<button type="button" class="bn-item' + (activePage === p ? ' active' : '') + '" data-nav="' + p + '">' +
@@ -731,6 +732,24 @@
 
   function boot() {
     initCore();
+    // Резервная копия базы в IndexedDB: если хранилище браузера очистили,
+    // оно переполнилось или файл базы испорчен — берём данные из копии,
+    // а не начинаем с пустой таблицы.
+    var afterStorage = function (info) {
+      if (info && info.source === 'mirror') {
+        initCore();     // миграции и проверки уже на восстановленных данных
+        toast('Данные восстановлены из резервной копии на устройстве', 'info', 7000);
+      }
+      startApp();
+    };
+    if (typeof restoreDBFromMirror === 'function') {
+      restoreDBFromMirror().then(afterStorage).catch(function () { afterStorage(null); });
+    } else {
+      afterStorage(null);
+    }
+  }
+
+  function startApp() {
     applyTheme();
     // фотографии живут в IndexedDB: возвращаем их в память до отрисовки,
     // чтобы картинки были на месте с первого кадра
@@ -762,6 +781,15 @@
         }
       });
       window.addEventListener('pos:sync-error', function () { refreshCloudPill(); });
+
+      // Сбой в приложении: не пугаем, но и не молчим — говорим, что данные целы,
+      // и куда смотреть. Подробности уже записаны в «Проверку».
+      var lastErrorToast = 0;
+      window.addEventListener('pos:app-error', function () {
+        if (Date.now() - lastErrorToast < 5 * 60000) return;
+        lastErrorToast = Date.now();
+        toast('Был сбой, но данные целы. Подробности — в разделе «Проверка»', 'warn', 8000);
+      });
 
       // после каждой синхронизации админ заново проверяет привязку товаров к точкам:
       // если товар пришёл со ссылкой на удалённую точку, он иначе исчезнет у продавцов

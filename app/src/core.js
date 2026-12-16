@@ -6,8 +6,11 @@ var APP_CONFIG = {
   version: '3.6.2',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
-  receiptTtlDays: 7,
-  expenseTtlDays: 7,
+  /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
+     7 дней — это была потеря старых данных. Теперь ничего не удаляем:
+     история хранится на устройстве и на сервере целиком. */
+  receiptTtlDays: 36500,
+  expenseTtlDays: 36500,
   /* Сервер синхронизации по умолчанию — встроен в сборку,
      чтобы никто не вводил адрес вручную. Меняется в настройках при необходимости. */
   serverUrl: 'https://pos-system.my-tt-accaunt235.workers.dev'
@@ -283,9 +286,11 @@ function paymentBadgeClass(p) {
 }
 
 var PERMISSIONS = {
-  admin: { dashboard: true, cash: true, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, settings: true },
-  dev: { dashboard: true, cash: false, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, settings: true },
-  seller: { dashboard: false, cash: true, products: false, stock: true, points: false, time: false, analytics: false, manual: false, changes: false, help: false, settings: true }
+  // check — раздел «Проверка»: у продавца тоже, чтобы он сам видел состояние
+  // данных и отправки и не писал «не работает» без деталей
+  admin: { dashboard: true, cash: true, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, check: true, settings: true },
+  dev: { dashboard: true, cash: false, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, check: true, settings: true },
+  seller: { dashboard: false, cash: true, products: false, stock: true, points: false, time: false, analytics: false, manual: false, changes: false, help: false, check: true, settings: true }
 };
 
 function canAccess(user, page) {
@@ -327,6 +332,34 @@ function defaultDB() {
   };
 }
 
+/* ---------- Защита данных: резервная копия базы в IndexedDB ----------
+   localStorage тесный (≈5 МБ) и легко очищается. Поэтому на каждое
+   сохранение кладём ту же базу в IndexedDB (там сотни мегабайт) и при
+   запуске берём более свежую копию. Пустая база поверх живой не пишется
+   никогда: пока резерв не проверен, сохранять запрещено. */
+var MIRROR_KEY = 'db:main';
+var MIRROR_EVERY = 5000;
+var DB_SOURCE = 'local';        // local | mirror | new | broken
+var DB_NEEDS_MIRROR = false;    // базу не прочитали — ждём резерв, спасать нечем
+var MIRROR_SAVED_AT = 0;        // когда резерв реально записан
+var MIRROR_ERROR_AT = 0;        // когда резерв не записался
+var BROKEN_COPY_AT = 0;         // когда отложили испорченный файл базы
+var mirrorTimer = null;
+var mirrorPayload = null;
+
+function mirrorSupported() {
+  return !!(window.PosPhotos && window.PosPhotos.supported);
+}
+
+/** Испорченный файл базы не выбрасываем: кладём рядом, его можно спасти. */
+function keepBrokenCopy(raw) {
+  if (!STORAGE_AVAILABLE || typeof raw !== 'string' || !raw.length) return;
+  try {
+    localStorage.setItem(APP_CONFIG.storageKey + '_broken_' + Date.now(), raw);
+    BROKEN_COPY_AT = Date.now();
+  } catch (e) { /* места нет — оставляем хотя бы в консоли */ }
+}
+
 function loadDB() {
   var raw = null;
   if (STORAGE_AVAILABLE) {
@@ -334,17 +367,93 @@ function loadDB() {
   }
   if (!raw) {
     DB = defaultDB();
-    saveDB();
+    DB_SOURCE = 'new';
+    // возможно, база лежит в резерве (очистили хранилище браузера, обновилось
+    // приложение, не хватило места при записи) — решаем после чтения резерва
+    DB_NEEDS_MIRROR = mirrorSupported();
+    if (!DB_NEEDS_MIRROR) saveDB();
     return;
   }
   try {
-    var parsed = JSON.parse(raw);
-    DB = normalizeDB(parsed);
+    DB = normalizeDB(JSON.parse(raw));
+    DB_SOURCE = 'local';
+    DB_NEEDS_MIRROR = false;
   } catch (e) {
-    console.error('Не удалось прочитать базу, создаю новую', e);
+    console.error('Не удалось прочитать базу', e);
+    keepBrokenCopy(raw);
     DB = defaultDB();
-    saveDB();
+    DB_SOURCE = 'broken';
+    DB_NEEDS_MIRROR = mirrorSupported();
+    if (!DB_NEEDS_MIRROR) saveDB();
   }
+}
+
+/** Пишет резервную копию прямо сейчас. */
+function writeMirrorNow() {
+  if (!mirrorSupported() || !DB || DB_NEEDS_MIRROR) return Promise.resolve(false);
+  var payload = mirrorPayload;
+  mirrorPayload = null;
+  if (!payload) {
+    try { payload = JSON.stringify(dbForStorage()); } catch (e) { return Promise.resolve(false); }
+  }
+  return window.PosPhotos.save(MIRROR_KEY, payload).then(function (done) {
+    if (done) MIRROR_SAVED_AT = Date.now();
+    return done;
+  }).catch(function () { MIRROR_ERROR_AT = Date.now(); return false; });
+}
+
+/** Резерв пишем не на каждый чих: полная база — это мегабайты. */
+function scheduleMirror(payload) {
+  if (!mirrorSupported() || DB_NEEDS_MIRROR) return;
+  if (payload) mirrorPayload = payload;
+  if (mirrorTimer) return;
+  var wait = Math.max(0, MIRROR_EVERY - (Date.now() - MIRROR_SAVED_AT));
+  mirrorTimer = setTimeout(function () {
+    mirrorTimer = null;
+    writeMirrorNow();
+  }, wait);
+}
+
+/**
+ * Возвращает базу из IndexedDB, если она там свежее или если локальная
+ * вообще не прочиталась. Вызывается один раз при запуске.
+ */
+function restoreDBFromMirror() {
+  if (!mirrorSupported()) {
+    if (DB_NEEDS_MIRROR) { DB_NEEDS_MIRROR = false; saveDB(); }
+    return Promise.resolve({ source: 'none' });
+  }
+  return window.PosPhotos.get(MIRROR_KEY).then(function (raw) {
+    var parsed = null;
+    if (raw) {
+      try { parsed = normalizeDB(JSON.parse(raw)); } catch (e) { parsed = null; }
+    }
+    var localSaved = (DB && DB.savedAt) || 0;
+    var mirrorSaved = parsed ? (parsed.savedAt || 0) : 0;
+    if (parsed && (DB_NEEDS_MIRROR || mirrorSaved > localSaved + 1000)) {
+      DB = parsed;
+      DB_SOURCE = 'mirror';
+      DB_NEEDS_MIRROR = false;
+      saveDB();
+      return { source: 'mirror', savedAt: DB.savedAt || 0 };
+    }
+    if (DB_NEEDS_MIRROR) {
+      // резерва нет — начинаем с чистой базы, но испорченный файл уже отложен
+      DB_NEEDS_MIRROR = false;
+      DB = defaultDB();
+      saveDB();
+      return { source: 'new' };
+    }
+    safeScheduleMirror();
+    return { source: 'local' };
+  }).catch(function () {
+    if (DB_NEEDS_MIRROR) { DB_NEEDS_MIRROR = false; saveDB(); }
+    return { source: 'error' };
+  });
+}
+
+function safeScheduleMirror() {
+  try { scheduleMirror(); } catch (e) { /* не критично */ }
 }
 
 function normalizeDB(data) {
@@ -370,23 +479,38 @@ function normalizeDB(data) {
 function dropPhotosForSpace(includeProducts) {
   var freed = 0;
   var count = 0;
-  (DB.sales || []).forEach(function (sale) {
-    if (typeof sale.receipt !== 'string' || !sale.receipt.length) return;
-    freed += sale.receipt.length;
+  var spilled = 0;
+  var store = window.PosPhotos;
+  var canSpill = !!(store && store.supported);
+
+  function shrink(collection, row, field, flag) {
+    var value = row[field];
+    if (typeof value !== 'string' || !value.length) return;
+    if (value.indexOf(PHOTO_MARK) === 0) return;      // уже ссылка — места не занимает
+    freed += value.length;
     count++;
-    forgetPhoto('sales', sale, 'receipt');
-    sale.receiptPruned = true;
-  });
-  if (includeProducts) {
-    (DB.products || []).forEach(function (prod) {
-      if (typeof prod.photo !== 'string' || !prod.photo.length) return;
-      freed += prod.photo.length;
-      count++;
-      forgetPhoto('products', prod, 'photo');
-      prod.photoPruned = true;
-    });
+    if (canSpill && value.indexOf('data:') === 0) {
+      // Снимок не теряем: он уходит в IndexedDB, а в памяти остаётся как был.
+      // В localStorage он и так не попадает — там ссылка (см. dbForStorage).
+      var key = photoKeyOf(collection, row.id, field);
+      store.save(key, value).catch(function () { /* останется в памяти этой сессии */ });
+      spilled++;
+      return;
+    }
+    // IndexedDB нет — снимок придётся убрать, но сама запись остаётся
+    forgetPhoto(collection, row, field);
+    row[flag] = true;
   }
-  return { freed: freed, count: count };
+
+  (DB.sales || []).forEach(function (sale) { shrink('sales', sale, 'receipt', 'receiptPruned'); });
+  if (includeProducts) {
+    (DB.products || []).forEach(function (prod) { shrink('products', prod, 'photo', 'photoPruned'); });
+  }
+  if (spilled) {
+    // возвращаем снимки в память, чтобы интерфейс их не потерял
+    setTimeout(function () { try { hydratePhotos(); } catch (e) { /* не критично */ } }, 50);
+  }
+  return { freed: freed, count: count, spilled: spilled };
 }
 
 /* ---------- Фотографии: localStorage маленький, IndexedDB большой ---------- */
@@ -479,9 +603,18 @@ function saveDB() {
   if (typeof window !== 'undefined' && window.POS_API && typeof window.POS_API.noteCatalogTouched === 'function') {
     setTimeout(function () { try { window.POS_API.noteCatalogTouched(); } catch (e) { /* не критично */ } }, 0);
   }
+  if (DB) DB.savedAt = Date.now();
+  // база ещё не восстановлена из резерва — писать поверх нельзя
+  if (DB_NEEDS_MIRROR) return;
+  var payload = null;
+  try { payload = JSON.stringify(dbForStorage()); } catch (e) { payload = null; }
+  // Резерв в IndexedDB: даже если localStorage переполнен или очищен,
+  // продажи и справочники останутся на устройстве.
+  if (payload) safeScheduleMirror(payload);
   if (!STORAGE_AVAILABLE) { LAST_SAVE_ERROR = 0; return; }
   try {
-    localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(dbForStorage()));
+    if (!payload) throw new Error('Не удалось собрать данные для сохранения');
+    localStorage.setItem(APP_CONFIG.storageKey, payload);
     LAST_SAVE_ERROR = 0;
   } catch (e) {
     // Хранилище браузера тесное (≈5 МБ) и обычно его съедают фото чеков.
@@ -489,7 +622,8 @@ function saveDB() {
     var freed = dropPhotosForSpace(false);
     if (freed.count) {
       try {
-        localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(dbForStorage()));
+        payload = JSON.stringify(dbForStorage());
+        localStorage.setItem(APP_CONFIG.storageKey, payload);
         LAST_SAVE_ERROR = 0;
         if (window.toast) {
           toast('Хранилище было переполнено. Освободили ' + (freed.freed / 1024 / 1024).toFixed(1) +
@@ -501,7 +635,8 @@ function saveDB() {
     // Фото товаров автоматически не удаляем: это часть каталога, и потерять его
     // молча нельзя. Если места всё равно нет — честно сообщаем и предлагаем кнопку.
     try {
-      localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(dbForStorage()));
+      payload = JSON.stringify(dbForStorage());
+      localStorage.setItem(APP_CONFIG.storageKey, payload);
       LAST_SAVE_ERROR = 0;
       return;
     } catch (e3) { /* действительно не влезает */ }
@@ -518,11 +653,19 @@ function resetDB() {
   if (STORAGE_AVAILABLE) {
     try { localStorage.removeItem(APP_CONFIG.storageKey); } catch (e) { /* ignore */ }
   }
+  // резерв тоже, иначе он вернёт удалённую базу обратно
+  if (mirrorSupported()) {
+    MIRROR_SAVED_AT = 0;
+    mirrorPayload = null;
+    window.PosPhotos.remove(MIRROR_KEY).catch(function () { /* ignore */ });
+  }
   DB = defaultDB();
   saveDB();
 }
 
 function cleanupExpiredData() {
+  // Сроки хранения теперь фактически не ограничены (см. receiptTtlDays /
+  // expenseTtlDays): старые чеки и расходы нужны для отчётов и сверок.
   var now = Date.now();
   var salesCutoff = now - APP_CONFIG.receiptTtlDays * 86400000;
   var expensesCutoff = now - APP_CONFIG.expenseTtlDays * 86400000;
@@ -537,7 +680,7 @@ function cleanupExpiredData() {
   });
   DB.expenses.forEach(function (exp) {
     if (exp.createdAt < expensesCutoff && !exp.pruned) {
-      exp.reason = 'Детали удалены (старше 7 дней)';
+      exp.reason = 'Детали удалены (старое ограничение хранения)';
       exp.pruned = true;
       changed = true;
     }

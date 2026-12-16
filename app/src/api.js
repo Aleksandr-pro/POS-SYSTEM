@@ -1062,6 +1062,9 @@
       });
       ensureSyncState().lastSyncAt = Date.now();
       lastError = null;
+      retryTries = 0;
+      clearTimeout(retryTimer);
+      retryTimer = null;
       saveDB();
 
       var summary = {
@@ -1095,6 +1098,8 @@
       }
       window.dispatchEvent(new CustomEvent('pos:sync-error', { detail: { message: lastError } }));
       if (!options.silent) toast(lastError, 'error', 4600);
+      // лимит базы и истёкшая сессия сами не рассосутся — их не долбим
+      if (err.code !== 'db-quota' && err.status !== 401) scheduleRetry();
       return { error: lastError };
     } finally {
       syncInFlight = false;
@@ -1105,6 +1110,25 @@
     if (!isServerConfigured() || !serverConfig().autoSync) return;
     clearTimeout(syncTimer);
     syncTimer = setTimeout(function () { syncNow({ silent: true }); }, delay || 2500);
+  }
+
+  /* Неудачная отправка повторяется сама: 15 с, 30 с, 60 с, 120 с.
+     Раньше после ошибки ждали обычного опроса (до 5 минут) — из-за этого
+     казалось, что «данные не отправляются». */
+  var retryTries = 0;
+  var retryTimer = null;
+
+  function scheduleRetry() {
+    if (!isServerConfigured() || !isOnline() || Date.now() < quotaUntil) return;
+    if (retryTries >= 6) return;
+    retryTries++;
+    var delay = Math.min(120000, 15000 * Math.pow(2, retryTries - 1));
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      if (!isOnline() || document.visibilityState !== 'visible') return;
+      syncNow({ silent: true });
+    }, delay);
   }
 
   function startAutoSync() {
@@ -1812,7 +1836,8 @@
     resetUserPassword: resetUserPassword,
     createServerUser: createServerUser,
     updateServerUser: updateServerUser,
-    isOnline: isOnline
+    isOnline: isOnline,
+    scheduleRetry: scheduleRetry
   };
 
   // автосинхронизация после любых изменений данных
