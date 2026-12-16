@@ -256,6 +256,38 @@ function emptyState(iconName, title, text, actionHtml) {
     '</div>';
 }
 
+/**
+ * Предохранитель для отдельного блока страницы.
+ * Если блок упал (битые данные, нехватка памяти, отсутствие canvas),
+ * раздел всё равно открывается: на месте блока — плашка «Не удалось показать».
+ * Ничего не скрывает: причина записывается в PosSafety и видна в «Проверке».
+ */
+function guardBlock(label, fn, fallbackBox) {
+  try {
+    return fn();
+  } catch (err) {
+    var reason = (err && (err.message || err.name)) ? String(err.message || err.name) : String(err || 'неизвестная ошибка');
+    try { console.error('Ошибка блока: ' + label, err); } catch (e) { /* ignore */ }
+    try {
+      if (window.PosSafety && window.PosSafety.record) window.PosSafety.record('block', label + ': ' + reason);
+    } catch (e) { /* ignore */ }
+    try {
+      if (fallbackBox) {
+        fallbackBox.innerHTML = inlineErrorHtml(label, reason);
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+}
+
+function inlineErrorHtml(label, reason) {
+  return '<div class="card" style="padding:14px 16px">' +
+    '<div style="font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:8px">' +
+      icon('alert', 16) + '<span>Не удалось показать: ' + esc(label) + '</span></div>' +
+    '<div class="tiny muted">Остальные блоки раздела работают, данные не потеряны. Причина: ' + esc(reason || 'неизвестна') + '</div>' +
+  '</div>';
+}
+
 function badge(text, cls, dot) {
   return '<span class="badge ' + (cls || '') + '">' + (dot ? '<span class="dot"></span>' : '') + esc(text) + '</span>';
 }
@@ -326,12 +358,17 @@ var CHART_COLORS = {
 function setupCanvas(canvas) {
   var dpr = window.devicePixelRatio || 1;
   var rect = canvas.getBoundingClientRect();
-  var width = Math.max(200, rect.width || canvas.parentElement.clientWidth || 600);
+  var parent = canvas.parentElement;
+  var width = Math.max(200, rect.width || (parent && parent.clientWidth) || 600);
   var height = Math.max(140, rect.height || 220);
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
-  var ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  var ctx = null;
+  try { ctx = canvas.getContext('2d'); } catch (e) { ctx = null; }
+  // В некоторых WebView и при нехватке памяти контекста нет. График тогда
+  // просто не рисуется — раздел обязан открыться, цифры важнее картинки.
+  if (!ctx) return { ctx: null, width: width, height: height };
+  try { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); } catch (e) { /* ignore */ }
   return { ctx: ctx, width: width, height: height };
 }
 
@@ -349,6 +386,7 @@ function drawLineChart(canvas, data, opts) {
   opts = opts || {};
   function draw(hoverIndex) {
     var s = setupCanvas(canvas);
+    if (!s.ctx) return;                       // нет canvas — молча выходим
     var ctx = s.ctx, W = s.width, H = s.height;
     var padL = 54, padR = 14, padT = 16, padB = 30;
     var innerW = W - padL - padR;
@@ -494,7 +532,9 @@ function drawDonut(canvas, segments, centerLabel, centerValue) {
   canvas.width = Math.round(side * dpr);
   canvas.height = Math.round(side * dpr);
   if (!canvas.style.height) canvas.style.height = side + 'px';
-  var ctx = canvas.getContext('2d');
+  var ctx = null;
+  try { ctx = canvas.getContext('2d'); } catch (e) { ctx = null; }
+  if (!ctx) return;                           // нет canvas — молча выходим
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   var W = side, H = side;
   ctx.clearRect(0, 0, W, H);
@@ -685,5 +725,5 @@ function bindPeriodToolbar(root, state, onChange) {
 
 /* Инициализация toast при ошибке сохранения */
 window.addEventListener('pos:storage-error', function () {
-  toast('Не удалось сохранить данные: хранилище браузера переполнено. Уменьшите количество фото или сделайте резервную копию.', 'error', 6000);
+  toast('Место в хранилище браузера закончилось. Данные сохранены в резервную копию устройства и уходят на сервер — откройте «Проверка», там видно состояние.', 'warn', 8000);
 });

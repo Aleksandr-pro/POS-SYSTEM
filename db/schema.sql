@@ -19,6 +19,14 @@ CREATE TABLE IF NOT EXISTS records (
 CREATE INDEX IF NOT EXISTS idx_records_sync ON records (collection, updated_at);
 CREATE INDEX IF NOT EXISTS idx_records_deleted ON records (deleted_at);
 
+-- Версии коллекций: одна строка на коллекцию. Благодаря ей проверка
+-- «есть ли новое» читает 12 строк вместо полного скана таблицы records.
+CREATE TABLE IF NOT EXISTS versions (
+  collection TEXT PRIMARY KEY,
+  v          INTEGER NOT NULL DEFAULT 0,   -- максимум updated_at
+  d          INTEGER NOT NULL DEFAULT 0    -- максимум deleted_at
+);
+
 -- Служебные значения (например, счётчик пользователей, версия схемы)
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,

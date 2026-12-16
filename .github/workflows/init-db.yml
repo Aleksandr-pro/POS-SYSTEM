@@ -1,0 +1,178 @@
+# ============================================================================
+# Работа с базой через сам воркер — без Cloudflare API и без токена.
+#
+# Нужна, когда у токена нет права D1 (Cloudflare отвечает Authentication error),
+# но воркер уже привязан к базе: запросы отправляются прямо воркеру, он сам
+# выполняет их через env.DB.
+#
+# Что умеет:
+#   1. сбросить пароль любому логину (и всем дублям записи сразу);
+#   2. показать список логинов и ролей без паролей;
+#   3. залить чистую базу схемой и сотрудниками (на непустой базе — 409).
+#
+# Запуск: Actions → «База: залить схему и сотрудников» → Run workflow.
+# ============================================================================
+name: "База: залить схему и сотрудников"
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Адрес воркера'
+        type: string
+        default: 'https://pos-system.my-tt-accaunt235.workers.dev'
+      set_user:
+        description: 'Сбросить пароль этому логину (пусто — не сбрасывать)'
+        type: string
+        default: ''
+      set_pass:
+        description: 'Новый пароль для сброса'
+        type: string
+        default: ''
+      create_user:
+        description: 'Создать логин (пусто — не создавать)'
+        type: string
+        default: ''
+      create_pass:
+        description: 'Пароль для нового логина (пусто — как логин)'
+        type: string
+        default: ''
+      create_role:
+        description: 'Роль нового логина (admin/dev/seller)'
+        type: string
+        default: 'admin'
+      sync_points:
+        description: 'Перенести точки на заготовки (логин = пароль)'
+        type: boolean
+        default: false
+      apply:
+        description: 'При переносе точек: записать (иначе только план)'
+        type: boolean
+        default: false
+      list_users:
+        description: 'Только показать логины из базы'
+        type: boolean
+        default: false
+      force:
+        description: 'Заливать даже если база не пустая (опасно)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  init:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Проверить воркер
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          echo "Сервер: $URL"
+          CODE="$(curl -s -o /tmp/health.json -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors "$URL/api/health" || echo 000)"
+          echo "health: HTTP $CODE"
+          cat /tmp/health.json 2>/dev/null || true
+          echo ""
+          INIT_CODE="$(curl -s -o /tmp/init.json -w '%{http_code}' -X POST "$URL/api/init" -H 'content-type: application/json' -d '{"statements":[]}' || echo 000)"
+          echo "маршрут /api/init: HTTP $INIT_CODE"
+          cat /tmp/init.json 2>/dev/null || true
+          echo ""
+          if [ "$INIT_CODE" = "000" ] || [ "$INIT_CODE" = "404" ]; then
+            echo "::error::Воркер не знает про /api/init — не задеплоен свежий код"
+            exit 1
+          fi
+
+      - name: Список логинов из базы
+        if: inputs.list_users && inputs.set_user == ''
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          curl -s -X POST "$URL/api/init?key=poskontrol-init-2026-11-29" \
+            -H 'content-type: application/json' -d '{"action":"list-users"}' \
+            -o /tmp/users.json
+          jq -r '"всего записей: \(.count)", (.users[] | "\(.role)\t\(.username)\t\(.id)\t\(.pointId // "без точки")")' /tmp/users.json
+
+      - name: Сбросить пароль
+        if: inputs.set_user != ''
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          USER_NAME="${{ inputs.set_user }}"
+          PASS="${{ inputs.set_pass || inputs.set_user }}"
+          CODE="$(jq -n --arg u "$USER_NAME" --arg p "$PASS" '{action:"set-password", username:$u, password:$p}' \
+            | curl -s -o /tmp/reset.json -w '%{http_code}' -X POST "$URL/api/init?key=poskontrol-init-2026-11-29" \
+              -H 'content-type: application/json' -d @- || echo 000)"
+          echo "сброс пароля «$USER_NAME»: HTTP $CODE"
+          cat /tmp/reset.json || true
+          echo ""
+          for pair in "$USER_NAME"; do
+            LOGIN_CODE="$(jq -n --arg u "$pair" --arg p "$PASS" '{username:$u, password:$p}' \
+              | curl -s -o /tmp/login.json -w '%{http_code}' -X POST "$URL/api/login" -H 'content-type: application/json' -d @- || echo 000)"
+            echo "вход «$pair» новым паролем: HTTP $LOGIN_CODE (роль $(jq -r '.user.role // "-"' /tmp/login.json 2>/dev/null))"
+          done
+
+      - name: Перенос точек на заготовки
+        if: inputs.sync_points
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          node scripts/sync-points.mjs --url "$URL" --key "poskontrol-init-2026-11-29" ${{ inputs.apply && '--apply' || '' }} 2>&1 | tee /tmp/points.txt
+
+      - name: Создать логин
+        if: inputs.create_user != ''
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          LOGIN_NAME="${{ inputs.create_user }}"
+          PASS="${{ inputs.create_pass || inputs.create_user }}"
+          ROLE="${{ inputs.create_role || 'admin' }}"
+          CODE="$(jq -n --arg u "$LOGIN_NAME" --arg p "$PASS" --arg r "$ROLE" '{action:"create-user", username:$u, password:$p, role:$r}' \
+            | curl -s -o /tmp/create.json -w '%{http_code}' -X POST "$URL/api/init?key=poskontrol-init-2026-11-29" \
+              -H 'content-type: application/json' -d @- || echo 000)"
+          echo "создание «$LOGIN_NAME» ($ROLE): HTTP $CODE"
+          cat /tmp/create.json || true
+          echo ""
+          LOGIN_CODE="$(jq -n --arg u "$LOGIN_NAME" --arg p "$PASS" '{username:$u, password:$p}' \
+            | curl -s -o /tmp/login.json -w '%{http_code}' -X POST "$URL/api/login" -H 'content-type: application/json' -d @- || echo 000)"
+          echo "вход «$LOGIN_NAME»: HTTP $LOGIN_CODE (роль $(jq -r '.user.role // "-"' /tmp/login.json 2>/dev/null || echo -))"
+
+      - name: Залить схему и сотрудников
+        if: inputs.set_user == '' && !inputs.list_users
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          node scripts/db-init.mjs --url "$URL" --key "poskontrol-init-2026-11-29" ${{ inputs.force && '--force' || '' }}
+
+      - name: Вход после заливки
+        if: inputs.set_user == '' && !inputs.list_users
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          for user in alina owner; do
+            CODE="$(curl -s -o /tmp/login.json -w '%{http_code}' -X POST "$URL/api/login" -H 'content-type: application/json' -d "{\"username\":\"$user\",\"password\":\"$user\"}" || echo 000)"
+            ROLE="$(jq -r '.user.role // "-"' /tmp/login.json 2>/dev/null || echo '-')"
+            echo "вход «$user»: HTTP $CODE (роль $ROLE)"
+          done
+          curl -s "$URL/api/health" | jq .
+
+      - name: Опубликовать лог
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          {
+            echo "адрес: $URL"
+            echo "время: $(date -u +%FT%TZ)"
+            cat /tmp/health.json 2>/dev/null || true
+            echo ""
+            cat /tmp/init.json 2>/dev/null || true
+            echo ""
+            cat /tmp/users.json 2>/dev/null || true
+            echo ""
+            head -c 1500 /tmp/create.json 2>/dev/null || true
+            echo ""
+            cat /tmp/points.txt 2>/dev/null || true
+            echo ""
+            cat /tmp/reset.json 2>/dev/null || true
+            echo ""
+          } > /tmp/init-log.txt
+          bash scripts/publish-status.sh /tmp/init-log.txt init.log

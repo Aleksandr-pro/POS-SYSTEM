@@ -15,6 +15,7 @@
     manual: { label: 'Ручные продажи', icon: 'edit' },
     changes: { label: 'Изменения', icon: 'history' },
     help: { label: 'Помощь', icon: 'book' },
+    check: { label: 'Проверка', icon: 'shield' },
     settings: { label: 'Настройки', icon: 'sliders' }
   };
   var WORK_ORDER = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'manual', 'changes'];
@@ -50,6 +51,50 @@
     };
   }
 
+  /**
+   * Касса и склад показывают остатки из своей базы. Если база давно не
+   * обновлялась, продавец видит «нет в наличии» при живом товаре на точке.
+   * При открытии этих разделов забираем свежие остатки (не чаще раза в минуту).
+   */
+  var stockFreshAt = 0;
+  var salesFreshAt = 0;
+  /**
+   * Отчёты (панель, аналитика, изменения) не должны показывать вчерашнюю
+   * картину: при открытии подтягиваем новые продажи с сервера, если прошло
+   * больше 3 минут. Запрос инкрементальный — читаются только новые строки.
+   */
+  function refreshSalesOnOpen(page) {
+    if (page !== 'dashboard' && page !== 'analytics' && page !== 'changes') return;
+    var api = window.POS_API;
+    if (!api || typeof api.syncNow !== 'function' || typeof api.isServerConfigured !== 'function') return;
+    if (!api.isServerConfigured()) return;
+    if (Date.now() - salesFreshAt < 180000) return;
+    salesFreshAt = Date.now();
+    setTimeout(function () {
+      api.syncNow({ silent: true, only: ['sales', 'saleChanges', 'expenses', 'time'], pull: true })
+        .then(function () { try { window.dispatchEvent(new Event('hashchange')); } catch (e) {} })
+        .catch(function () {});
+    }, 300);
+  }
+
+  function refreshStockOnOpen(page) {
+    if (page !== 'cash' && page !== 'stock') return;
+    var api = window.POS_API;
+    if (!api || typeof api.syncNow !== 'function' || typeof api.isServerConfigured !== 'function') return;
+    if (!api.isServerConfigured()) return;
+    if (Date.now() - stockFreshAt < 300000) return;
+    stockFreshAt = Date.now();
+    var emptyBase = !DB || !DB.points || !DB.points.length || !DB.products || !DB.products.length;
+    setTimeout(function () {
+      var options = emptyBase
+        ? { silent: true, full: true, pull: true, force: true }
+        : { silent: true, only: ['stock', 'products'], pull: true, force: true };
+      api.syncNow(options)
+        .then(function () { try { window.dispatchEvent(new Event('hashchange')); } catch (e) {} })
+        .catch(function () {});
+    }, 300);
+  }
+
   function navItemHtml(page, user) {
     var item = NAV[page];
     var label = (page === 'settings' && user.role === 'seller') ? 'Профиль' : item.label;
@@ -58,15 +103,19 @@
     if (page === 'time' && user.role === 'seller' && !timeEntryFor(user.id)) {
       tail = '<span class="tail" title="Приход не отмечен">!</span>';
     }
+    if (page === 'changes') {
+      var unread = (typeof unreadChangesCount === 'function') ? unreadChangesCount(user) : 0;
+      if (unread) tail = '<span class="tail" title="Новых изменений: ' + unread + '">' + (unread > 99 ? '99+' : unread) + '</span>';
+    }
     return '<button type="button" class="side-item' + (active ? ' active' : '') + '" data-nav="' + page + '" title="' + label + '">' +
       icon(item.icon, 18) + '<span>' + label + '</span>' + tail + '</button>';
   }
 
   function shellHtml(user, page) {
     var workItems = WORK_ORDER.filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
-    var systemItems = ['help', 'settings'].filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
+    var systemItems = ['help', 'check', 'settings'].filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
 
-    var shortNav = WORK_ORDER.concat(['help', 'settings']).filter(function (p) { return canAccess(user, p); }).slice(0, 4);
+    var shortNav = WORK_ORDER.concat(['help', 'check', 'settings']).filter(function (p) { return canAccess(user, p); }).slice(0, 4);
     var bottomItems = shortNav.map(function (p) {
       var label = (p === 'settings' && user.role === 'seller') ? 'Профиль' : NAV[p].label;
       return '<button type="button" class="bn-item' + (activePage === p ? ' active' : '') + '" data-nav="' + p + '">' +
@@ -423,15 +472,22 @@
     if (!('serviceWorker' in navigator) || window.Capacitor) return;
     if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
+      // Новая версия встала — обновляем страницу сами, чтобы человек сразу
+      // видел актуальные данные, а не жал «обновить».
       if (window.__swReloaded) return;
       window.__swReloaded = true;
-      toast('Обновление установлено — перезапустите приложение', 'info', 5000);
+      try { location.reload(); } catch (e) {}
     });
-    setInterval(function () {
+    function checkUpdate() {
       navigator.serviceWorker.getRegistration().then(function (reg) {
         if (reg) reg.update().catch(function () {});
       }).catch(function () {});
-    }, 30 * 60 * 1000);
+    }
+    setInterval(checkUpdate, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') checkUpdate();
+    });
+    checkUpdate();
   }
 
   /* ---------- iPhone: страница-инструкция и рамка в браузере ---------- */
@@ -602,15 +658,27 @@
       syncExportButton();
     } catch (err) {
       console.error('Ошибка раздела', err);
+      var reason = (err && (err.message || err.name)) ? String(err.message || err.name) : String(err || 'неизвестная ошибка');
+      var label = (NAV[activePage] && NAV[activePage].label) || activePage;
+      // Причина сохраняется на устройстве: её видно в «Проверке», не нужно звонить админу.
+      try { if (window.PosSafety && window.PosSafety.record) window.PosSafety.record('page', label + ': ' + reason); } catch (e) { /* ignore */ }
       pageRoot.innerHTML = '<div class="page"><div class="card">' +
-        emptyState('alert', 'Не удалось открыть раздел', 'Произошла ошибка при отрисовке. Попробуйте обновить страницу или вернуться на панель.',
-          '<button class="btn btn-primary" id="errHome">На панель</button><button class="btn btn-secondary" id="errReload">Обновить</button>') +
+        emptyState('alert', 'Раздел «' + label + '» не открылся',
+          'Данные не потеряны. Причина записана в «Проверку» — там её видно. Попробуйте открыть раздел ещё раз.',
+          '<button class="btn btn-primary" id="errRetry">Открыть ещё раз</button>' +
+          '<button class="btn btn-secondary" id="errHome">На панель</button>' +
+          '<button class="btn btn-secondary" id="errCheck">Проверка</button>') +
+        '<div class="tiny muted" style="margin-top:10px;word-break:break-word">Причина: ' + esc(reason) + '</div>' +
         '</div></div>';
+      var retry = pageRoot.querySelector('#errRetry');
+      if (retry) retry.addEventListener('click', function () { renderPageOnly(); });
       var home = pageRoot.querySelector('#errHome');
       if (home) home.addEventListener('click', function () { navigate(defaultPage(activeUser)); });
-      var reload = pageRoot.querySelector('#errReload');
-      if (reload) reload.addEventListener('click', function () { location.reload(); });
+      var toCheck = pageRoot.querySelector('#errCheck');
+      if (toCheck) toCheck.addEventListener('click', function () { navigate('check'); });
     }
+    // свежесть данных не зависит от того, как отрисовалась страница
+    try { refreshStockOnOpen(activePage); refreshSalesOnOpen(activePage); } catch (e) { /* не критично */ }
   }
 
   function renderApp(page, user) {
@@ -674,7 +742,42 @@
 
   function boot() {
     initCore();
+    // Резервная копия базы в IndexedDB: если хранилище браузера очистили,
+    // оно переполнилось или файл базы испорчен — берём данные из копии,
+    // а не начинаем с пустой таблицы.
+    var afterStorage = function (info) {
+      if (info && info.source === 'mirror') {
+        initCore();     // миграции и проверки уже на восстановленных данных
+        toast('Данные восстановлены из резервной копии на устройстве', 'info', 7000);
+      }
+      startApp();
+    };
+    if (typeof restoreDBFromMirror === 'function') {
+      restoreDBFromMirror().then(afterStorage).catch(function () { afterStorage(null); });
+    } else {
+      afterStorage(null);
+    }
+  }
+
+  function startApp() {
     applyTheme();
+    // фотографии живут в IndexedDB: возвращаем их в память до отрисовки,
+    // чтобы картинки были на месте с первого кадра
+    // у продавца база приходит только по его точкам, поэтому чинить привязку
+    // товаров может лишь админ/разработчик — иначе срежем чужие точки
+    try {
+      var bootUser = typeof currentUser === 'function' ? currentUser() : null;
+      if (bootUser && (bootUser.role === 'admin' || bootUser.role === 'dev') && typeof repairPointLinks === 'function') {
+        var repair = repairPointLinks();
+        if (repair.fixed) console.info('Привязка товаров к точкам поправлена:', repair);
+      }
+    } catch (e) { /* не мешаем запуску */ }
+
+    try {
+      if (typeof hydratePhotos === 'function') {
+        hydratePhotos().catch(function () { /* без фото приложение работать должно */ });
+      }
+    } catch (e) { /* ignore */ }
     if (window.POS_API) {
       window.POS_API.startAutoSync();
       window.addEventListener('pos:sync', function () {
@@ -688,7 +791,43 @@
         }
       });
       window.addEventListener('pos:sync-error', function () { refreshCloudPill(); });
-      setTimeout(function () { window.POS_API.syncNow({ silent: true }); }, 1200);
+
+      // Сбой в приложении: не пугаем, но и не молчим — говорим, что данные целы,
+      // и куда смотреть. Подробности уже записаны в «Проверку».
+      var lastErrorToast = 0;
+      window.addEventListener('pos:app-error', function () {
+        if (Date.now() - lastErrorToast < 5 * 60000) return;
+        lastErrorToast = Date.now();
+        toast('Был сбой, но данные целы. Подробности — в разделе «Проверка»', 'warn', 8000);
+      });
+
+      // после каждой синхронизации админ заново проверяет привязку товаров к точкам:
+      // если товар пришёл со ссылкой на удалённую точку, он иначе исчезнет у продавцов
+      window.addEventListener('pos:sync', function () {
+        try {
+          var actor = typeof currentUser === 'function' ? currentUser() : null;
+          if (!actor || (actor.role !== 'admin' && actor.role !== 'dev')) return;
+          if (typeof repairPointLinks === 'function') repairPointLinks();
+        } catch (e) { /* не мешаем синхронизации */ }
+      });
+      // Данные подтягиваются сами: при запуске, после входа и после обновления.
+      setTimeout(function () {
+        if (window.POS_API.ensureServerData) window.POS_API.ensureServerData({ silent: true });
+        else window.POS_API.syncNow({ silent: true, full: true });
+      }, 1200);
+
+      // первая загрузка новой версии — полный снимок, чтобы устройство догнало остальные
+      (function () {
+        var KEY = 'poskontrol_seen_version';
+        var seen = null;
+        try { seen = localStorage.getItem(KEY); } catch (e) { seen = null; }
+        if (seen !== APP_CONFIG.version) {
+          try { localStorage.setItem(KEY, APP_CONFIG.version); } catch (e) { /* ignore */ }
+          setTimeout(function () {
+            if (window.POS_API.ensureServerData) window.POS_API.ensureServerData({ silent: true });
+          }, 2500);
+        }
+      })();
     }
     if (!location.hash) {
       var user = currentUser();

@@ -224,6 +224,7 @@
       var from = Date.now() - SALE_EDIT_WINDOW_MS;
       var list = DB.sales.filter(function (s) {
         if (s.pointId !== pointId || s.createdAt < from) return false;
+        if (user.role === 'seller' && !canSeeSale(user, s)) return false;  // только свои
         if (user.role === 'seller' && !canEditSale(user, s) && !s.cancelled) return false;
         return true;
       }).sort(function (a, b) { return b.createdAt - a.createdAt; });
@@ -553,9 +554,29 @@
         countEl.textContent = list.length + ' ' + plural(list.length, 'товар', 'товара', 'товаров');
 
         if (!catalog.length) {
-          gridEl.innerHTML = emptyState('package', 'На точке нет товаров',
-            user.role === 'seller' ? 'Товары для вашей точки ещё не добавлены администратором.' : 'Добавьте товары в каталог и назначьте их этой точке.',
-            user.role !== 'seller' ? '<button class="btn btn-primary btn-sm" id="cashGoProducts">' + icon('plus', 15) + ' Добавить товар</button>' : '');
+          var needPoint = user.role === 'seller' && typeof sellerPointsMissing === 'function' && sellerPointsMissing(user);
+          var diag = 'Точек в системе: ' + DB.points.length + ' · назначено вам: ' + userPointIds(user).length +
+            ' · товаров: ' + DB.products.length;
+          gridEl.innerHTML = emptyState('package', needPoint ? 'Точка не назначена' : 'На точке нет товаров',
+            needPoint
+              ? 'Нажмите «Обновить данные» — если не помогло, покажите администратору цифры ниже.'
+              : (user.role === 'seller' ? 'Товары для вашей точки ещё не добавлены администратором.' : 'Добавьте товар в каталог и назначьте его этой точке.'),
+            '<button type="button" class="btn btn-primary btn-sm" id="cashReloadData">' + icon('refresh', 15) + ' Обновить данные</button>' +
+            '<div class="muted small" style="margin-top:10px">' + esc(diag) + '</div>' +
+            (user.role !== 'seller' ? '<button class="btn btn-primary btn-sm" id="cashGoProducts">' + icon('plus', 15) + ' Добавить товар</button>' : ''));
+          var reloadBtn = gridEl.querySelector('#cashReloadData');
+          if (reloadBtn) reloadBtn.addEventListener('click', async function () {
+            reloadBtn.disabled = true;
+            reloadBtn.textContent = 'Обновляю…';
+            try {
+              if (window.POS_API && typeof window.POS_API.syncNow === 'function') {
+                await window.POS_API.syncNow({ silent: true, full: true, pull: true, force: true });
+              }
+            } catch (e) { /* без сети покажем как есть */ }
+            reloadBtn.disabled = false;
+            ctx.rerender();
+          });
+
           var gp = gridEl.querySelector('#cashGoProducts');
           if (gp) gp.addEventListener('click', function () { ctx.navigate('products'); });
           return;
@@ -949,7 +970,7 @@
           return;
         }
         box.innerHTML = '<div class="table-wrap"><table class="tbl"><thead><tr><th>Время</th><th>Продавец</th><th>Состав</th><th>Оплата</th><th class="text-right">Сумма</th><th></th></tr></thead><tbody>' +
-          list.slice(0, 12).map(function (s) {
+          list.map(function (s) {
             var itemsText = (s.items && s.items.length)
               ? (s.items || []).map(function (it) { return it.name + ' ×' + it.qty; }).join(', ')
               : (s.imported ? 'Импорт из старой системы' : '—');

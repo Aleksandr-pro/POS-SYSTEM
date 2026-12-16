@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" sizes="152x152" href="icons/apple-touch-icon.png">
   <link rel="apple-touch-icon" sizes="120x120" href="icons/apple-touch-icon.png">
   <meta name="apple-itunes-app" content="app-id=">
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
     // Тема применяется до отрисовки, чтобы не было вспышки светлого фона
     (function () {
       try {
@@ -689,6 +689,14 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .stock-qty { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; }
 .stock-qty.low { color: var(--warning); }
 .stock-qty.zero { color: var(--danger); }
+.stock-qty.neg { color: var(--danger); }
+.stock-qty.neg::after { content: ' ⚠'; font-size: 12px; }
+
+/* Сверка склада с кассой */
+.audit-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.audit-list li { line-height: 1.5; }
+.audit-list b { font-weight: 600; }
+
 .stock-btns { display: inline-flex; gap: 3px; }
 .history-list { display: flex; flex-direction: column; }
 .history-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-bottom: 1px dashed var(--line-soft); font-size: 12.5px; }
@@ -1531,7 +1539,7 @@ input, select, textarea, button { -webkit-appearance: none; appearance: none; }
     </div>
   </noscript>
 
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    Минимальный генератор XLSX без внешних библиотек
    (ZIP без сжатия + SpreadsheetML). Работает офлайн.
@@ -1895,7 +1903,7 @@ input, select, textarea, button { -webkit-appearance: none; appearance: none; }
 if (typeof module !== 'undefined' && module.exports) module.exports = globalThis.PosXlsx;
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — данные переноса из старой системы
    Товары: выгрузка «товары.csv» (71 позиция, тестовая строка пропущена).
@@ -3153,17 +3161,20 @@ window.POS_IMPORT_DATA = {
 
 };
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — ядро: данные, авторизация, статистика, утилиты
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.4.12',
+  version: '3.5.5',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   receiptTtlDays: 7,
-  expenseTtlDays: 7
+  expenseTtlDays: 7,
+  /* Сервер синхронизации по умолчанию — встроен в сборку,
+     чтобы никто не вводил адрес вручную. Меняется в настройках при необходимости. */
+  serverUrl: 'https://pos-system.my-tt-accaunt235.workers.dev'
 };
 
 var DB = null;
@@ -3565,8 +3576,8 @@ function cleanupExpiredData() {
     }
   });
   DB.stock.forEach(function (row) {
-    if (Array.isArray(row.history) && row.history.length > 150) {
-      row.history = row.history.slice(0, 150);
+    if (Array.isArray(row.history) && row.history.length > STOCK_HISTORY_LIMIT) {
+      stockTrimHistory(row);   // старые дельты уходят в baseQty — остаток не «прыгает»
       changed = true;
     }
   });
@@ -3946,67 +3957,126 @@ function stockRow(pointId, productId) {
   return DB.stock.find(function (r) { return r.pointId === pointId && r.productId === productId; }) || null;
 }
 
-function setStockQty(pointId, productId, qty, note, actor, at) {
-  qty = Math.max(0, Math.round(Number(qty) || 0));
-  var stamp = Number(at) || Date.now();
+/* ============================================================
+   Журнал движений склада — единственный источник истины.
+
+   Правило: остаток меняется ТОЛЬКО через stockApply(). Дельта применяется точно,
+   остаток может уйти в минус — это честный дефицит, а не «тихо потерянная единица».
+   Раньше продажа двух штук при остатке 1 списывала одну и писала в журнал две —
+   отсюда и расхождения «в жизни продано 2, а программа говорит 1».
+
+   Инвариант строки склада:
+     row.qty === (row.baseQty || 0) + сумма всех row.history[].delta
+   При обрезке длинного журнала старые дельты складываются в baseQty, поэтому
+   инвариант держится всегда.
+   ============================================================ */
+var STOCK_HISTORY_LIMIT = 2000;
+
+function stockLedgerSum(row) {
+  var sum = 0;
+  var hist = row && row.history ? row.history : [];
+  for (var i = 0; i < hist.length; i++) sum += (Number(hist[i].delta) || 0);
+  return sum;
+}
+
+/** Расхождение между остатком и журналом. Должно быть 0. */
+function stockBalanceDiff(row) {
+  if (!row) return 0;
+  return (Number(row.qty) || 0) - ((Number(row.baseQty) || 0) + stockLedgerSum(row));
+}
+
+/** Обрезка журнала с сохранением суммы: старые дельты уходят в baseQty. */
+function stockTrimHistory(row) {
+  if (!row || !row.history || row.history.length <= STOCK_HISTORY_LIMIT) return;
+  var dropped = row.history.slice(STOCK_HISTORY_LIMIT);
+  var sum = 0;
+  for (var i = 0; i < dropped.length; i++) sum += (Number(dropped[i].delta) || 0);
+  row.baseQty = (Number(row.baseQty) || 0) + sum;
+  row.history = row.history.slice(0, STOCK_HISTORY_LIMIT);
+}
+
+/**
+ * Однократная миграция старых данных: у строк склада нет baseQty (входящего остатка),
+ * поэтому восстанавливаем его из остатка и журнала — так инвариант начинает держаться
+ * и дальше любые расхождения уже видны сверкой.
+ */
+function migrateStockLedger() {
+  var changed = 0;
+  (DB.stock || []).forEach(function (row) {
+    if (!Array.isArray(row.history)) row.history = [];
+    if (row.baseQty === undefined) {
+      row.baseQty = (Number(row.qty) || 0) - stockLedgerSum(row);
+      changed++;
+    }
+  });
+  if (changed) saveDB();
+  return changed;
+}
+
+/** Записать движение в журнал, не меняя остаток (используется только сверкой). */
+function stockAppendEntry(row, entry) {
+  row.history = Array.isArray(row.history) ? row.history : [];
+  row.history.unshift(entry);
+  stockTrimHistory(row);
+}
+
+/**
+ * Единственный способ изменить остаток.
+ * opts: { kind, note, by, at, saleId, supplyId, checkId, qtyAfter }
+ * kind: sale | sale-cancel | supply | supply-cancel | manual | check | repair
+ */
+function stockApply(pointId, productId, delta, opts) {
+  opts = opts || {};
+  var d = Math.round(Number(delta) || 0);
+  if (!d) return null;
   var row = stockRow(pointId, productId);
   if (!row) {
-    row = {
-      id: uid(),
-      pointId: pointId,
-      productId: productId,
-      qty: 0,
-      updatedAt: stamp,
-      history: []
-    };
+    row = { id: uid(), pointId: pointId, productId: productId, qty: 0, baseQty: 0, updatedAt: Date.now(), history: [] };
     DB.stock.push(row);
   }
-  var delta = qty - row.qty;
-  row.qty = qty;
-  row.updatedAt = stamp;
-  row.history = row.history || [];
-  row.history.unshift({
-    at: stamp,
-    delta: delta,
-    qtyAfter: qty,
-    note: note || (delta >= 0 ? 'Пополнение' : 'Списание'),
-    kind: 'manual',
-    by: actor ? actor.fullName : 'Система'
-  });
-  if (row.history.length > 150) row.history = row.history.slice(0, 150);
-  saveDB();
+  if (row.baseQty === undefined) row.baseQty = (Number(row.qty) || 0) - stockLedgerSum(row);
+  row.qty = (Number(row.qty) || 0) + d;
+  row.updatedAt = Date.now();
+  var entry = {
+    at: Number(opts.at) || Date.now(),
+    delta: d,
+    qtyAfter: opts.qtyAfter === undefined ? row.qty : Math.round(Number(opts.qtyAfter) || 0),
+    note: opts.note || (d >= 0 ? 'Пополнение' : 'Списание'),
+    kind: opts.kind || 'manual',
+    by: opts.by || 'Система'
+  };
+  if (opts.saleId) entry.saleId = opts.saleId;
+  if (opts.supplyId) entry.supplyId = opts.supplyId;
+  if (opts.checkId) entry.checkId = opts.checkId;
+  stockAppendEntry(row, entry);
   return row;
+}
+
+function setStockQty(pointId, productId, qty, note, actor, at) {
+  qty = Math.round(Number(qty) || 0);
+  var row = stockRow(pointId, productId);
+  var current = row ? (Number(row.qty) || 0) : 0;
+  var res = stockApply(pointId, productId, qty - current, {
+    kind: 'manual',
+    note: note || (qty >= current ? 'Пополнение' : 'Списание'),
+    by: actor ? actor.fullName : 'Система',
+    at: at
+  });
+  saveDB();
+  return res || row;
 }
 
 /* Движение остатка с типом: так фиксируются правки, сделанные прямо в отчёте склада */
 function stockMove(pointId, productId, delta, note, kind, actor, at, qtyAfterOverride) {
-  delta = Math.round(Number(delta) || 0);
-  if (!delta) return null;
-  var row = stockRow(pointId, productId);
-  if (!row) {
-    row = { id: uid(), pointId: pointId, productId: productId, qty: 0, updatedAt: Date.now(), history: [] };
-    DB.stock.push(row);
-  }
-  var applied = delta;
-  var next = row.qty + delta;
-  if (next < 0) { applied = -row.qty; next = 0; }
-  if (!applied) return row;
-  row.qty = next;
-  row.updatedAt = Date.now();
-  row.history = row.history || [];
-  row.history.unshift({
-    at: Number(at) || Date.now(),
-    delta: applied,
-    // для правки «остатка вчера» в истории остаётся цифра на начало дня,
-    // хотя на складе уже другие движения
-    qtyAfter: qtyAfterOverride === undefined ? next : Math.round(Number(qtyAfterOverride) || 0),
-    note: note,
+  var res = stockApply(pointId, productId, delta, {
     kind: kind || 'manual',
-    by: actor ? actor.fullName : 'Система'
+    note: note,
+    by: actor ? actor.fullName : 'Система',
+    at: at,
+    qtyAfter: qtyAfterOverride
   });
-  if (row.history.length > 150) row.history = row.history.slice(0, 150);
   saveDB();
-  return row;
+  return res;
 }
 
 /**
@@ -4193,23 +4263,13 @@ function addSupply(data, actor) {
   };
 
   items.forEach(function (item) {
-    var row = stockRow(pointId, item.productId);
-    if (!row) {
-      row = { id: uid(), pointId: pointId, productId: item.productId, qty: 0, updatedAt: Date.now(), history: [] };
-      DB.stock.push(row);
-    }
-    row.qty = Math.max(0, row.qty + item.qty);
-    row.updatedAt = Date.now();
-    row.history = row.history || [];
-    row.history.unshift({
-      at: Date.now(),
-      delta: item.qty,
-      qtyAfter: row.qty,
+    stockApply(pointId, item.productId, item.qty, {
+      kind: 'supply',
       note: 'Поставка ' + code,
       by: supply.userName,
+      at: supply.createdAt,
       supplyId: supply.id
     });
-    if (row.history.length > 150) row.history = row.history.slice(0, 150);
   });
 
   DB.supplies.push(supply);
@@ -4221,20 +4281,12 @@ function deleteSupply(supplyId, actor) {
   var supply = DB.supplies.find(function (x) { return x.id === supplyId; });
   if (!supply) return false;
   supply.items.forEach(function (item) {
-    var row = stockRow(supply.pointId, item.productId);
-    if (!row) return;
-    var take = Math.min(row.qty, item.qty);
-    row.qty = Math.max(0, row.qty - item.qty);
-    row.updatedAt = Date.now();
-    row.history = row.history || [];
-    row.history.unshift({
-      at: Date.now(),
-      delta: -take,
-      qtyAfter: row.qty,
+    stockApply(supply.pointId, item.productId, -Math.abs(item.qty || 0), {
+      kind: 'supply-cancel',
       note: 'Отмена поставки ' + supply.code,
-      by: actor ? actor.fullName : 'Система'
+      by: actor ? actor.fullName : 'Система',
+      supplyId: supply.id
     });
-    if (row.history.length > 150) row.history = row.history.slice(0, 150);
   });
   DB.supplies = DB.supplies.filter(function (x) { return x.id !== supplyId; });
   if (window.POS_API) window.POS_API.markDeleted('supplies', supplyId);
@@ -4388,6 +4440,189 @@ function stockDayReport(pointId, dateKeyStr) {
   return stockPeriodReport(pointId, dateKeyStr, dateKeyStr);
 }
 
+/* ============================================================
+   СВЕРКА: касса ↔ склад.
+
+   Две проверки:
+   1) остаток строки склада против журнала движений (должно быть ровно 0);
+   2) по каждому товару за период: продано по чекам против списано со склада.
+   Вторая — та самая: «в жизни продано 2, а программа списала 1».
+   ============================================================ */
+
+function isSaleStockMove(h) {
+  if (!h) return false;
+  if (h.kind === 'sale' || h.kind === 'sale-repair') return true;
+  if (h.saleId && (h.delta || 0) < 0) return true;
+  return /^Продажа\s*#/.test(String(h.note || ''));
+}
+
+function isSaleCancelStockMove(h) {
+  if (!h) return false;
+  if (h.kind === 'sale-cancel') return true;
+  return /^Отмена продажи|^Удаление продажи/.test(String(h.note || ''));
+}
+
+/** opts: { pointId, fromKey, toKey } — без pointId проверяются все точки */
+/* ---------- Слияние строк склада при синхронизации ----------
+   Раньше при синхронизации «побеждала» запись с большим updatedAt: устройство со старыми
+   данными могло затереть чужие списания, и остаток «сам» менялся.
+   Теперь строки сливаются по журналу движений: движения объединяются, остаток
+   пересчитывается из журнала. Одинаковые движения (по продаже/поставке) не дублируются. */
+
+function stockMoveKey(h) {
+  if (!h) return '';
+  if (h.saleId) return 'sale:' + h.saleId + ':' + (Number(h.delta) || 0);
+  if (h.supplyId) return 'supply:' + h.supplyId + ':' + (Number(h.delta) || 0);
+  return 'm:' + (Number(h.at) || 0) + ':' + (Number(h.delta) || 0) + ':' + (h.kind || '') + ':' + (h.note || '');
+}
+
+function mergeStockRows(local, incoming) {
+  var base = Math.max(Number(local && local.baseQty) || 0, Number(incoming && incoming.baseQty) || 0);
+  var seen = {}, out = [];
+  function add(h) {
+    if (!h || !h.delta) return;
+    var k = stockMoveKey(h);
+    if (seen[k]) return;
+    seen[k] = 1;
+    out.push(h);
+  }
+  ((incoming && incoming.history) || []).forEach(add);
+  ((local && local.history) || []).forEach(add);
+  out.sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); });
+  var sum = 0;
+  out.forEach(function (h) { sum += Number(h.delta) || 0; });
+
+  var row = Object.assign({}, local || {}, incoming || {});
+  row.baseQty = base;
+  row.history = out;
+  row.qty = base + sum;
+  row.updatedAt = Math.max(Number(local && local.updatedAt) || 0, Number(incoming && incoming.updatedAt) || 0);
+  stockTrimHistory(row);
+  return row;
+}
+
+function stockAudit(opts) {
+  opts = opts || {};
+  var pointId = opts.pointId || null;
+  var toKeyStr = opts.toKey || dayKey(new Date());
+  var fromKeyStr = opts.fromKey || toKeyStr;
+  var fromDate = startOfDay(parseDayKey(fromKeyStr) || new Date());
+  var toDate = endOfDay(parseDayKey(toKeyStr) || fromDate);
+  if (toDate < fromDate) { var sw = fromDate; fromDate = toDate; toDate = sw; }
+
+  var points = pointId ? [getPoint(pointId)] : DB.points.slice();
+  points = points.filter(Boolean);
+
+  var soldKey = {};
+  salesBetween(fromDate, toDate, pointId ? { pointId: pointId } : {}).forEach(function (s) {
+    if (s.cancelled) return;
+    (s.items || []).forEach(function (it) {
+      if (!it.productId) return;
+      var k = s.pointId + '|' + it.productId;
+      soldKey[k] = (soldKey[k] || 0) + Math.abs(it.qty || 0);
+    });
+  });
+
+  var movedKey = {}, balance = [], negative = [];
+  points.forEach(function (point) {
+    DB.stock.forEach(function (row) {
+      if (row.pointId !== point.id) return;
+      var product = getProduct(row.productId);
+      var name = product ? product.name : 'Товар удалён';
+      var diff = stockBalanceDiff(row);
+      if (diff) {
+        balance.push({
+          pointId: point.id, pointName: point.name,
+          productId: row.productId, name: name,
+          qty: Number(row.qty) || 0,
+          ledger: (Number(row.qty) || 0) - diff,
+          diff: diff
+        });
+      }
+      if ((Number(row.qty) || 0) < 0) {
+        negative.push({ pointId: point.id, pointName: point.name, productId: row.productId, name: name, qty: Number(row.qty) || 0 });
+      }
+      var net = 0;
+      (row.history || []).forEach(function (h) {
+        var at = Number(h.at) || 0;
+        if (at < fromDate || at > toDate) return;
+        if (isSaleStockMove(h)) net += -(Number(h.delta) || 0);
+        else if (isSaleCancelStockMove(h)) net -= Math.abs(Number(h.delta) || 0);
+      });
+      if (net) movedKey[point.id + '|' + row.productId] = (movedKey[point.id + '|' + row.productId] || 0) + net;
+    });
+  });
+
+  var sold = [], keys = {};
+  Object.keys(soldKey).forEach(function (k) { keys[k] = 1; });
+  Object.keys(movedKey).forEach(function (k) { keys[k] = 1; });
+  Object.keys(keys).forEach(function (k) {
+    var parts = k.split('|');
+    var byCash = soldKey[k] || 0;
+    var byStock = movedKey[k] || 0;
+    if (byCash === byStock) return;
+    var product = getProduct(parts[1]);
+    sold.push({
+      pointId: parts[0],
+      pointName: pointName ? pointName(parts[0]) : '',
+      productId: parts[1],
+      name: product ? product.name : 'Товар удалён',
+      soldInSales: byCash,
+      deducted: byStock,
+      diff: byCash - byStock
+    });
+  });
+
+  return {
+    ok: !balance.length && !sold.length,
+    from: dayKey(fromDate),
+    to: dayKey(toDate),
+    balance: balance,
+    sold: sold,
+    negative: negative
+  };
+}
+
+/**
+ * Починить найденные расхождения.
+ * 1) остаток не сходится с журналом → дописываем в журнал выравнивающую запись;
+ * 2) продано больше, чем списано → досписываем разницу (и наоборот — возвращаем).
+ */
+function stockRepair(opts, actor) {
+  opts = opts || {};
+  var audit = stockAudit(opts);
+  var fixed = 0, adjusted = 0;
+
+  audit.balance.forEach(function (item) {
+    var row = stockRow(item.pointId, item.productId);
+    if (!row) return;
+    stockAppendEntry(row, {
+      at: Date.now(),
+      delta: item.diff,
+      qtyAfter: row.qty,          // остаток не трогаем — приводим к нему журнал
+      note: 'Сверка: журнал приведён к остатку',
+      kind: 'repair',
+      by: actor ? actor.fullName : 'Система'
+    });
+    fixed++;
+  });
+
+  audit.sold.forEach(function (item) {
+    var note = item.diff > 0
+      ? 'Сверка: досписано ' + item.diff + ' шт (продажи без списания)'
+      : 'Сверка: возвращено ' + (-item.diff) + ' шт (списано больше, чем продано)';
+    stockApply(item.pointId, item.productId, -item.diff, {
+      kind: 'sale-repair',
+      note: note,
+      by: actor ? actor.fullName : 'Система'
+    });
+    adjusted++;
+  });
+
+  if (fixed || adjusted) saveDB();
+  return { fixed: fixed, adjusted: adjusted, audit: audit };
+}
+
 function suppliesBetween(from, to, opts) {
   opts = opts || {};
   return DB.supplies.filter(function (s) {
@@ -4476,23 +4711,18 @@ function createSale(data, actor) {
   };
   DB.sales.push(sale);
 
-  // списываем остатки там, где учёт ведётся
+  // списываем ровно столько, сколько продано, по каждой позиции чека
   sale.items.forEach(function (item) {
-    var row = stockRow(sale.pointId, item.productId);
-    if (row) {
-      row.qty = Math.max(0, row.qty - item.qty);
-      row.updatedAt = Date.now();
-      row.history = row.history || [];
-      row.history.unshift({
-        at: Date.now(),
-        delta: -item.qty,
-        qtyAfter: row.qty,
-        note: 'Продажа #' + sale.code,
-        by: actor.fullName
-      });
-      if (row.history.length > 150) row.history = row.history.slice(0, 150);
-    }
+    stockApply(sale.pointId, item.productId, -Math.abs(item.qty || 0), {
+      kind: 'sale',
+      note: 'Продажа #' + sale.code,
+      by: actor.fullName,
+      at: sale.createdAt,
+      saleId: sale.id
+    });
   });
+  sale.stockDeducted = true;
+  sale.stockRestored = false;
 
   saveDB();
   return sale;
@@ -4539,23 +4769,24 @@ function stockDeductAt(pointId, productId, qty, at, sale, actor) {
   var after = 0;
   hist.forEach(function (h) { if ((h.at || 0) >= at) after += (h.delta || 0); });
   var beforeQty = (row.qty || 0) - after;
-  var qtyAfter = Math.max(0, beforeQty - amount);
+  var qtyAfter = beforeQty - amount;   // без обрезки: минус честнее потерянной единицы
 
   hist.forEach(function (h) {
-    if ((h.at || 0) >= at) h.qtyAfter = Math.max(0, (h.qtyAfter || 0) + delta);
+    if ((h.at || 0) >= at) h.qtyAfter = (h.qtyAfter || 0) + delta;
   });
   hist.push({
     at: at,
     delta: delta,
     qtyAfter: qtyAfter,
     note: 'Продажа #' + sale.code + ' (внесена вручную)',
+    kind: 'sale',
     by: actor ? actor.fullName : '',
     saleId: sale.id
   });
   hist.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
-  if (hist.length > 150) hist = hist.slice(0, 150);
   row.history = hist;
-  row.qty = Math.max(0, (row.qty || 0) - amount);
+  stockTrimHistory(row);
+  row.qty = (row.qty || 0) - amount;
   row.updatedAt = Date.now();
   return true;
 }
@@ -4572,11 +4803,12 @@ function stockRestoreManualSale(sale) {
     var at = entry.at || sale.createdAt;
     row.history = row.history.filter(function (h) { return h !== entry; });
     row.history.forEach(function (h) {
-      if ((h.at || 0) >= at) h.qtyAfter = Math.max(0, (h.qtyAfter || 0) + amount);
+      if ((h.at || 0) >= at) h.qtyAfter = (h.qtyAfter || 0) + amount;
     });
-    row.qty = Math.max(0, (row.qty || 0) + amount);
+    row.qty = (row.qty || 0) + amount;
     row.updatedAt = Date.now();
   });
+  sale.stockRestored = true;
 }
 
 /**
@@ -4667,7 +4899,8 @@ function deleteManualSale(saleId, actor) {
   var sale = DB.sales.find(function (s) { return s.id === saleId; });
   if (!sale) return { error: 'Продажа не найдена' };
   if (!sale.manual) return { error: 'Это обычная продажа — удаляйте её на панели' };
-  if (sale.stockDeducted) stockRestoreManualSale(sale);
+  // если продажу уже отменили (товар вернулся), второй раз склад не двигаем
+  if (sale.stockDeducted && !sale.stockRestored) stockRestoreManualSale(sale);
   DB.sales = DB.sales.filter(function (s) { return s.id !== saleId; });
   if (window.POS_API && window.POS_API.markDeleted) window.POS_API.markDeleted('sales', saleId);
   saveDB();
@@ -4811,6 +5044,29 @@ function updateSale(saleId, patch, actor) {
   return { ok: true, sale: sale, change: change };
 }
 
+/** Вернуть на склад товары отменённой/удалённой продажи — ровно один раз. */
+function stockRestoreSale(sale, actor, reason) {
+  var restored = [];
+  if (!sale || sale.stockRestored) return restored;
+  if (sale.stockDeducted === false) {   // ручная продажа без списания — возвращать нечего
+    sale.stockRestored = true;
+    return restored;
+  }
+  (sale.items || []).forEach(function (item) {
+    var qty = Math.abs(item.qty || 0);
+    if (!qty) return;
+    stockApply(sale.pointId, item.productId, qty, {
+      kind: 'sale-cancel',
+      note: (reason || 'Отмена продажи') + ' #' + (sale.code || ''),
+      by: actor ? actor.fullName : 'Система',
+      saleId: sale.id
+    });
+    restored.push({ name: item.name, qty: qty });
+  });
+  sale.stockRestored = true;
+  return restored;
+}
+
 /**
  * Отмена продажи: запись не удаляется, остатки возвращаются на склад.
  */
@@ -4822,27 +5078,7 @@ function cancelSale(saleId, actor) {
     return { error: actor && actor.role === 'seller' ? 'Истекло время отмены (2 суток)' : 'Нет прав на отмену продажи' };
   }
 
-  var restored = [];
-  // ручная продажа задним числом склад не двигала — возвращать нечего
-  var manualNoStock = sale.manual && !sale.stockDeducted;
-  (sale.items || []).forEach(function (item) {
-    if (manualNoStock) return;
-    var row = stockRow(sale.pointId, item.productId);
-    if (!row) return;
-    row.qty += item.qty;
-    row.updatedAt = Date.now();
-    row.history = row.history || [];
-    row.history.unshift({
-      at: Date.now(),
-      delta: item.qty,
-      qtyAfter: row.qty,
-      note: 'Отмена продажи #' + (sale.code || ''),
-      by: actor ? actor.fullName : 'Система',
-      saleId: sale.id
-    });
-    if (row.history.length > 150) row.history = row.history.slice(0, 150);
-    restored.push({ name: item.name, qty: item.qty });
-  });
+  var restored = stockRestoreSale(sale, actor, 'Отмена продажи');
 
   sale.cancelled = true;
   sale.cancelledAt = Date.now();
@@ -4872,23 +5108,8 @@ function cancelSale(saleId, actor) {
 function deleteSale(saleId, restoreStock, actor) {
   var sale = DB.sales.find(function (s) { return s.id === saleId; });
   if (!sale) return;
-  if (restoreStock) {
-    sale.items.forEach(function (item) {
-      var row = stockRow(sale.pointId, item.productId);
-      if (row) {
-        row.qty += item.qty;
-        row.updatedAt = Date.now();
-        row.history = row.history || [];
-        row.history.unshift({
-          at: Date.now(),
-          delta: item.qty,
-          qtyAfter: row.qty,
-          note: 'Отмена продажи #' + (sale.code || ''),
-          by: actor ? actor.fullName : 'Система'
-        });
-      }
-    });
-  }
+  // возврат ровно один раз: если продажа уже отменена, второй раз склад не двигаем
+  if (restoreStock) stockRestoreSale(sale, actor, 'Удаление продажи');
   DB.sales = DB.sales.filter(function (s) { return s.id !== saleId; });
   if (window.POS_API) window.POS_API.markDeleted('sales', saleId);
   saveDB();
@@ -6729,7 +6950,9 @@ function mergePointInto(fromPoint, toPoint) {
     var target = stockRow(toPoint.id, row.productId);
     if (target && target.id !== row.id) {
       target.qty += row.qty;
-      target.history = (target.history || []).concat(row.history || []).sort(function (a, b) { return b.at - a.at; }).slice(0, 150);
+      target.baseQty = (Number(target.baseQty) || 0) + (Number(row.baseQty) || 0);
+      target.history = (target.history || []).concat(row.history || []).sort(function (a, b) { return b.at - a.at; });
+      stockTrimHistory(target);
       target.updatedAt = stamp;
       drop.push(row.id);
     } else {
@@ -6999,6 +7222,7 @@ function initCore() {
   cleanupLegacyDemoData();
   ensureTimestamps();
   ensureSaleChanges();
+  migrateStockLedger();
   migrateLegacyPointNames();
   migrateUnassignedProducts();
   initTheme();
@@ -7010,7 +7234,7 @@ if (typeof module !== 'undefined' && module.exports) {
 }
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — облако: вход через сервер и синхронизация
    Работает офлайн-first: локальные данные остаются основными,
@@ -7020,6 +7244,32 @@ if (typeof module !== 'undefined' && module.exports) {
   'use strict';
 
   var CONFIG_KEY = 'poskontrol_server';
+  /* Прямой адрес Worker на Cloudflare — встроен в сборку.
+     Источник — APP_CONFIG.serverUrl, здесь запасное значение на случай отдельной загрузки api.js. */
+  var DIRECT_SERVER_URL = (function () {
+    var fromConfig = (typeof APP_CONFIG !== 'undefined' && APP_CONFIG && APP_CONFIG.serverUrl) || '';
+    var url = fromConfig || 'https://pos-system.my-tt-accaunt235.workers.dev';
+    return String(url).trim().replace(/\/+$/, '');
+  })();
+
+  /**
+   * Если приложение открыто с обычного домена (например, сайт на Vercel),
+   * ходим на этот же домен: Vercel проксирует /api/* на Worker. Это избавляет
+   * от CORS и от блокировок домена workers.dev в мобильных сетях.
+   * На телефоне в APK, из файла и на localhost — только прямой адрес.
+   */
+  var SITE_BASE = (function () {
+    try {
+      var loc = window.location;
+      if (!loc || !/^https?:$/.test(String(loc.protocol))) return '';
+      if (window.Capacitor) return '';
+      var host = String(loc.hostname || '');
+      if (!host || host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return '';
+      return String(loc.origin || '').replace(/\/+$/, '');
+    } catch (e) { return ''; }
+  })();
+
+  var DEFAULT_SERVER_URL = SITE_BASE || DIRECT_SERVER_URL;
   var SYNC_COLLECTIONS = ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'settings'];
   var memoryConfig = null;
   var syncTimer = null;
@@ -7048,8 +7298,13 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   function normalizeConfig(cfg) {
+    var url = cfg.url ? String(cfg.url).replace(/\/+$/, '') : '';
+    var offlineOnly = cfg.offlineOnly === true;
+    // пока сервер не отключён вручную — используем встроенный адрес
+    if (!url && !offlineOnly) url = DEFAULT_SERVER_URL;
     return {
-      url: cfg.url ? String(cfg.url).replace(/\/+$/, '') : '',
+      url: url,
+      offlineOnly: offlineOnly,
       token: cfg.token || '',
       user: cfg.user || null,
       lastSync: Number(cfg.lastSync) || 0,
@@ -7064,9 +7319,21 @@ if (typeof module !== 'undefined' && module.exports) {
 
   function saveServerConfig(patch) {
     var next = Object.assign(serverConfig(), patch || {});
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'url')) {
+      var clean = String(patch.url === null || patch.url === undefined ? '' : patch.url).trim().replace(/\/+$/, '');
+      next.url = clean;
+      // пустой адрес = осознанный отказ от сервера, иначе вернётся встроенный
+      next.offlineOnly = !clean;
+    }
+    if (!next.url && !next.offlineOnly) next.url = DEFAULT_SERVER_URL;
     memoryConfig = next;
     storageSet(CONFIG_KEY, JSON.stringify(next));
     return next;
+  }
+
+  function isDefaultServer() {
+    var cfg = serverConfig();
+    return !!cfg.url && cfg.url === DEFAULT_SERVER_URL;
   }
 
   function isServerConfigured() {
@@ -7089,7 +7356,21 @@ if (typeof module !== 'undefined' && module.exports) {
     var cfg = serverConfig();
     var base = options.baseUrl || cfg.url;
     if (!base) throw new Error('Адрес сервера не указан');
-    var url = base.replace(/\/+$/, '') + path;
+
+    try {
+      return await requestOnce(path, options, base);
+    } catch (err) {
+      // прокси сайта не сработал (или сайт без прокси) — идём к Worker напрямую
+      if (err && err.networkError && SITE_BASE && base === SITE_BASE && DIRECT_SERVER_URL && DIRECT_SERVER_URL !== base) {
+        return await requestOnce(path, options, DIRECT_SERVER_URL);
+      }
+      throw err;
+    }
+  }
+
+  async function requestOnce(path, options, base) {
+    var cfg = serverConfig();
+    var url = String(base).replace(/\/+$/, '') + path;
 
     var headers = { 'Content-Type': 'application/json' };
     var token = options.token !== undefined ? options.token : cfg.token;
@@ -7116,7 +7397,10 @@ if (typeof module !== 'undefined' && module.exports) {
       var message = err && err.name === 'AbortError'
         ? 'Сервер не ответил вовремя. Проверьте интернет и адрес сервера'
         : 'Нет связи с сервером. Проверьте интернет и адрес';
-      throw new Error(message);
+      var networkError = new Error(message);
+      networkError.networkError = true;
+      networkError.host = (function () { try { return String(url).split('/')[2] || ''; } catch (e) { return ''; } })();
+      throw networkError;
     }
     if (timer) clearTimeout(timer);
 
@@ -7132,6 +7416,31 @@ if (typeof module !== 'undefined' && module.exports) {
       throw error;
     }
     return data;
+  }
+
+  /**
+   * Диагностика связи: проверяет и прокси сайта, и прямой адрес Worker.
+   * Нужна, когда «нет связи» — сразу видно, что именно не отвечает.
+   */
+  async function diagnose() {
+    var out = { site: null, direct: null };
+    if (SITE_BASE) {
+      try {
+        var viaSite = await requestOnce('/api/health', { auth: false, timeout: 12000 }, SITE_BASE);
+        out.site = { ok: !!(viaSite && viaSite.ok), users: viaSite && viaSite.users, version: viaSite && viaSite.version };
+      } catch (e) {
+        out.site = { ok: false, error: e.message + (e.status ? ' (' + e.status + ')' : '') };
+      }
+    }
+    try {
+      var direct = await requestOnce('/api/health', { auth: false, timeout: 12000 }, DIRECT_SERVER_URL);
+      out.direct = { ok: !!(direct && direct.ok), users: direct && direct.users, version: direct && direct.version };
+    } catch (e) {
+      out.direct = { ok: false, error: e.message + (e.status ? ' (' + e.status + ')' : '') };
+    }
+    out.siteBase = SITE_BASE;
+    out.directUrl = DIRECT_SERVER_URL;
+    return out;
   }
 
   async function testServer(url) {
@@ -7284,7 +7593,25 @@ if (typeof module !== 'undefined' && module.exports) {
         if (!existing) {
           var fresh = Object.assign({}, incoming);
           if (collection === 'users' && !fresh.pass) fresh.pass = null;
+          // тот же сотрудник может уже быть на устройстве под локальным id (импорт CSV):
+          // связываем записи, а не плодим дубль с тем же логином
+          if (collection === 'users' && typeof linkLocalUser === 'function') {
+            var collide = DB.users.find(function (u) {
+              return u && String(u.username || '').toLowerCase() === String(fresh.username || '').toLowerCase();
+            });
+            if (collide) {
+              linkLocalUser(collide.id, fresh);
+              applied++;
+              if (!state.versions[collection]) state.versions[collection] = {};
+              state.versions[collection][incoming.id] = Math.max(state.versions[collection][incoming.id] || 0, stamp);
+              return;
+            }
+          }
           DB[collection].push(fresh);
+          applied++;
+        } else if (collection === 'stock' && typeof mergeStockRows === 'function') {
+          // склад: объединяем журнал движений, остаток пересчитываем из него
+          DB[collection][existing.index] = mergeStockRows(existing.row, incoming);
           applied++;
         } else {
           var localStamp = existing.row.updatedAt || existing.row.createdAt || 0;
@@ -7432,7 +7759,7 @@ if (typeof module !== 'undefined' && module.exports) {
       if (trimmed) setTimeout(function () { syncNow({ silent: true }); }, 1200);
       return summary;
     } catch (err) {
-      lastError = err.message;
+      lastError = err.networkError && err.host ? err.message + ' (' + err.host + ')' : err.message;
       if (err.status === 401) {
         saveServerConfig({ token: '' });
         lastError = 'Сессия сервера истекла — войдите заново';
@@ -7475,7 +7802,14 @@ if (typeof module !== 'undefined' && module.exports) {
 
   /* ---------- вход и регистрация через сервер ---------- */
 
-  async function localUserFromServer(serverUser, password) {
+  var ROLE_RANK = { seller: 1, dev: 2, admin: 3 };
+
+  function roleRank(role) {
+    return ROLE_RANK[role] || 0;
+  }
+
+  async function localUserFromServer(serverUser, password, opts) {
+    opts = opts || {};
     var local = DB.users.find(function (u) { return u.id === serverUser.id; }) ||
       findUserByUsername(serverUser.username);
     var localPass = password ? await hashPassword(password) : null;
@@ -7483,8 +7817,18 @@ if (typeof module !== 'undefined' && module.exports) {
     if (local) {
       local.fullName = serverUser.fullName || local.fullName;
       local.username = serverUser.username || local.username;
-      local.role = serverUser.role || local.role;
-      if (serverUser.pointIds !== undefined) local.pointIds = serverUser.pointIds || [];
+      var nextRole = serverUser.role || local.role;
+      // при переносе старого локального аккаунта не понижаем права на этом устройстве
+      if (opts.keepRole && roleRank(local.role) > roleRank(nextRole)) nextRole = local.role;
+      local.role = nextRole;
+      if (serverUser.pointIds !== undefined) {
+        var serverPoints = serverUser.pointIds || [];
+        // при переносе аккаунта не стираем точки, назначенные администратором на этом устройстве
+        if (opts.keepPoints && !serverPoints.length && Array.isArray(local.pointIds) && local.pointIds.length) {
+          serverPoints = local.pointIds;
+        }
+        local.pointIds = serverPoints;
+      }
       local.pointId = serverUser.pointId !== undefined ? serverUser.pointId : local.pointId;
       if ((!local.pointIds || !local.pointIds.length) && local.pointId) local.pointIds = [local.pointId];
       local.workStart = serverUser.workStart !== undefined ? serverUser.workStart : local.workStart;
@@ -7512,12 +7856,141 @@ if (typeof module !== 'undefined' && module.exports) {
     return created;
   }
 
-  async function serverLogin(username, password) {
-    var result = await apiRequest('/api/login', {
-      method: 'POST',
-      auth: false,
-      body: { username: username, password: password }
+  /**
+   * Совпадает ли пароль с локальной учётной записью на этом устройстве.
+   * Нужно, чтобы перенести старый аккаунт на сервер без пересоздания.
+   */
+  async function localAccountMatches(username, password) {
+    if (typeof findUserByUsername !== 'function' || typeof hashPassword !== 'function') return null;
+    var local = findUserByUsername(username);
+    if (!local || !local.pass) return null;
+    var hash = null;
+    try { hash = await hashPassword(password); } catch (e) { return null; }
+    return hash === local.pass ? local : null;
+  }
+
+  /* Коллекции, где записи ссылаются на сотрудника по userId */
+  var USER_REF_COLLECTIONS = ['sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'supplies', 'stock'];
+
+  /**
+   * После переноса аккаунта у пользователя появляется серверный id.
+   * Переписываем ссылки в старых записях, чтобы история не потеряла продавца.
+   */
+  function remapUserId(oldId, newId) {
+    if (!oldId || !newId || oldId === newId) return 0;
+    var changed = 0;
+    USER_REF_COLLECTIONS.forEach(function (collection) {
+      var rows = Array.isArray(DB[collection]) ? DB[collection] : [];
+      rows.forEach(function (row) {
+        if (row && row.userId === oldId) { row.userId = newId; changed++; }
+      });
     });
+    if (DB.session && DB.session.userId === oldId) DB.session.userId = newId;
+    if (DB.settings && DB.settings.lastUserId === oldId) DB.settings.lastUserId = newId;
+    return changed;
+  }
+
+  /**
+   * Аккаунт был создан на устройстве до подключения сервера: человек вводит тот же
+   * логин и пароль — сервер такого пользователя не знает. Создаём его на сервере
+   * с тем же паролем и входим, роль на устройстве не понижаем.
+   */
+  async function adoptLocalAccount(username, password, options) {
+    options = options || {};
+    var local = await localAccountMatches(username, password);
+    if (!local) return null;
+
+    var result;
+    try {
+      result = await apiRequest('/api/register', {
+        method: 'POST',
+        auth: false,
+        timeout: 15000,
+        body: {
+          fullName: local.fullName || username,
+          username: String(username).trim(),
+          password: password
+        }
+      });
+    } catch (err) {
+      if (err.status === 409) {
+        var conflict = new Error('Этот логин уже есть на сервере с другим паролем. Попросите администратора сбросить пароль');
+        conflict.status = 409;
+        conflict.code = 'username-taken';
+        throw conflict;
+      }
+      throw err;
+    }
+
+    saveServerConfig({
+      token: result.token,
+      user: result.user,
+      connectedAt: Date.now()
+    });
+
+    var oldId = local.id;
+    var merged = await localUserFromServer(result.user, password, { keepRole: true, keepPoints: true });
+    // старые продажи, расходы и смены ссылались на локальный id
+    remapUserId(oldId, merged.id);
+    setSession(merged.id);
+    markVersions('users', [merged]);
+    saveDB();
+
+    // точки, назначенные администратором на устройстве, отправляем на сервер
+    if (Array.isArray(merged.pointIds) && merged.pointIds.length) {
+      try {
+        var pointsRes = await apiRequest('/api/users/update', {
+          method: 'POST',
+          body: {
+            userId: merged.id,
+            fullName: merged.fullName,
+            username: merged.username,
+            role: result.user.role,
+            pointIds: merged.pointIds,
+            pointId: merged.pointId || merged.pointIds[0] || null,
+            workStart: merged.workStart || '',
+            workEnd: merged.workEnd || ''
+          }
+        });
+        if (pointsRes && pointsRes.user) {
+          if (pointsRes.user.updatedAt) merged.updatedAt = pointsRes.user.updatedAt;
+          markVersions('users', [merged]);
+        }
+      } catch (e) { /* не критично: точки останутся локально до следующего сохранения */ }
+    }
+
+    if (typeof options.onAdopt === 'function') {
+      options.onAdopt({
+        local: local,
+        server: result.user,
+        serverRole: result.user.role,
+        keptRole: roleRank(local.role) > roleRank(result.user.role || '')
+      });
+    }
+
+    await syncNow({ silent: true });
+    return merged;
+  }
+
+  async function serverLogin(username, password, options) {
+    options = options || {};
+    var result;
+    try {
+      result = await apiRequest('/api/login', {
+        method: 'POST',
+        auth: false,
+        timeout: 15000,
+        body: { username: username, password: password }
+      });
+    } catch (err) {
+      // сервер не знает такой логин, но на устройстве он есть с этим паролем —
+      // переносим аккаунт на сервер, чтобы не заставлять регистрироваться заново
+      if (err.status === 401 && options.adopt !== false) {
+        var adopted = await adoptLocalAccount(username, password, options);
+        if (adopted) return adopted;
+      }
+      throw err;
+    }
     saveServerConfig({
       token: result.token,
       user: result.user,
@@ -7533,10 +8006,112 @@ if (typeof module !== 'undefined' && module.exports) {
     return local;
   }
 
+  /**
+   * Серверный пользователь по логину. Нужен, когда локальная запись и запись в D1
+   * разошлись по id (например, сотрудников залили в базу SQL-скриптом).
+   */
+  async function serverUserByUsername(username) {
+    var needle = String(username || '').trim().toLowerCase();
+    if (!needle) return null;
+    try {
+      var data = await apiRequest('/api/bootstrap');
+      var users = (data && data.changes && data.changes.users) || [];
+      for (var i = 0; i < users.length; i++) {
+        if (String(users[i] && users[i].username || '').trim().toLowerCase() === needle) return users[i];
+      }
+    } catch (e) { /* нет прав или нет сети — просто не нашли */ }
+    return null;
+  }
+
+  /**
+   * Связывает локальную запись сотрудника с его записью на сервере:
+   * id становится серверным, старые ссылки (продажи, смены) переписываются,
+   * локальные дубли с тем же логином убираются.
+   */
+  function linkLocalUser(localId, serverUser) {
+    if (!localId || !serverUser || !serverUser.id) return null;
+    var local = DB.users.find(function (u) { return u.id === localId; });
+    if (!local) return null;
+
+    if (local.id !== serverUser.id) {
+      local.id = serverUser.id;
+      remapUserId(localId, serverUser.id);
+    }
+    if (serverUser.fullName) local.fullName = serverUser.fullName;
+    if (serverUser.role) local.role = serverUser.role;
+    if (serverUser.pointIds !== undefined) local.pointIds = serverUser.pointIds || [];
+    if (serverUser.pointId !== undefined) local.pointId = serverUser.pointId;
+    if (serverUser.workStart !== undefined) local.workStart = serverUser.workStart;
+    if (serverUser.workEnd !== undefined) local.workEnd = serverUser.workEnd;
+    if (serverUser.updatedAt) local.updatedAt = serverUser.updatedAt;
+
+    // локальные дубли с тем же логином больше не нужны
+    var username = String(local.username || '').trim().toLowerCase();
+    DB.users = DB.users.filter(function (u) {
+      if (u === local) return true;
+      if (String(u.username || '').trim().toLowerCase() !== username) return true;
+      remapUserId(u.id, local.id);
+      return false;
+    });
+
+    if (DB.session && DB.session.userId === localId) DB.session.userId = local.id;
+    markVersions('users', [local]);
+    saveDB();
+    return local;
+  }
+
+  /**
+   * Сохраняет сотрудника на сервере, даже если по id он там ещё не заведён:
+   * ищет по логину и связывает записи, а если и логина нет — создаёт (нужен пароль).
+   * Возвращает { user, created, linked }.
+   */
+  async function ensureServerUser(data) {
+    if (!isServerConfigured()) return { skipped: true };
+
+    function tryUpdate(userId) {
+      return updateServerUser({
+        userId: userId,
+        fullName: data.fullName,
+        username: data.username,
+        role: data.role,
+        pointIds: data.pointIds,
+        pointId: data.pointId,
+        workStart: data.workStart,
+        workEnd: data.workEnd,
+        password: data.password || ''
+      });
+    }
+
+    try {
+      var res = await tryUpdate(data.userId);
+      return { user: res && res.user, created: false, linked: false };
+    } catch (err) {
+      if (err.status !== 404 && err.status !== 409) throw err;
+
+      var existing = await serverUserByUsername(data.username);
+      if (existing && existing.id && existing.id !== data.userId) {
+        var res2 = await tryUpdate(existing.id);
+        return { user: (res2 && res2.user) || existing, created: false, linked: true };
+      }
+      if (err.status === 409) throw err;
+      if (existing && existing.id === data.userId) throw err;
+
+      if (!data.password) {
+        var missing = new Error('Сотрудник ещё не заведён на сервере — укажите пароль, чтобы создать его там');
+        missing.code = 'server-user-missing';
+        missing.status = 404;
+        throw missing;
+      }
+      var createdRes = await createServerUser(data);
+      return { user: createdRes && createdRes.user, created: true, linked: false };
+    }
+  }
+
   async function serverRegister(data) {
     var result = await apiRequest('/api/register', {
       method: 'POST',
       auth: false,
+      timeout: 15000,
       body: { fullName: data.fullName, username: data.username, password: data.password }
     });
     saveServerConfig({
@@ -7614,6 +8189,9 @@ if (typeof module !== 'undefined' && module.exports) {
     return {
       configured: !!(cfg.url && cfg.token),
       url: cfg.url,
+      defaultUrl: DEFAULT_SERVER_URL,
+      defaultServer: !!cfg.url && cfg.url === DEFAULT_SERVER_URL,
+      offlineOnly: !!cfg.offlineOnly,
       hasToken: !!cfg.token,
       lastSync: cfg.lastSync || 0,
       lastSyncAt: (DB._sync && DB._sync.lastSyncAt) || 0,
@@ -7624,14 +8202,54 @@ if (typeof module !== 'undefined' && module.exports) {
     };
   }
 
+  /**
+   * Полный снимок сервера для аудита: все записи, которые видит
+   * текущая учётная запись (bootstrap отдаёт до 20 000 записей).
+   */
+  async function serverSnapshot() {
+    var data = await apiRequest('/api/bootstrap');
+    var changes = (data && data.changes) || {};
+    return {
+      users: changes.users || [],
+      collections: changes,
+      serverTime: (data && data.serverTime) || Date.now()
+    };
+  }
+
+  /**
+   * Удаление записей сотрудников на сервере. Само удаление уходит
+   * меткой (tombsone) в следующей синхронизации — восстановимо из копии.
+   */
+  function markServerUsersDeleted(ids) {
+    var done = [];
+    (ids || []).forEach(function (id) {
+      if (!id) return;
+      markDeleted('users', id);
+      done.push(id);
+    });
+    return done;
+  }
+
+  async function deleteServerUsers(ids) {
+    var list = markServerUsersDeleted(ids);
+    if (!list.length) return { removed: 0 };
+    await syncNow({ silent: true });
+    return { removed: list.length, ids: list };
+  }
+
   /* ---------- глобальные хуки ---------- */
 
   window.POS_API = {
     serverConfig: serverConfig,
     saveServerConfig: saveServerConfig,
     isServerConfigured: isServerConfigured,
+    isDefaultServer: isDefaultServer,
+    defaultServerUrl: DEFAULT_SERVER_URL,
+    directServerUrl: DIRECT_SERVER_URL,
+    siteBase: SITE_BASE,
     serverUrl: serverUrl,
     testServer: testServer,
+    diagnose: diagnose,
     apiRequest: apiRequest,
     syncNow: syncNow,
     scheduleSync: scheduleSync,
@@ -7643,6 +8261,15 @@ if (typeof module !== 'undefined' && module.exports) {
     markDeleted: markDeleted,
     mergeCollections: mergeCollections,
     serverLogin: serverLogin,
+    adoptLocalAccount: adoptLocalAccount,
+    remapUserId: remapUserId,
+    serverSnapshot: serverSnapshot,
+    markServerUsersDeleted: markServerUsersDeleted,
+    deleteServerUsers: deleteServerUsers,
+    serverUserByUsername: serverUserByUsername,
+    linkLocalUser: linkLocalUser,
+    ensureServerUser: ensureServerUser,
+    localAccountMatches: localAccountMatches,
     serverRegister: serverRegister,
     serverLogout: serverLogout,
     changeServerPassword: changeServerPassword,
@@ -7664,7 +8291,7 @@ if (typeof module !== 'undefined' && module.exports) {
 })();
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — UI-компоненты: иконки, тосты, модалки, графики
    ============================================================ */
@@ -8356,7 +8983,7 @@ window.addEventListener('pos:storage-error', function () {
 });
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — страницы входа и регистрации
    ============================================================ */
@@ -8399,9 +9026,11 @@ window.addEventListener('pos:storage-error', function () {
     var cfg = api.serverConfig();
     var connected = api.isServerConfigured();
     var hasUrl = !!cfg.url;
+    var builtIn = hasUrl && api.isDefaultServer && api.isDefaultServer();
+    var label = connected ? 'Облако подключено'
+      : (builtIn ? 'Встроенный сервер' : (hasUrl ? 'Сервер указан' : 'Локальный режим'));
     return '<div class="auth-server">' +
-      '<span class="badge ' + (connected ? 'success' : 'neutral') + '">' + icon('cloud', 13) + ' ' +
-        (connected ? 'Облако подключено' : (hasUrl ? 'Сервер указан' : 'Локальный режим')) + '</span>' +
+      '<span class="badge ' + (connected ? 'success' : 'neutral') + '">' + icon('cloud', 13) + ' ' + label + '</span>' +
       '<span class="tiny muted truncate" style="flex:1;min-width:0">' +
         esc(hasUrl ? cfg.url.replace(/^https?:\/\//, '') : 'данные хранятся на этом устройстве') + '</span>' +
       '<button type="button" class="link-btn" id="srvStripBtn">' + (hasUrl ? 'Изменить' : 'Подключить сервер') + '</button>' +
@@ -8419,10 +9048,11 @@ window.addEventListener('pos:storage-error', function () {
         title: 'Сервер синхронизации',
         body: '<div style="display:flex;flex-direction:column;gap:12px">' +
           '<div class="field"><label for="mSrvUrl">Адрес сервера</label>' +
-            '<input class="input" id="mSrvUrl" placeholder="https://pos-kontrol.ваш-аккаунт.workers.dev" value="' + esc(cfg.url || '') + '" spellcheck="false"></div>' +
-          '<div class="hint" id="mSrvNote">Вставьте адрес Worker, опубликованного на Cloudflare. Без сервера приложение работает офлайн на этом устройстве.</div>' +
+            '<input class="input" id="mSrvUrl" placeholder="' + esc(api.defaultServerUrl || '') + '" value="' + esc(cfg.url || '') + '" spellcheck="false"></div>' +
+          '<div class="hint" id="mSrvNote">Сервер уже встроен в приложение — вводить адрес не нужно, просто войдите под своим логином. Менять его стоит только если поднимаете собственный сервер.</div>' +
           '<div class="flex gap-8 wrap">' +
             '<button type="button" class="btn btn-secondary btn-sm" id="mSrvTest">Проверить связь</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" id="mSrvDefault">Вернуть встроенный</button>' +
             '<button type="button" class="btn btn-ghost btn-sm" id="mSrvClear">Отключить</button>' +
           '</div>' +
         '</div>',
@@ -8447,6 +9077,12 @@ window.addEventListener('pos:storage-error', function () {
               note(err.message, 'var(--danger)');
             }
             setButtonBusy(b, false);
+          });
+          el.querySelector('#mSrvDefault').addEventListener('click', function () {
+            api.saveServerConfig({ url: api.defaultServerUrl, token: '', user: null, lastSync: 0 });
+            close();
+            toast('Используется встроенный сервер', 'success');
+            if (onChanged) onChanged();
           });
           el.querySelector('#mSrvClear').addEventListener('click', function () {
             api.serverLogout();
@@ -8566,15 +9202,39 @@ window.addEventListener('pos:storage-error', function () {
         setButtonBusy(btn, true, 'Входим…');
         var api = window.POS_API;
         var serverUrl = api ? api.serverConfig().url : '';
+        var online = !api || api.isOnline();
 
-        if (serverUrl) {
+        if (serverUrl && !online) {
+          toast('Нет интернета — вход по локальным данным, изменения отправятся позже', 'info', 4200);
+        }
+
+        if (serverUrl && online) {
           try {
-            var serverUser = await api.serverLogin(username, password);
-            toast('Добро пожаловать, ' + serverUser.fullName.split(' ')[0] + '!', 'success');
+            var adopted = null;
+            var serverUser = await api.serverLogin(username, password, {
+              onAdopt: function (info) { adopted = info; }
+            });
+            if (adopted) {
+              // старый локальный аккаунт перенесён на сервер: логин и пароль те же
+              toast('Аккаунт перенесён на сервер — пароль прежний, данные теперь общие', 'success', 5200);
+              if (adopted.keptRole) {
+                setTimeout(function () {
+                  toast('На сервере роль: ' + roleLabel(adopted.serverRole) +
+                    ', а здесь права сохранены (' + roleLabel(adopted.local.role) +
+                    '). Назначьте роль в разделе «Пользователи», чтобы она действовала на всех устройствах',
+                    'warn', 8000);
+                }, 1200);
+              }
+            } else {
+              toast('Добро пожаловать, ' + serverUser.fullName.split(' ')[0] + '!', 'success');
+            }
             ctx.navigate(canAccess(serverUser, 'dashboard') ? 'dashboard' : 'cash');
             return;
           } catch (serverErr) {
             var networkDown = !serverErr.status;
+            if (serverErr.code === 'username-taken') {
+              toast('Логин уже занят на сервере с другим паролем — работаем на этом устройстве, попросите администратора сбросить пароль', 'warn', 6400);
+            }
             try {
               var localUser = await loginUser(username, password);
               toast(networkDown ? 'Сервер недоступен — вход выполнен по локальным данным' : 'Вход выполнен по локальным данным', 'info', 4200);
@@ -8820,8 +9480,9 @@ window.addEventListener('pos:storage-error', function () {
         setButtonBusy(btn, true, 'Создаём аккаунт…');
         var api = window.POS_API;
         var serverUrl = api ? api.serverConfig().url : '';
+        var online = !api || api.isOnline();
 
-        if (serverUrl) {
+        if (serverUrl && online) {
           try {
             var serverUser = await api.serverRegister({ fullName: fullName, username: username, password: password });
             toast('Аккаунт создан на сервере. Ваша роль: ' + roleLabel(serverUser.role), 'success', 4600);
@@ -8863,7 +9524,7 @@ window.addEventListener('pos:storage-error', function () {
 })();
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — панель управления (дашборд)
    ============================================================ */
@@ -9296,7 +9957,7 @@ window.addEventListener('pos:storage-error', function () {
 })();
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — касса: продажи, оплата, чеки, расходы
    ============================================================ */
@@ -10443,7 +11104,7 @@ window.addEventListener('pos:storage-error', function () {
 })();
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — товары и категории
    ============================================================ */
@@ -10881,7 +11542,7 @@ window.addEventListener('pos:storage-error', function () {
 })();
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — склад: остатки по точкам, история изменений
    ============================================================ */
@@ -11289,7 +11950,7 @@ window.addEventListener('pos:storage-error', function () {
       var rowsHtml = data.map(function (item) {
         var p = item.product, row = item.row;
         var qty = row ? row.qty : null;
-        var qtyCls = qty === null ? '' : (qty === 0 ? 'zero' : (qty <= 5 ? 'low' : ''));
+        var qtyCls = qty === null ? '' : (qty < 0 ? 'neg' : (qty === 0 ? 'zero' : (qty <= 5 ? 'low' : '')));
         return '<tr data-stock-row data-name="' + esc(p.name.toLowerCase()) + '" data-cat="' + esc(categoryName(p.categoryId).toLowerCase()) + '">' +
           '<td><div class="user-cell">' +
             '<div class="thumb" style="width:36px;height:36px;border-radius:9px;overflow:hidden;flex:0 0 auto;background:' + productGradient(p.name) + ';display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700">' +
@@ -11317,7 +11978,52 @@ window.addEventListener('pos:storage-error', function () {
         '</tr>';
       }).join('');
 
+      // сверка: касса ↔ склад за последние 30 дней (это тот самый случай «продано 2, списано 1»)
+      var auditFrom = dayKey(addDays(new Date(), -29));
+      var auditTo = dayKey(new Date());
+      var audit = stockAudit({ pointId: pointId, fromKey: auditFrom, toKey: auditTo });
+      var auditProblems = audit.balance.length + audit.sold.length;
+      var auditList = [];
+      audit.sold.slice(0, 5).forEach(function (x) {
+        auditList.push('<li><b>' + esc(x.name) + '</b> — продано по чекам <b>' + fmtNumber(x.soldInSales) +
+          ' шт</b>, списано со склада ' + fmtNumber(x.deducted) + ' шт' +
+          (x.diff > 0 ? ' (не хватает списания на ' + fmtNumber(x.diff) + ')' : ' (лишнее списание на ' + fmtNumber(-x.diff) + ')') + '</li>');
+      });
+      audit.balance.slice(0, 5).forEach(function (x) {
+        auditList.push('<li><b>' + esc(x.name) + '</b> — остаток ' + fmtNumber(x.qty) + ' шт, по журналу движений ' +
+          fmtNumber(x.ledger) + ' шт</li>');
+      });
+      if (audit.negative.length) {
+        auditList.push('<li>Минус на складе: <b>' + audit.negative.length + '</b> поз. — ' +
+          audit.negative.slice(0, 3).map(function (x) { return esc(x.name) + ' (' + x.qty + ')'; }).join(', ') +
+          (audit.negative.length > 3 ? ' и ещё ' + (audit.negative.length - 3) : '') +
+          '. Минус значит, что товар продали, а прихода не было — добавьте поставку или инвентаризацию.</li>');
+      }
+      var auditCard =
+        '<div class="card" style="margin-bottom:16px">' +
+          '<div class="card-head" style="padding-bottom:10px">' +
+            '<div><h3 style="display:flex;align-items:center;gap:8px">' +
+              (auditProblems
+                ? '<span style="color:var(--danger)">' + icon('alert', 18) + '</span> Сверка склада с кассой: есть расхождения'
+                : '<span style="color:var(--success, #16a34a)">' + icon('check', 18) + '</span> Склад и касса сходятся') +
+            '</h3><div class="sub">' +
+              (auditProblems
+                ? 'Продано по чекам и списано со склада должно совпадать. Найдено: ' + audit.sold.length + ' по продажам, ' + audit.balance.length + ' по остаткам.'
+                : 'Продажи, списания и остатки совпадают за ' + fmtDate(parseDayKey(auditFrom)) + ' — ' + fmtDate(parseDayKey(auditTo)) + '.') +
+            '</div></div>' +
+            (auditProblems && user.role === 'admin'
+              ? '<button type="button" class="btn btn-secondary btn-sm" id="stockAuditFix">' + icon('check', 15) + ' Исправить</button>'
+              : '') +
+          '</div>' +
+          (auditList.length
+            ? '<div class="card-body" style="padding-top:0"><ul class="audit-list small">' + auditList.join('') + '</ul>' +
+              (user.role !== 'admin' ? '<div class="form-note" style="margin-top:10px">' + icon('info', 15) + '<span>Исправляет администратор: он дополнит журнал движений, чтобы склад совпал с продажами.</span></div>' : '') +
+              '</div>'
+            : '') +
+        '</div>';
+
       container.innerHTML =
+        auditCard +
         '<div class="kpi-inline" style="margin-bottom:16px">' +
           '<div class="kpi-mini"><div class="l">Позиций на учёте</div><div class="v">' + s.positions + ' <span class="tiny muted">из ' + s.products + '</span></div></div>' +
           '<div class="kpi-mini"><div class="l">Всего единиц</div><div class="v">' + fmtNumber(s.total) + ' шт</div></div>' +
@@ -11380,6 +12086,21 @@ window.addEventListener('pos:storage-error', function () {
         container.querySelectorAll('[data-stock-row]').forEach(function (tr) {
           var hay = tr.getAttribute('data-name') + ' ' + tr.getAttribute('data-cat');
           tr.style.display = hay.indexOf(q) === -1 ? 'none' : '';
+        });
+      });
+      var auditFixBtn = container.querySelector('#stockAuditFix');
+      if (auditFixBtn) auditFixBtn.addEventListener('click', function () {
+        confirmDialog({
+          title: 'Исправить расхождения?',
+          message: 'В журнал движений будут добавлены корректирующие записи: недостающие списания по проданным товарам и выравнивание остатков. Существующие продажи и их суммы не меняются.',
+          confirmText: 'Исправить',
+          danger: false
+        }).then(function (yesRes) {
+          if (!yesRes) return;
+          var res = stockRepair({ pointId: pointId, fromKey: dayKey(addDays(new Date(), -29)), toKey: dayKey(new Date()) }, user);
+          toast('Готово: выровнено остатков — ' + res.fixed + ', дописано списаний — ' + res.adjusted, 'success', 4500);
+          render();
+          onChanged();
         });
       });
       container.querySelectorAll('[data-edit]').forEach(function (btn) {
@@ -11839,7 +12560,7 @@ window.addEventListener('pos:storage-error', function () {
 })();
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — точки продаж, пользователи, склад точки
    ============================================================ */
@@ -11923,6 +12644,123 @@ window.addEventListener('pos:storage-error', function () {
     });
   }
 
+  /**
+   * Назначение сотрудников на точку со стороны точки: открывается из карточки точки.
+   * Галочка = сотрудник работает на этой точке.
+   */
+  function openPointUsersModal(ctx, point, actor) {
+    var users = DB.users.slice().sort(function (a, b) {
+      return (a.fullName || '').localeCompare(b.fullName || '', 'ru');
+    });
+
+    function checkedIds() {
+      return users.filter(function (u) { return userPointIds(u).indexOf(point.id) !== -1; }).map(function (u) { return u.id; });
+    }
+
+    openModal({
+      title: 'Сотрудники точки',
+      subtitle: point.name,
+      size: 'lg',
+      body:
+        '<div class="form-note info" style="margin-bottom:12px">' + icon('info', 15) +
+          '<span>Отметьте, кто работает на точке «' + esc(point.name) + '». Без точки продаж касса сотруднику недоступна.</span></div>' +
+        (users.length
+          ? '<div class="flex gap-8 wrap" style="margin-bottom:8px">' +
+              '<button type="button" class="btn btn-sm btn-secondary" id="puAll">Отметить всех</button>' +
+              '<button type="button" class="btn btn-sm btn-ghost" id="puNone">Снять всех</button>' +
+            '</div>' +
+            '<div class="point-checks" id="puList" style="max-height:320px">' +
+              users.map(function (u) {
+                var checked = userPointIds(u).indexOf(point.id) !== -1;
+                return '<label class="point-check' + (checked ? ' checked' : '') + '">' +
+                  '<input type="checkbox" value="' + u.id + '"' + (checked ? ' checked' : '') + '>' +
+                  '<span class="nm">' + esc(u.fullName) + ' · @' + esc(u.username) + '</span></label>';
+              }).join('') +
+            '</div>'
+          : '<div class="form-note warn">' + icon('alert', 15) + '<span>В системе пока нет сотрудников.</span></div>'),
+      footer:
+        '<button type="button" class="btn btn-secondary" id="puCancel">Отмена</button>' +
+        '<button type="button" class="btn btn-primary" id="puSave">Сохранить</button>',
+      onMount: function (el, close) {
+        el.querySelector('#puCancel').addEventListener('click', close);
+
+        function syncChip(box) {
+          var label = box.closest ? box.closest('.point-check') : null;
+          if (!label) return;
+          if (box.checked) label.classList.add('checked');
+          else label.classList.remove('checked');
+        }
+        var boxes = el.querySelectorAll('#puList input[type=checkbox]');
+        Array.prototype.forEach.call(boxes, function (box) {
+          box.addEventListener('change', function () { syncChip(box); });
+        });
+        var allBtn = el.querySelector('#puAll');
+        if (allBtn) allBtn.addEventListener('click', function () {
+          Array.prototype.forEach.call(boxes, function (box) { box.checked = true; syncChip(box); });
+        });
+        var noneBtn = el.querySelector('#puNone');
+        if (noneBtn) noneBtn.addEventListener('click', function () {
+          Array.prototype.forEach.call(boxes, function (box) { box.checked = false; syncChip(box); });
+        });
+
+        el.querySelector('#puSave').addEventListener('click', async function () {
+          var saveBtn = this;
+          setButtonBusy(saveBtn, true, 'Сохраняем…');
+          var api = window.POS_API;
+          var server = api && api.isServerConfigured && api.isServerConfigured();
+          var assign = 0, remove = 0, unsynced = 0, failed = [];
+
+          for (var i = 0; i < boxes.length; i++) {
+            var box = boxes[i];
+            var u = getUser(box.value);
+            if (!u) continue;
+            var had = userPointIds(u).indexOf(point.id) !== -1;
+            if (box.checked === had) continue;
+
+            var nextIds = userPointIds(u).slice();
+            if (box.checked) nextIds.push(point.id);
+            else nextIds = nextIds.filter(function (id) { return id !== point.id; });
+            var nextPointId = nextIds[0] || null;
+
+            try {
+              updateUser(u.id, { pointIds: nextIds, pointId: nextPointId });
+              if (box.checked) assign++; else remove++;
+            } catch (err) {
+              failed.push('@' + u.username + ': ' + err.message);
+              continue;
+            }
+
+            if (server) {
+              try {
+                var res = await api.ensureServerUser({
+                  userId: u.id, fullName: u.fullName, username: u.username, role: u.role,
+                  pointIds: nextIds, pointId: nextPointId,
+                  workStart: u.workStart || '', workEnd: u.workEnd || '', password: ''
+                });
+                if (res && res.user && res.user.id && res.user.id !== u.id) api.linkLocalUser(u.id, res.user);
+              } catch (err) {
+                if (err.code === 'server-user-missing') unsynced++;
+                else failed.push('@' + u.username + ': ' + err.message);
+              }
+            }
+          }
+
+          saveDB();
+          close();
+          var total = checkedIds().length;
+          if (assign || remove) {
+            toast('Точка «' + point.name + '»: сотрудников — ' + total, 'success');
+          } else if (!failed.length) {
+            toast('Изменений нет', 'info');
+          }
+          if (unsynced) toast(unsynced + ' ' + plural(unsynced, 'сотрудник', 'сотрудника', 'сотрудников') + ' сохранены на устройстве: на сервере их ещё нет, аккаунт создастся при входе', 'warn', 7000);
+          if (failed.length) toast('Не применилось: ' + failed.slice(0, 3).join(' · '), 'error', 7000);
+          ctx.rerender();
+        });
+      }
+    });
+  }
+
   function openUserModal(ctx, user, editingUser) {
     var editing = !!editingUser;
     var roleOptions = user.role === 'admin' ? ['seller', 'dev', 'admin'] : ['seller', 'dev'];
@@ -11949,15 +12787,21 @@ window.addEventListener('pos:storage-error', function () {
             '</select></div>' +
           '<div class="field full"><label>Точки продаж</label>' +
             (points.length
-              ? '<div class="point-checks" id="usPoints">' +
+              ? '<div class="flex gap-8 wrap" style="margin-bottom:8px">' +
+                  '<button type="button" class="btn btn-sm btn-secondary" id="usPointsAll">Отметить все</button>' +
+                  '<button type="button" class="btn btn-sm btn-ghost" id="usPointsNone">Снять все</button>' +
+                '</div>' +
+                '<div class="point-checks" id="usPoints">' +
                   points.map(function (p) {
                     var checked = editing
                       ? userPointIds(editingUser).indexOf(p.id) !== -1
                       : (points.length === 1);
-                    return '<label class="check"><input type="checkbox" value="' + p.id + '"' + (checked ? ' checked' : '') + '><span>' + esc(p.name) + '</span></label>';
+                    return '<label class="point-check' + (checked ? ' checked' : '') + '">' +
+                      '<input type="checkbox" value="' + p.id + '"' + (checked ? ' checked' : '') + '>' +
+                      '<span class="nm">' + esc(p.name) + '</span></label>';
                   }).join('') +
                 '</div>' +
-                '<div class="hint">Можно отметить несколько точек — сотрудник сам переключается между ними в кассе и отчётах. Первая отмеченная считается основной.</div>'
+                '<div class="hint">Нажмите на точку, чтобы сотрудник мог в ней работать. Можно отметить несколько — сотрудник сам переключается между ними. Первая отмеченная считается основной.</div>'
               : '<div class="form-note warn">' + icon('alert', 15) + '<span>Сначала создайте хотя бы одну точку продаж.</span></div>') +
           '</div>' +
           '<div class="field"><label>График работы</label>' +
@@ -11974,6 +12818,24 @@ window.addEventListener('pos:storage-error', function () {
         '<button type="button" class="btn btn-primary" id="usSave">' + (editing ? 'Сохранить' : 'Создать пользователя') + '</button>',
       onMount: function (el, close) {
         el.querySelector('#usCancel').addEventListener('click', close);
+
+        function syncPointChip(box) {
+          var label = box.closest ? box.closest('.point-check') : null;
+          if (!label) return;
+          if (box.checked) label.classList.add('checked');
+          else label.classList.remove('checked');
+        }
+        el.querySelectorAll('#usPoints input[type=checkbox]').forEach(function (box) {
+          box.addEventListener('change', function () { syncPointChip(box); });
+        });
+        var allBtn = el.querySelector('#usPointsAll');
+        if (allBtn) allBtn.addEventListener('click', function () {
+          el.querySelectorAll('#usPoints input[type=checkbox]').forEach(function (box) { box.checked = true; syncPointChip(box); });
+        });
+        var noneBtn = el.querySelector('#usPointsNone');
+        if (noneBtn) noneBtn.addEventListener('click', function () {
+          el.querySelectorAll('#usPoints input[type=checkbox]').forEach(function (box) { box.checked = false; syncPointChip(box); });
+        });
         el.querySelector('#usSave').addEventListener('click', async function () {
           var fullName = el.querySelector('#usName').value.trim();
           var username = el.querySelector('#usLogin').value.trim();
@@ -12008,14 +12870,39 @@ window.addEventListener('pos:storage-error', function () {
                 var admins = DB.users.filter(function (u) { return u.role === 'admin'; });
                 if (admins.length <= 1) throw new Error('Нельзя понизить роль последнего администратора');
               }
-              if (server) {
-                var res = await api.updateServerUser({
-                  userId: editingUser.id, fullName: fullName, username: username, role: role,
-                  pointIds: pointIds, pointId: pointId, workStart: workStart, workEnd: workEnd, password: password || ''
-                });
-                if (res && res.user) patch.updatedAt = res.user.updatedAt;
-              }
+              // локально сохраняем всегда — назначение не должно зависеть от сервера
               updateUser(editingUser.id, patch);
+
+              var serverWarn = '';
+              if (server) {
+                try {
+                  var up = await api.ensureServerUser({
+                    userId: editingUser.id, fullName: fullName, username: username, role: role,
+                    pointIds: pointIds, pointId: pointId, workStart: workStart, workEnd: workEnd,
+                    password: password || ''
+                  });
+                  if (up && up.user) {
+                    if (up.user.id && up.user.id !== editingUser.id) {
+                      var linked = api.linkLocalUser(editingUser.id, up.user);
+                      if (linked) {
+                        updateUser(linked.id, { pointIds: pointIds, pointId: pointId });
+                      }
+                    } else if (up.user.updatedAt) {
+                      updateUser(editingUser.id, { updatedAt: up.user.updatedAt });
+                    }
+                  }
+                } catch (err) {
+                  serverWarn = err.code === 'server-user-missing'
+                    ? 'Точки сохранены на этом устройстве. Сотрудника ещё нет на сервере — при первом входе его аккаунт создастся сам'
+                    : 'Сохранено на устройстве, но на сервер не ушло: ' + err.message;
+                }
+              }
+              saveDB();
+              close();
+              toast('Пользователь обновлён', 'success');
+              if (serverWarn) toast(serverWarn, 'warn', 7000);
+              ctx.rerender();
+              return;
             } else {
               var created = await createUser({ fullName: fullName, username: username, password: password, role: role, pointIds: pointIds, pointId: pointId, workStart: workStart, workEnd: workEnd });
               if (server) {
@@ -12264,7 +13151,10 @@ window.addEventListener('pos:storage-error', function () {
               ? '<a class="geo-link" href="' + geoLink(p) + '" target="_blank" rel="noopener">' + icon('external', 13) + ' ' + Number(p.lat).toFixed(5) + ', ' + Number(p.lng).toFixed(5) + '</a>'
               : '<span class="tiny muted">Геолокация не задана</span>') +
             '<div class="foot">' +
-              '<button type="button" class="btn btn-sm btn-ghost" data-stock="' + p.id + '">' + icon('layers', 15) + ' Склад</button>' +
+              '<div class="flex gap-4">' +
+                '<button type="button" class="btn btn-sm btn-ghost" data-stock="' + p.id + '">' + icon('layers', 15) + ' Склад</button>' +
+                '<button type="button" class="btn btn-sm btn-ghost" data-point-users="' + p.id + '">' + icon('users', 15) + ' Сотрудники</button>' +
+              '</div>' +
               '<div class="flex gap-4">' +
                 '<button type="button" class="icon-btn" data-edit-point="' + p.id + '" title="Редактировать">' + icon('edit', 16) + '</button>' +
                 '<button type="button" class="icon-btn danger" data-del-point="' + p.id + '" title="Удалить">' + icon('trash', 16) + '</button>' +
@@ -12294,6 +13184,12 @@ window.addEventListener('pos:storage-error', function () {
             deletePoint(p.id);
             toast('Точка удалена');
             ctx.rerender();
+          });
+        });
+        content.querySelectorAll('[data-point-users]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var p = getPoint(btn.getAttribute('data-point-users'));
+            if (p) openPointUsersModal(ctx, p, actor);
           });
         });
         content.querySelectorAll('[data-stock]').forEach(function (btn) {
@@ -12430,7 +13326,7 @@ window.addEventListener('pos:storage-error', function () {
 })();
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — учёт рабочего времени и геолокация
    ============================================================ */
@@ -12822,7 +13718,7 @@ window.addEventListener('pos:storage-error', function () {
 })();
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — аналитика: KPI, графики, топы, отчёты
    ============================================================ */
@@ -13155,7 +14051,7 @@ window.addEventListener('pos:storage-error', function () {
 })();
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — ручные продажи: любая дата и время (владелец, разработчик)
    ============================================================ */
@@ -13598,7 +14494,7 @@ window.addEventListener('pos:storage-error', function () {
 })();
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — журнал изменений продаж (правки и отмены)
    ============================================================ */
@@ -13752,7 +14648,7 @@ window.addEventListener('pos:storage-error', function () {
 })();
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — помощь: интерактивное руководство
    ============================================================ */
@@ -14111,7 +15007,312 @@ window.addEventListener('pos:storage-error', function () {
 })();
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
+/* ============================================================
+   POS Контроль — аудит сервера: дубли сотрудников и чистка
+   ------------------------------------------------------------
+   Работает через обычный API (bootstrap / sync), поэтому не
+   требует доступа к панели Cloudflare.
+
+   Правила чистки — только безопасные:
+   1. Удаляются лишь записи с ТЕМ ЖЕ логином (посимвольно).
+      Похожие логины (регистр, пробелы) — только в отчёт.
+   2. Запись, на которую ссылаются продажи, смены, расходы или
+      проверки склада, не удаляется никогда.
+   3. Текущая учётная запись не удаляется никогда.
+   4. Последний администратор не удаляется никогда.
+   5. Остаётся та запись, где есть пароль (иначе человек не войдёт),
+      затем — с точками продаж, затем — с более высокой ролью.
+   ============================================================ */
+(function () {
+  'use strict';
+
+  /* Коллекции и поля, где может встречаться id сотрудника */
+  var REF_COLLECTIONS = ['sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'supplies', 'products'];
+  var REF_FIELDS = ['userId', 'sellerId', 'authorId', 'createdBy', 'changedBy', 'cashierId', 'ownerId'];
+  var ROLE_RANK = { seller: 1, dev: 2, admin: 3 };
+
+  function text(value) {
+    return String(value === null || value === undefined ? '' : value).trim();
+  }
+
+  function normUsername(value) {
+    return text(value).toLowerCase().replace(/\s+/g, '');
+  }
+
+  function roleRank(role) {
+    return ROLE_RANK[role] || 0;
+  }
+
+  function pointList(user) {
+    var ids = user && Array.isArray(user.pointIds) ? user.pointIds.filter(Boolean) : [];
+    if (!ids.length && user && user.pointId) ids = [user.pointId];
+    return ids;
+  }
+
+  function hasPassword(user) {
+    return !!(user && typeof user.pass === 'string' && user.pass.length > 0);
+  }
+
+  /** Сколько раз на запись сотрудника ссылаются данные сервера */
+  function referenceCounts(collections) {
+    var data = collections || {};
+    var counts = {};
+    REF_COLLECTIONS.forEach(function (collection) {
+      var list = Array.isArray(data[collection]) ? data[collection] : [];
+      list.forEach(function (row) {
+        if (!row) return;
+        REF_FIELDS.forEach(function (field) {
+          var value = row[field];
+          if (typeof value === 'string' && value) counts[value] = (counts[value] || 0) + 1;
+        });
+      });
+    });
+    return counts;
+  }
+
+  /**
+   * Группировка записей: точные дубли (одинаковый логин) и похожие
+   * (логин отличается регистром или пробелами — их не трогаем).
+   */
+  function groupUsers(list) {
+    var records = (list || []).filter(function (u) { return u && u.id; });
+    var byNormalized = {};
+    var order = [];
+
+    records.forEach(function (user) {
+      var key = normUsername(user.username) || '(без логина)';
+      if (!byNormalized[key]) { byNormalized[key] = []; order.push(key); }
+      byNormalized[key].push(user);
+    });
+
+    var exact = [];
+    var similar = [];
+    var single = [];
+
+    order.forEach(function (key) {
+      var bucket = byNormalized[key];
+      if (bucket.length < 2) { single.push(bucket[0]); return; }
+
+      /* внутри «похожего» ведра делим по точному написанию логина:
+         удалять можно только записи с идентичным логином */
+      var bySpelling = {};
+      var spellingOrder = [];
+      bucket.forEach(function (u) {
+        var spelling = text(u.username);
+        if (!bySpelling[spelling]) { bySpelling[spelling] = []; spellingOrder.push(spelling); }
+        bySpelling[spelling].push(u);
+      });
+
+      /* основным считаем написание, которое встречается чаще */
+      var mainSpelling = spellingOrder[0];
+      spellingOrder.forEach(function (spelling) {
+        if (bySpelling[spelling].length > bySpelling[mainSpelling].length) mainSpelling = spelling;
+      });
+
+      /* записи без логина войти не могут — их не удаляем автоматически */
+      if (!mainSpelling) {
+        bucket.forEach(function (u) {
+          similar.push({
+            key: key,
+            username: '',
+            variants: ['(без логина)'],
+            users: [u]
+          });
+        });
+        return;
+      }
+
+      if (bySpelling[mainSpelling].length >= 2) {
+        exact.push({
+          key: key,
+          username: mainSpelling,
+          variants: spellingOrder,
+          users: bySpelling[mainSpelling]
+        });
+      } else {
+        single.push(bySpelling[mainSpelling][0]);
+      }
+
+      spellingOrder.forEach(function (spelling) {
+        if (spelling === mainSpelling && bySpelling[mainSpelling].length >= 2) return;
+        similar.push({
+          key: key,
+          username: spelling,
+          variants: [spelling].concat([mainSpelling]),
+          users: bySpelling[spelling]
+        });
+      });
+    });
+
+    return { exact: exact, similar: similar, single: single, total: records.length };
+  }
+
+  function score(user, counts, actorId) {
+    var value = 0;
+    if (actorId && user.id === actorId) value += 100000;   // себя не трогаем
+    if (hasPassword(user)) value += 5000;                  // иначе человек не войдёт
+    var points = Math.min(pointList(user).length, 10);
+    value += points * 200;                                  // точки продаж важнее роли
+    value += roleRank(user.role) * 50;
+    if (text(user.fullName)) value += 10;
+    value += Math.min(Number(user.updatedAt) || 0, Number.MAX_SAFE_INTEGER) / 1e13;
+    return value;
+  }
+
+  function chooseKeeper(users, counts, actorId) {
+    var keeper = null;
+    var best = -Infinity;
+    users.forEach(function (user) {
+      var value = score(user, counts || {}, actorId);
+      if (value > best) { best = value; keeper = user; }
+    });
+    return keeper;
+  }
+
+  function describeUser(user) {
+    return {
+      id: user.id,
+      username: text(user.username),
+      fullName: text(user.fullName),
+      role: user.role || 'seller',
+      points: pointList(user).length,
+      pointIds: pointList(user),
+      hasPassword: hasPassword(user),
+      updatedAt: Number(user.updatedAt) || 0
+    };
+  }
+
+  /**
+   * План чистки. Возвращает группы с решениями и всё, что пропущено
+   * с причиной — ничего не удаляется молча.
+   */
+  function buildPlan(list, collections, options) {
+    var opts = options || {};
+    var actorId = opts.actorId || null;
+    var counts = referenceCounts(collections);
+    var grouped = groupUsers(list);
+
+    var adminTotal = (list || []).filter(function (u) { return u && u.id && u.role === 'admin'; }).length;
+    var adminsMarked = 0;
+
+    var groups = grouped.exact.map(function (group) {
+      var keeper = chooseKeeper(group.users, counts, actorId);
+      var remove = [];
+      var skipped = [];
+
+      group.users.forEach(function (user) {
+        if (user.id === keeper.id) return;
+        if (actorId && user.id === actorId) {
+          skipped.push({ user: describeUser(user), reason: 'это ваша текущая учётная запись' });
+          return;
+        }
+        if (counts[user.id]) {
+          skipped.push({ user: describeUser(user), reason: 'на запись ссылаются данные (' + counts[user.id] + ')' });
+          return;
+        }
+        var ownPoints = pointList(user);
+        var keeperPoints = pointList(keeper);
+        var lostPoints = ownPoints.filter(function (id) { return keeperPoints.indexOf(id) === -1; });
+        if (lostPoints.length) {
+          skipped.push({
+            user: describeUser(user),
+            reason: 'есть свои точки продаж — сначала перенесите их на оставляемую запись'
+          });
+          return;
+        }
+        if (user.role === 'admin') {
+          var left = adminTotal - adminsMarked - 1;
+          if (left <= 0) {
+            skipped.push({ user: describeUser(user), reason: 'последний администратор' });
+            return;
+          }
+          adminsMarked++;
+        }
+        remove.push(describeUser(user));
+      });
+
+      return {
+        username: group.username,
+        keeper: describeUser(keeper),
+        remove: remove,
+        skipped: skipped
+      };
+    });
+
+    var removable = groups.reduce(function (sum, group) { return sum + group.remove.length; }, 0);
+
+    return {
+      groups: groups,
+      similar: grouped.similar.map(function (group) {
+        return { username: group.username, variants: group.variants, users: group.users.map(describeUser) };
+      }),
+      total: grouped.total,
+      duplicates: groups.length,
+      removable: removable,
+      referenced: Object.keys(counts).length
+    };
+  }
+
+  /** Короткая сводка для человека */
+  function summary(plan) {
+    if (!plan) return '';
+    if (!plan.total) return 'На сервере нет записей о сотрудниках.';
+    var parts = ['Записей о сотрудниках на сервере: ' + plan.total];
+    if (!plan.duplicates) {
+      parts.push('Дублей нет.');
+    } else {
+      parts.push('Групп дублей: ' + plan.duplicates + ' · лишних записей: ' + plan.removable);
+    }
+    if (plan.similar && plan.similar.length) {
+      parts.push('Похожих логинов (регистр/пробелы): ' + plan.similar.length + ' — не трогаем.');
+    }
+    return parts.join('. ') + '.';
+  }
+
+  /** Полный текст отчёта: кто остаётся, кто удаляется, кто пропущен */
+  function report(plan) {
+    if (!plan) return '';
+    var lines = [];
+    lines.push('Всего записей о сотрудниках: ' + plan.total);
+    lines.push('Групп с одинаковым логином: ' + plan.duplicates);
+    lines.push('Записей можно удалить: ' + plan.removable);
+    lines.push('');
+    (plan.groups || []).forEach(function (group) {
+      lines.push('Логин: ' + group.username);
+      lines.push('  оставить: ' + group.keeper.id + ' · ' + (group.keeper.fullName || 'без имени') +
+        ' · ' + group.keeper.role + ' · точек: ' + group.keeper.points +
+        (group.keeper.hasPassword ? ' · пароль есть' : ' · пароля нет'));
+      group.remove.forEach(function (u) {
+        lines.push('  удалить:  ' + u.id + ' · ' + (u.fullName || 'без имени') + ' · ' + u.role + ' · точек: ' + u.points);
+      });
+      group.skipped.forEach(function (s) {
+        lines.push('  пропуск:  ' + s.user.id + ' · ' + s.reason);
+      });
+      lines.push('');
+    });
+    (plan.similar || []).forEach(function (group) {
+      lines.push('Похожие логины (не трогаем): ' + group.variants.join(', '));
+    });
+    return lines.join('\n');
+  }
+
+  window.SERVER_AUDIT = {
+    groupUsers: groupUsers,
+    buildPlan: buildPlan,
+    chooseKeeper: chooseKeeper,
+    referenceCounts: referenceCounts,
+    normUsername: normUsername,
+    pointList: pointList,
+    hasPassword: hasPassword,
+    describeUser: describeUser,
+    summary: summary,
+    report: report
+  };
+})();
+
+</script>
+  <script>
 /* ============================================================
    POS Контроль — настройки профиля, данные, о системе
    ============================================================ */
@@ -14142,9 +15343,17 @@ window.addEventListener('pos:storage-error', function () {
 
     if (!st.configured) {
       return '<div class="card settings-section" id="serverCard">' + head +
+        (st.offlineOnly
+          ? '<div class="form-note warn">' + icon('alert', 15) +
+              '<span>Сервер отключён вручную — данные хранятся только на этом устройстве. ' +
+              '<button type="button" class="link-btn" id="srvRestore">Вернуть встроенный сервер</button></span></div>'
+          : '<div class="form-note info">' + icon('info', 15) +
+              '<span><b>Сервер уже встроен в приложение</b> — адрес вводить не нужно. Войдите логином и паролем, которые выдал администратор. ' +
+              'Если аккаунт был создан на этом устройстве раньше, при входе он перенесётся на сервер сам — пересоздавать не нужно.</span></div>') +
         '<div class="field"><label for="srvUrl">Адрес сервера</label>' +
-          '<input class="input" id="srvUrl" placeholder="https://pos-kontrol.ваш-аккаунт.workers.dev" value="' + esc(cfg.url || '') + '" spellcheck="false">' +
-          '<div class="hint">Адрес выдаётся после публикации Worker на Cloudflare — инструкция в файле docs/CLOUDFLARE.md</div></div>' +
+          '<input class="input" id="srvUrl" placeholder="' + esc(api.defaultServerUrl || '') + '" value="' + esc(cfg.url || '') + '" spellcheck="false">' +
+          '<div class="hint">Менять адрес нужно только если поднимаете собственный сервер — иначе оставьте как есть. ' +
+            (api.siteBase ? 'Сайт сам передаёт запросы на сервер, поэтому блокировки и CORS не мешают.' : '') + '</div></div>' +
         '<div class="form-grid">' +
           '<div class="field"><label for="srvUser">Логин на сервере</label>' +
             '<input class="input" id="srvUser" value="' + esc(user.username) + '" autocomplete="username"></div>' +
@@ -14169,7 +15378,9 @@ window.addEventListener('pos:storage-error', function () {
 
     return '<div class="card settings-section" id="serverCard">' + head +
       '<div class="about-list">' +
-        '<div class="about-row"><span class="k">Сервер</span><span class="v truncate">' + esc(st.url) + '</span></div>' +
+        '<div class="about-row"><span class="k">Сервер</span><span class="v truncate">' + esc(st.url) +
+          (st.defaultServer ? ' <span class="badge neutral">' + icon('cloud', 11) + ' встроенный</span>' : '') +
+          (st.defaultServer && api.siteBase && st.url === api.siteBase ? ' <span class="tiny muted">через сайт</span>' : '') + '</span></div>' +
         '<div class="about-row"><span class="k">Аккаунт</span><span class="v">' + esc((cfg.user && cfg.user.fullName) || user.fullName) + ' · ' + roleLabel((cfg.user && cfg.user.role) || user.role) + '</span></div>' +
         '<div class="about-row"><span class="k">Последняя синхронизация</span><span class="v">' + lastSync + '</span></div>' +
         '<div class="about-row"><span class="k">В очереди</span><span class="v">' + (st.pending ? st.pending + ' ' + plural(st.pending, 'запись', 'записи', 'записей') : 'нет изменений') + '</span></div>' +
@@ -14202,12 +15413,39 @@ window.addEventListener('pos:storage-error', function () {
       return input ? input.value.trim() : api.serverConfig().url;
     }
 
+    var restore = root.querySelector('#srvRestore');
+    if (restore) restore.addEventListener('click', function () {
+      api.saveServerConfig({ url: api.defaultServerUrl, token: '', user: null, lastSync: 0 });
+      toast('Встроенный сервер включён', 'success');
+      ctx.rerender();
+    });
+
     var test = root.querySelector('#srvTest');
     if (test) test.addEventListener('click', async function () {
       var btn = this;
       var url = readUrl();
       if (!url) { note('Укажите адрес сервера', 'error'); return; }
       setButtonBusy(btn, true, 'Проверяем…');
+      if (api.diagnose) {
+        try {
+          var d = await api.diagnose();
+          var rows = [];
+          function line(label, res) {
+            if (!res) return '<b>' + label + ':</b> —';
+            return res.ok
+              ? '<b>' + label + ':</b> доступен · версия ' + (res.version || '—') + ' · пользователей: ' + (res.users === null || res.users === undefined ? '—' : res.users)
+              : '<b>' + label + ':</b> ' + esc(res.error || 'нет ответа');
+          }
+          if (d.site) rows.push(line('Через сайт', d.site));
+          rows.push(line('Напрямую', d.direct));
+          var anyOk = (d.site && d.site.ok) || (d.direct && d.direct.ok);
+          note(rows.join('<br>'), anyOk ? 'success' : 'error');
+        } catch (err) {
+          note(err.message, 'error');
+        }
+        setButtonBusy(btn, false);
+        return;
+      }
       try {
         var info = await api.testServer(url);
         note('Сервер доступен · версия ' + (info.version || '—') + ' · пользователей: ' + (info.users === null || info.users === undefined ? '—' : info.users), 'success');
@@ -14285,6 +15523,170 @@ window.addEventListener('pos:storage-error', function () {
     });
   }
 
+
+  function auditCardHtml(user) {
+    var api = window.POS_API;
+    if (!api || !window.SERVER_AUDIT) return '';
+    if (user.role !== 'admin') return '';
+    if (!api.isServerConfigured()) return '';
+    return '<div class="card settings-section" id="auditCard">' +
+      '<h3>' + icon('shield', 17) + ' Проверка сервера</h3>' +
+      '<p class="desc">Дубли сотрудников в общей базе. Смотрим, что лишнее, и удаляем только то, что ничем не используется</p>' +
+      '<div id="auditBody" class="tiny muted">Нажмите «Проверить сервер» — приложение прочитает список сотрудников с сервера и найдёт записи с одинаковым логином.</div>' +
+      '<div class="flex gap-8 wrap" style="margin-top:10px">' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="auditScan">' + icon('sync', 15) + ' Проверить сервер</button>' +
+        '<button type="button" class="btn btn-danger btn-sm" id="auditClean" hidden>' + icon('trash', 15) + ' Удалить лишнее</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm" id="auditReport" hidden>' + icon('download', 15) + ' Скачать отчёт</button>' +
+      '</div>' +
+      '<div class="hint">Удаляются только записи с тем же логином, без продаж и смен, кроме вашей учётной записи и последнего администратора. ' +
+        'Перед удалением сохраняется резервная копия.</div>' +
+    '</div>';
+  }
+
+  function bindAuditCard(root, ctx) {
+    var api = window.POS_API;
+    var audit = window.SERVER_AUDIT;
+    var card = root.querySelector('#auditCard');
+    if (!api || !audit || !card) return;
+
+    var body = root.querySelector('#auditBody');
+    var scanBtn = root.querySelector('#auditScan');
+    var cleanBtn = root.querySelector('#auditClean');
+    var reportBtn = root.querySelector('#auditReport');
+    var state = { plan: null, snapshot: null };
+
+    function paint() {
+      var plan = state.plan;
+      if (!plan) return;
+      var html = '<div style="font-size:13px;color:var(--ink-2);line-height:1.55">' + esc(audit.summary(plan)) + '</div>';
+
+      if (plan.groups.length) {
+        html += '<div class="divider" style="margin:10px 0"></div>';
+        plan.groups.forEach(function (group) {
+          html += '<div style="margin:0 0 10px">' +
+            '<div style="font-weight:600;font-size:13px">Логин «' + esc(group.username || 'без логина') + '»</div>' +
+            '<div class="tiny muted">оставить: ' + esc(group.keeper.fullName || 'без имени') +
+              ' · ' + esc(roleLabel(group.keeper.role)) + ' · точек: ' + group.keeper.points +
+              (group.keeper.hasPassword ? '' : ' · <span style="color:var(--warning)">пароля нет</span>') + '</div>';
+          group.remove.forEach(function (u) {
+            html += '<div class="tiny" style="color:var(--danger)">− удалить дубль: ' + esc(u.fullName || 'без имени') +
+              ' · ' + esc(roleLabel(u.role)) + ' · запись ' + esc(u.id) + '</div>';
+          });
+          group.skipped.forEach(function (sk) {
+            html += '<div class="tiny muted">• остаётся: ' + esc(sk.user.fullName || 'без имени') + ' — ' + esc(sk.reason) + '</div>';
+          });
+          html += '</div>';
+        });
+      }
+
+      if (plan.similar.length) {
+        html += '<div class="form-note warn">' + icon('alert', 15) + '<span>Похожие логины не трогаем (в них может быть другой человек): ' +
+          plan.similar.map(function (g) { return esc(g.variants.join(' / ')); }).join('; ') + '</span></div>';
+      }
+
+      body.innerHTML = html;
+      cleanBtn.hidden = plan.removable === 0;
+      cleanBtn.innerHTML = icon('trash', 15) + ' Удалить лишнее (' + plan.removable + ')';
+      reportBtn.hidden = false;
+    }
+
+    async function scan() {
+      setButtonBusy(scanBtn, true, 'Читаем сервер…');
+      body.innerHTML = '<span class="tiny muted">Читаем записи с сервера…</span>';
+      try {
+        var snapshot = await api.serverSnapshot();
+        state.snapshot = snapshot;
+        state.plan = audit.buildPlan(snapshot.users, snapshot.collections, { actorId: ctx.user.id });
+        paint();
+      } catch (err) {
+        state.plan = null;
+        cleanBtn.hidden = true;
+        reportBtn.hidden = true;
+        body.innerHTML = '<div class="form-note error">' + icon('alert', 15) + '<span>' + esc(err.message) +
+          (err.host ? ' <span class="tiny muted">(' + esc(err.host) + ')</span>' : '') + '</span></div>';
+      }
+      setButtonBusy(scanBtn, false);
+    }
+
+    function backupPayload(plan) {
+      var ids = {};
+      plan.groups.forEach(function (g) { g.remove.forEach(function (u) { ids[u.id] = true; }); });
+      return {
+        createdAt: Date.now(),
+        version: APP_CONFIG.version,
+        plan: plan,
+        records: (state.snapshot && state.snapshot.users || []).filter(function (u) { return ids[u.id]; })
+      };
+    }
+
+    function saveBackup(payload) {
+      try {
+        localStorage.setItem('poskontrol_audit_backup', JSON.stringify(payload));
+      } catch (e) { /* хранилище может быть заполнено — не мешаем */ }
+    }
+
+    function download(name, text, type) {
+      var blob = new Blob([text], { type: type || 'text/plain;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+    }
+
+    async function clean() {
+      var plan = state.plan;
+      if (!plan || !plan.removable) return;
+      var names = [];
+      plan.groups.forEach(function (g) {
+        g.remove.forEach(function (u) { names.push(u.username + ' — ' + (u.fullName || 'без имени')); });
+      });
+
+      var agree = await confirmDialog({
+        title: 'Удалить дубли с сервера?',
+        danger: true,
+        confirmText: 'Удалить ' + plan.removable,
+        message: '<b>Будет удалено ' + plan.removable + ' записей:</b><br>' + names.map(esc).join('<br>') +
+          '<br><br>Продажи, смены и склад не затрагиваются: у этих записей нет данных. ' +
+          'Резервная копия сохранится на устройстве.'
+      });
+      if (!agree) return;
+
+      setButtonBusy(cleanBtn, true, 'Удаляем…');
+      saveBackup(backupPayload(plan));
+      var ids = [];
+      plan.groups.forEach(function (g) { g.remove.forEach(function (u) { ids.push(u.id); }); });
+
+      try {
+        ids.forEach(function (id) {
+          var local = (window.DB && DB.users || []).filter(function (u) { return u.id === id; })[0];
+          if (!local) return;
+          try { deleteUser(id); } catch (e) { api.markDeleted('users', id); }
+        });
+        var result = await api.deleteServerUsers(ids);
+        var after = await api.serverSnapshot();
+        state.snapshot = after;
+        state.plan = audit.buildPlan(after.users, after.collections, { actorId: ctx.user.id });
+        paint();
+        toast('Удалено записей: ' + (result.removed || ids.length) + '. На сервере осталось: ' + state.plan.total, 'success', 5000);
+        renderApp('settings', ctx.user);
+      } catch (err) {
+        toast('Не удалось завершить: ' + err.message, 'error', 6000);
+        setButtonBusy(cleanBtn, false);
+      }
+    }
+
+    scanBtn.addEventListener('click', scan);
+    cleanBtn.addEventListener('click', clean);
+    reportBtn.addEventListener('click', function () {
+      if (!state.plan) return;
+      var stamp = new Date().toISOString().slice(0, 10);
+      download('сервер-отчёт-' + stamp + '.txt', audit.report(state.plan));
+      download('сервер-копия-' + stamp + '.json', JSON.stringify(backupPayload(state.plan) || {}, null, 2), 'application/json');
+    });
+  }
 
   function legacyCardHtml(user) {
     var data = window.POS_IMPORT_DATA;
@@ -15091,6 +16493,7 @@ window.addEventListener('pos:storage-error', function () {
 
             '<div style="display:flex;flex-direction:column;gap:16px;min-width:0">' +
               serverCardHtml(user) +
+              auditCardHtml(user) +
               devAdjustCardHtml(user) +
               historyCardHtml(user) +
               legacyCardHtml(user) +
@@ -15139,6 +16542,7 @@ window.addEventListener('pos:storage-error', function () {
 
       bindPasswordToggle(root);
       bindServerCard(root, ctx);
+      bindAuditCard(root, ctx);
       bindLegacyCard(root, ctx);
       bindHistoryCard(root, ctx);
       bindDevAdjustCard(root, ctx);
@@ -15307,7 +16711,7 @@ window.addEventListener('pos:storage-error', function () {
 })();
 
 </script>
-  <script type="f6eea9828e85e3c186f37612-text/javascript">
+  <script>
 /* ============================================================
    POS Контроль — точка входа: роутер и каркас приложения
    ============================================================ */
@@ -16054,5 +17458,5 @@ window.addEventListener('pos:storage-error', function () {
 
 </script>
   
-<script src="/cdn-cgi/scripts/7d0fa10a/cloudflare-static/rocket-loader.min.js" data-cf-settings="f6eea9828e85e3c186f37612-|49" defer></script></body>
+</body>
 </html>

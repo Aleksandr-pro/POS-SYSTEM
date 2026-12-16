@@ -3,11 +3,17 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.4.12',
+  version: '3.6.2',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
-  receiptTtlDays: 7,
-  expenseTtlDays: 7
+  /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
+     7 дней — это была потеря старых данных. Теперь ничего не удаляем:
+     история хранится на устройстве и на сервере целиком. */
+  receiptTtlDays: 36500,
+  expenseTtlDays: 36500,
+  /* Сервер синхронизации по умолчанию — встроен в сборку,
+     чтобы никто не вводил адрес вручную. Меняется в настройках при необходимости. */
+  serverUrl: 'https://pos-system.my-tt-accaunt235.workers.dev'
 };
 
 var DB = null;
@@ -101,15 +107,9 @@ function fmtMoney(n, withCurrency) {
 }
 
 function fmtCompact(n) {
-  n = Number(n) || 0;
-  var abs = Math.abs(n);
-  if (abs >= 1000000) return (n / 1000000).toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' млн';
-  if (abs >= 10000) return Math.round(n / 1000) + ' тыс';
-  if (abs >= 1000) {
-    var thousands = n / 1000;
-    return thousands.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' тыс';
-  }
-  return String(Math.round(n));
+  // Точные числа, без «тыс» и «млн»: в деньгах округление до тысяч
+  // выглядит как ошибка в учёте, поэтому показываем сумму как есть.
+  return fmtNumber(Math.round(Number(n) || 0));
 }
 
 function fmtNumber(n) {
@@ -286,9 +286,11 @@ function paymentBadgeClass(p) {
 }
 
 var PERMISSIONS = {
-  admin: { dashboard: true, cash: true, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, settings: true },
-  dev: { dashboard: true, cash: false, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, settings: true },
-  seller: { dashboard: false, cash: true, products: false, stock: true, points: false, time: false, analytics: false, manual: false, changes: false, help: false, settings: true }
+  // check — раздел «Проверка»: у продавца тоже, чтобы он сам видел состояние
+  // данных и отправки и не писал «не работает» без деталей
+  admin: { dashboard: true, cash: true, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, check: true, settings: true },
+  dev: { dashboard: true, cash: false, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, check: true, settings: true },
+  seller: { dashboard: false, cash: true, products: false, stock: true, points: false, time: false, analytics: false, manual: false, changes: false, help: false, check: true, settings: true }
 };
 
 function canAccess(user, page) {
@@ -330,6 +332,34 @@ function defaultDB() {
   };
 }
 
+/* ---------- Защита данных: резервная копия базы в IndexedDB ----------
+   localStorage тесный (≈5 МБ) и легко очищается. Поэтому на каждое
+   сохранение кладём ту же базу в IndexedDB (там сотни мегабайт) и при
+   запуске берём более свежую копию. Пустая база поверх живой не пишется
+   никогда: пока резерв не проверен, сохранять запрещено. */
+var MIRROR_KEY = 'db:main';
+var MIRROR_EVERY = 5000;
+var DB_SOURCE = 'local';        // local | mirror | new | broken
+var DB_NEEDS_MIRROR = false;    // базу не прочитали — ждём резерв, спасать нечем
+var MIRROR_SAVED_AT = 0;        // когда резерв реально записан
+var MIRROR_ERROR_AT = 0;        // когда резерв не записался
+var BROKEN_COPY_AT = 0;         // когда отложили испорченный файл базы
+var mirrorTimer = null;
+var mirrorPayload = null;
+
+function mirrorSupported() {
+  return !!(window.PosPhotos && window.PosPhotos.supported);
+}
+
+/** Испорченный файл базы не выбрасываем: кладём рядом, его можно спасти. */
+function keepBrokenCopy(raw) {
+  if (!STORAGE_AVAILABLE || typeof raw !== 'string' || !raw.length) return;
+  try {
+    localStorage.setItem(APP_CONFIG.storageKey + '_broken_' + Date.now(), raw);
+    BROKEN_COPY_AT = Date.now();
+  } catch (e) { /* места нет — оставляем хотя бы в консоли */ }
+}
+
 function loadDB() {
   var raw = null;
   if (STORAGE_AVAILABLE) {
@@ -337,17 +367,93 @@ function loadDB() {
   }
   if (!raw) {
     DB = defaultDB();
-    saveDB();
+    DB_SOURCE = 'new';
+    // возможно, база лежит в резерве (очистили хранилище браузера, обновилось
+    // приложение, не хватило места при записи) — решаем после чтения резерва
+    DB_NEEDS_MIRROR = mirrorSupported();
+    if (!DB_NEEDS_MIRROR) saveDB();
     return;
   }
   try {
-    var parsed = JSON.parse(raw);
-    DB = normalizeDB(parsed);
+    DB = normalizeDB(JSON.parse(raw));
+    DB_SOURCE = 'local';
+    DB_NEEDS_MIRROR = false;
   } catch (e) {
-    console.error('Не удалось прочитать базу, создаю новую', e);
+    console.error('Не удалось прочитать базу', e);
+    keepBrokenCopy(raw);
     DB = defaultDB();
-    saveDB();
+    DB_SOURCE = 'broken';
+    DB_NEEDS_MIRROR = mirrorSupported();
+    if (!DB_NEEDS_MIRROR) saveDB();
   }
+}
+
+/** Пишет резервную копию прямо сейчас. */
+function writeMirrorNow() {
+  if (!mirrorSupported() || !DB || DB_NEEDS_MIRROR) return Promise.resolve(false);
+  var payload = mirrorPayload;
+  mirrorPayload = null;
+  if (!payload) {
+    try { payload = JSON.stringify(dbForStorage()); } catch (e) { return Promise.resolve(false); }
+  }
+  return window.PosPhotos.save(MIRROR_KEY, payload).then(function (done) {
+    if (done) MIRROR_SAVED_AT = Date.now();
+    return done;
+  }).catch(function () { MIRROR_ERROR_AT = Date.now(); return false; });
+}
+
+/** Резерв пишем не на каждый чих: полная база — это мегабайты. */
+function scheduleMirror(payload) {
+  if (!mirrorSupported() || DB_NEEDS_MIRROR) return;
+  if (payload) mirrorPayload = payload;
+  if (mirrorTimer) return;
+  var wait = Math.max(0, MIRROR_EVERY - (Date.now() - MIRROR_SAVED_AT));
+  mirrorTimer = setTimeout(function () {
+    mirrorTimer = null;
+    writeMirrorNow();
+  }, wait);
+}
+
+/**
+ * Возвращает базу из IndexedDB, если она там свежее или если локальная
+ * вообще не прочиталась. Вызывается один раз при запуске.
+ */
+function restoreDBFromMirror() {
+  if (!mirrorSupported()) {
+    if (DB_NEEDS_MIRROR) { DB_NEEDS_MIRROR = false; saveDB(); }
+    return Promise.resolve({ source: 'none' });
+  }
+  return window.PosPhotos.get(MIRROR_KEY).then(function (raw) {
+    var parsed = null;
+    if (raw) {
+      try { parsed = normalizeDB(JSON.parse(raw)); } catch (e) { parsed = null; }
+    }
+    var localSaved = (DB && DB.savedAt) || 0;
+    var mirrorSaved = parsed ? (parsed.savedAt || 0) : 0;
+    if (parsed && (DB_NEEDS_MIRROR || mirrorSaved > localSaved + 1000)) {
+      DB = parsed;
+      DB_SOURCE = 'mirror';
+      DB_NEEDS_MIRROR = false;
+      saveDB();
+      return { source: 'mirror', savedAt: DB.savedAt || 0 };
+    }
+    if (DB_NEEDS_MIRROR) {
+      // резерва нет — начинаем с чистой базы, но испорченный файл уже отложен
+      DB_NEEDS_MIRROR = false;
+      DB = defaultDB();
+      saveDB();
+      return { source: 'new' };
+    }
+    safeScheduleMirror();
+    return { source: 'local' };
+  }).catch(function () {
+    if (DB_NEEDS_MIRROR) { DB_NEEDS_MIRROR = false; saveDB(); }
+    return { source: 'error' };
+  });
+}
+
+function safeScheduleMirror() {
+  try { scheduleMirror(); } catch (e) { /* не критично */ }
 }
 
 function normalizeDB(data) {
@@ -355,22 +461,267 @@ function normalizeDB(data) {
   if (!data || typeof data !== 'object') return base;
   ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks'].forEach(function (key) {
     if (!Array.isArray(data[key])) data[key] = base[key];
+    else {
+      // В массиве может оказаться null или строка — такое прилетает при обрыве
+      // записи. Настоящие записи (объекты) остаются все, без исключений.
+      data[key] = data[key].filter(function (row) {
+        return row && typeof row === 'object' && !Array.isArray(row);
+      });
+    }
   });
-  if (!data.settings || typeof data.settings !== 'object') data.settings = base.settings;
+  if (!data.settings || typeof data.settings !== 'object' || Array.isArray(data.settings)) data.settings = {};
   data.settings = Object.assign({}, base.settings, data.settings);
-  if (data.session && (!data.session.userId || !data.users.some(function (u) { return u.id === data.session.userId; }))) {
+  if (data.session && (!data.session.userId || !data.users.some(function (u) { return u && u.id === data.session.userId; }))) {
     data.session = null;
   }
   data.version = 1;
+  return repairDBShapes(data);
+}
+
+/**
+ * Приводит «форму» записей к ожидаемой, ничего не удаляя и не подменяя.
+ * Зачем: если в items прилетела строка вместо массива, любой список падал
+ * целиком. Здесь только типы (массив/строка/число), сами значения остаются.
+ */
+function repairDBShapes(data) {
+  function objects(value) {
+    return Array.isArray(value) ? value.filter(function (row) { return row && typeof row === 'object'; }) : [];
+  }
+  function text(value) {
+    return typeof value === 'string' ? value : (value === null || value === undefined ? '' : String(value));
+  }
+  function ids(value) {
+    if (!Array.isArray(value)) return [];
+    return value.filter(function (id) { return typeof id === 'string' || typeof id === 'number'; })
+      .map(function (id) { return String(id); });
+  }
+
+  (data.points || []).forEach(function (p) {
+    p.name = text(p.name);
+    p.address = text(p.address);
+    p.lat = Number(p.lat);
+    p.lng = Number(p.lng);
+  });
+  (data.categories || []).forEach(function (c) { c.name = text(c.name); });
+  (data.users || []).forEach(function (u) {
+    u.fullName = text(u.fullName);
+    u.username = text(u.username);
+    u.pointId = u.pointId ? String(u.pointId) : u.pointId;
+    u.pointIds = ids(u.pointIds);
+    if (u.pointId && u.pointIds.indexOf(u.pointId) === -1) u.pointIds.push(u.pointId);
+    if (!u.role) u.role = 'seller';
+  });
+  (data.products || []).forEach(function (p) {
+    p.name = text(p.name);
+    p.price = Number(p.price) || 0;
+    p.pointIds = ids(p.pointIds);
+    p.categoryId = p.categoryId ? String(p.categoryId) : p.categoryId;
+  });
+  (data.sales || []).forEach(function (sale) {
+    sale.items = objects(sale.items);
+    sale.items.forEach(function (it) {
+      it.qty = Number(it.qty) || 0;
+      it.price = Number(it.price) || 0;
+      it.name = text(it.name);
+    });
+    sale.total = Number(sale.total) || 0;
+    sale.cashAmount = Number(sale.cashAmount) || 0;
+    sale.qrAmount = Number(sale.qrAmount) || 0;
+    sale.code = text(sale.code);
+    sale.userName = text(sale.userName);
+  });
+  (data.stock || []).forEach(function (row) {
+    row.history = objects(row.history);
+    row.history.forEach(function (h) { h.at = Number(h.at) || 0; h.delta = Number(h.delta) || 0; h.qty = Number(h.qty) || 0; });
+  });
+  (data.saleChanges || []).forEach(function (c) { if (c.items !== undefined) c.items = objects(c.items); });
+  (data.supplies || []).forEach(function (sp) { sp.items = objects(sp.items); });
+  (data.expenses || []).forEach(function (e) { e.reason = text(e.reason); e.amount = Number(e.amount) || 0; });
+  (data.time || []).forEach(function (t) { t.pointId = t.pointId ? String(t.pointId) : t.pointId; });
+  if (data.settings) {
+    if (!Array.isArray(data.settings.importedRanges)) data.settings.importedRanges = [];
+  }
   return data;
 }
 
+/**
+ * Безопасный перебор коллекции для отрисовки: только настоящие записи.
+ * Ничего не удаляет из DB — просто не даёт мусору уронить раздел.
+ */
+function rows(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter(function (r) { return r && typeof r === 'object' && !Array.isArray(r); });
+}
+
+/**
+ * Освобождает место в локальном хранилище, не трогая сами записи:
+ * сначала снимки чеков у продаж, при необходимости — фото товаров.
+ * Фоточек на сервере это не касается: там записи остаются как были.
+ */
+function dropPhotosForSpace(includeProducts) {
+  var freed = 0;
+  var count = 0;
+  var spilled = 0;
+  var store = window.PosPhotos;
+  var canSpill = !!(store && store.supported);
+
+  function shrink(collection, row, field, flag) {
+    var value = row[field];
+    if (typeof value !== 'string' || !value.length) return;
+    if (value.indexOf(PHOTO_MARK) === 0) return;      // уже ссылка — места не занимает
+    freed += value.length;
+    count++;
+    if (canSpill && value.indexOf('data:') === 0) {
+      // Снимок не теряем: он уходит в IndexedDB, а в памяти остаётся как был.
+      // В localStorage он и так не попадает — там ссылка (см. dbForStorage).
+      var key = photoKeyOf(collection, row.id, field);
+      store.save(key, value).catch(function () { /* останется в памяти этой сессии */ });
+      spilled++;
+      return;
+    }
+    // IndexedDB нет — снимок придётся убрать, но сама запись остаётся
+    forgetPhoto(collection, row, field);
+    row[flag] = true;
+  }
+
+  (DB.sales || []).forEach(function (sale) { shrink('sales', sale, 'receipt', 'receiptPruned'); });
+  if (includeProducts) {
+    (DB.products || []).forEach(function (prod) { shrink('products', prod, 'photo', 'photoPruned'); });
+  }
+  if (spilled) {
+    // возвращаем снимки в память, чтобы интерфейс их не потерял
+    setTimeout(function () { try { hydratePhotos(); } catch (e) { /* не критично */ } }, 50);
+  }
+  return { freed: freed, count: count, spilled: spilled };
+}
+
+/* ---------- Фотографии: localStorage маленький, IndexedDB большой ---------- */
+
+var PHOTO_FIELDS = { products: ['photo'], sales: ['receipt'], users: ['photo'] };
+var PHOTO_MARK = 'idb:';
+
+function photoKeyOf(collection, id, field) {
+  return collection + ':' + id + ':' + field;
+}
+
+/**
+ * Копия базы для записи в localStorage: снимки заменяются короткими
+ * ссылками, а сами данные уходят в IndexedDB. База в памяти не меняется —
+ * интерфейс продолжает видеть фотографии.
+ */
+function dbForStorage() {
+  var copy = Object.assign({}, DB);
+  var store = window.PosPhotos;
+  Object.keys(PHOTO_FIELDS).forEach(function (collection) {
+    var list = Array.isArray(DB[collection]) ? DB[collection] : [];
+    copy[collection] = list.map(function (row) {
+      if (!row || !row.id) return row;
+      var out = row;
+      PHOTO_FIELDS[collection].forEach(function (field) {
+        var value = row[field];
+        if (typeof value !== 'string' || !value) return;
+        if (value.indexOf(PHOTO_MARK) === 0) return;
+        if (!/^data:/.test(value)) return;
+        // Нет IndexedDB (приватный режим, старый WebView) — оставляем снимок
+        // прямо в базе: лучше упереться в лимит, чем потерять фото.
+        if (!store || !store.supported) return;
+        if (out === row) out = Object.assign({}, row);
+        var key = photoKeyOf(collection, row.id, field);
+        out[field] = PHOTO_MARK + key;
+        store.save(key, value).catch(function () { /* останется ссылка без данных — вернём null при загрузке */ });
+      });
+      return out;
+    });
+  });
+  return copy;
+}
+
+/** Возвращает снимки из IndexedDB в память. Вызывается один раз при запуске. */
+function hydratePhotos() {
+  var store = window.PosPhotos;
+  if (!store || !store.supported) return Promise.resolve(0);
+  var jobs = [];
+  var restored = 0;
+  Object.keys(PHOTO_FIELDS).forEach(function (collection) {
+    (DB[collection] || []).forEach(function (row) {
+      if (!row || !row.id) return;
+      PHOTO_FIELDS[collection].forEach(function (field) {
+        var value = row[field];
+        if (typeof value !== 'string' || value.indexOf(PHOTO_MARK) !== 0) return;
+        var key = value.slice(PHOTO_MARK.length);
+        jobs.push(store.get(key).then(function (data) {
+          if (typeof data === 'string' && data) {
+            row[field] = data;
+            restored++;
+          } else {
+            row[field] = null;   // снимок потерян — маркер в интерфейс не пускаем
+          }
+        }).catch(function () { row[field] = null; }));
+      });
+    });
+  });
+  return Promise.all(jobs).then(function () { return restored; });
+}
+
+/** Удаляет снимок и из памяти, и из IndexedDB. */
+function forgetPhoto(collection, row, field) {
+  if (!row || !row.id) return;
+  var keys = [photoKeyOf(collection, row.id, field)];
+  var value = row[field];
+  if (typeof value === 'string' && value.indexOf(PHOTO_MARK) === 0) {
+    keys.push(value.slice(PHOTO_MARK.length));
+  }
+  if (window.PosPhotos && window.PosPhotos.supported) {
+    keys.forEach(function (key) {
+      window.PosPhotos.remove(key).catch(function () { /* нечего удалять */ });
+    });
+  }
+  row[field] = null;
+}
+
 function saveDB() {
+  // Любая правка справочников, поставки или склада уходит на сервер сразу:
+  // хук api.js сравнивает отпечаток после записи (продажи его не двигают).
+  if (typeof window !== 'undefined' && window.POS_API && typeof window.POS_API.noteCatalogTouched === 'function') {
+    setTimeout(function () { try { window.POS_API.noteCatalogTouched(); } catch (e) { /* не критично */ } }, 0);
+  }
+  if (DB) DB.savedAt = Date.now();
+  // база ещё не восстановлена из резерва — писать поверх нельзя
+  if (DB_NEEDS_MIRROR) return;
+  var payload = null;
+  try { payload = JSON.stringify(dbForStorage()); } catch (e) { payload = null; }
+  // Резерв в IndexedDB: даже если localStorage переполнен или очищен,
+  // продажи и справочники останутся на устройстве.
+  if (payload) safeScheduleMirror(payload);
   if (!STORAGE_AVAILABLE) { LAST_SAVE_ERROR = 0; return; }
   try {
-    localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(DB));
+    if (!payload) throw new Error('Не удалось собрать данные для сохранения');
+    localStorage.setItem(APP_CONFIG.storageKey, payload);
     LAST_SAVE_ERROR = 0;
   } catch (e) {
+    // Хранилище браузера тесное (≈5 МБ) и обычно его съедают фото чеков.
+    // Терять из-за этого продажи нельзя — освобождаем место и пробуем снова.
+    var freed = dropPhotosForSpace(false);
+    if (freed.count) {
+      try {
+        payload = JSON.stringify(dbForStorage());
+        localStorage.setItem(APP_CONFIG.storageKey, payload);
+        LAST_SAVE_ERROR = 0;
+        if (window.toast) {
+          toast('Хранилище было переполнено. Освободили ' + (freed.freed / 1024 / 1024).toFixed(1) +
+            ' МБ, убрав фото ' + freed.count + ' чек(ов). Сами продажи на месте.', 'warn', 7000);
+        }
+        return;
+      } catch (e2) { /* пробуем глубже */ }
+    }
+    // Фото товаров автоматически не удаляем: это часть каталога, и потерять его
+    // молча нельзя. Если места всё равно нет — честно сообщаем и предлагаем кнопку.
+    try {
+      payload = JSON.stringify(dbForStorage());
+      localStorage.setItem(APP_CONFIG.storageKey, payload);
+      LAST_SAVE_ERROR = 0;
+      return;
+    } catch (e3) { /* действительно не влезает */ }
     console.error('Ошибка сохранения', e);
     var now = Date.now();
     if (now - LAST_SAVE_ERROR > 15000) {
@@ -384,11 +735,19 @@ function resetDB() {
   if (STORAGE_AVAILABLE) {
     try { localStorage.removeItem(APP_CONFIG.storageKey); } catch (e) { /* ignore */ }
   }
+  // резерв тоже, иначе он вернёт удалённую базу обратно
+  if (mirrorSupported()) {
+    MIRROR_SAVED_AT = 0;
+    mirrorPayload = null;
+    window.PosPhotos.remove(MIRROR_KEY).catch(function () { /* ignore */ });
+  }
   DB = defaultDB();
   saveDB();
 }
 
 function cleanupExpiredData() {
+  // Сроки хранения теперь фактически не ограничены (см. receiptTtlDays /
+  // expenseTtlDays): старые чеки и расходы нужны для отчётов и сверок.
   var now = Date.now();
   var salesCutoff = now - APP_CONFIG.receiptTtlDays * 86400000;
   var expensesCutoff = now - APP_CONFIG.expenseTtlDays * 86400000;
@@ -403,14 +762,14 @@ function cleanupExpiredData() {
   });
   DB.expenses.forEach(function (exp) {
     if (exp.createdAt < expensesCutoff && !exp.pruned) {
-      exp.reason = 'Детали удалены (старше 7 дней)';
+      exp.reason = 'Детали удалены (старое ограничение хранения)';
       exp.pruned = true;
       changed = true;
     }
   });
   DB.stock.forEach(function (row) {
-    if (Array.isArray(row.history) && row.history.length > 150) {
-      row.history = row.history.slice(0, 150);
+    if (Array.isArray(row.history) && row.history.length > STOCK_HISTORY_LIMIT) {
+      stockTrimHistory(row);   // старые дельты уходят в baseQty — остаток не «прыгает»
       changed = true;
     }
   });
@@ -741,11 +1100,143 @@ function categoryName(categoryId) {
   var c = DB.categories.find(function (x) { return x.id === categoryId; });
   return c ? c.name : 'Без категории';
 }
+/**
+ * Есть ли по товару складская строка на этой точке.
+ * Складская строка — самый надёжный признак: если остаток на точке есть,
+ * товар там точно продаётся, даже если привязку к точке потеряли.
+ */
+function productHasStockAt(productId, pointId, stockIndex) {
+  if (!productId || !pointId) return false;
+  var index = stockIndex || null;
+  if (index) return !!index[productId];
+  for (var i = 0; i < (DB.stock || []).length; i++) {
+    var row = DB.stock[i];
+    if (row && row.productId === productId && row.pointId === pointId) return true;
+  }
+  return false;
+}
+
+/**
+ * Виден ли товар на точке.
+ *
+ * Раньше признаком была только привязка pointIds. Из-за этого товар мог
+ * «открепиться» и молча исчезнуть из кассы и склада: если в pointIds осталась
+ * ссылка на удалённую точку, или привязку не успели записать при импорте,
+ * или её не отдал сервер. Теперь порядок такой:
+ *
+ *   1) точка есть в pointIds — виден;
+ *   2) по товару есть складская строка на этой точке — виден (остаток важнее привязки);
+ *   3) привязки нет вообще (товар из старых версий) — виден везде;
+ *   4) привязка есть, но не на эту точку и остатка нет — скрыт (так и задумано).
+ *
+ * Пункт 2 не меняет данные — товар просто перестаёт пропадать.
+ */
+function isProductAtPoint(product, pointId, stockIndex) {
+  if (!product || !pointId) return false;
+  var ids = Array.isArray(product.pointIds) ? product.pointIds : null;
+  if (ids && ids.indexOf(pointId) !== -1) return true;
+  if (productHasStockAt(product.id, pointId, stockIndex)) return true;
+  return !ids;
+}
+
+/** Товары, которые продаются и лежат на этой точке. */
 function productsForPoint(pointId) {
-  // товар виден только на тех точках, куда его явно назначили.
-  // новый товар без точек не появляется ни в кассе, ни на складе.
-  return DB.products.filter(function (p) {
-    return Array.isArray(p.pointIds) && p.pointIds.indexOf(pointId) !== -1;
+  if (!pointId) return [];
+  var stockIndex = {};
+  (DB.stock || []).forEach(function (row) {
+    if (row && row.pointId === pointId && row.productId) stockIndex[row.productId] = true;
+  });
+  return DB.products.filter(function (product) {
+    return isProductAtPoint(product, pointId, stockIndex);
+  });
+}
+
+/**
+ * Привязывает товар к точке, если по нему там есть остаток.
+ * Вызывается при любом изменении склада — чтобы привязка не терялась
+ * и на других устройствах товар не пропадал. Данные не перезаписываются,
+ * если привязка уже есть.
+ */
+function ensureProductPointLink(productId, pointId) {
+  if (!productId || !pointId) return false;
+  var product = DB.products.find(function (p) { return p && p.id === productId; });
+  if (!product) return false;
+  var ids = Array.isArray(product.pointIds) ? product.pointIds.slice() : [];
+  if (ids.indexOf(pointId) !== -1) return false;
+  ids.push(pointId);
+  product.pointIds = ids;
+  product.updatedAt = Date.now();
+  return true;
+}
+
+/**
+ * Починка привязки товаров к точкам.
+ *
+ * Проблема, из-за которой продавец «не видит остатков»: товар мог остаться
+ * привязанным только к точке, которой больше нет в базе (удалили или
+ * переименовали при переносе). Тогда на всех живых точках он невидим —
+ * ни в кассе, ни на складе, хотя складские строки по нему есть.
+ *
+ * Чиним в две стороны, ничего не выдумывая:
+ *   — убираем из pointIds ссылки на несуществующие точки;
+ *   — добавляем точку из складской строки (там товар точно есть).
+ *
+ * Возвращает { fixed, dropped, added } — сколько товаров поправлено,
+ * сколько ссылок убрано и сколько добавлено.
+ */
+function repairPointLinks() {
+  if (!DB || !Array.isArray(DB.products)) return { fixed: 0, dropped: 0, added: 0 };
+  var known = {};
+  (DB.points || []).forEach(function (point) { if (point && point.id) known[point.id] = true; });
+
+  var fromStock = {};
+  (DB.stock || []).forEach(function (row) {
+    if (!row || !row.productId || !row.pointId || !known[row.pointId]) return;
+    if (!fromStock[row.productId]) fromStock[row.productId] = [];
+    if (fromStock[row.productId].indexOf(row.pointId) === -1) fromStock[row.productId].push(row.pointId);
+  });
+
+  var fixed = 0;
+  var dropped = 0;
+  var added = 0;
+
+  DB.products.forEach(function (product) {
+    if (!product || !product.id) return;
+    var before = Array.isArray(product.pointIds) ? product.pointIds.slice() : [];
+    var cleaned = before.filter(function (id) { return known[id]; });
+    dropped += before.length - cleaned.length;
+    (fromStock[product.id] || []).forEach(function (id) {
+      if (cleaned.indexOf(id) === -1) {
+        cleaned.push(id);
+        added++;
+      }
+    });
+    var same = cleaned.length === before.length && cleaned.every(function (id, index) { return before[index] === id; });
+    if (same) return;
+    product.pointIds = cleaned;
+    product.updatedAt = Date.now();
+    fixed++;
+  });
+
+  if (fixed) saveDB();
+  return { fixed: fixed, dropped: dropped, added: added };
+}
+
+/** Сколько складских строк и штук приходится на каждую точку (для подсказок). */
+function pointStockSummary() {
+  var map = {};
+  (DB.stock || []).forEach(function (row) {
+    if (!row || !row.pointId) return;
+    if (!map[row.pointId]) map[row.pointId] = { rows: 0, qty: 0 };
+    map[row.pointId].rows++;
+    map[row.pointId].qty += Math.round(Number(row.qty) || 0);
+  });
+  return (DB.points || []).map(function (point) {
+    var value = map[point.id] || { rows: 0, qty: 0 };
+    var products = DB.products.filter(function (product) {
+      return Array.isArray(product.pointIds) && product.pointIds.indexOf(point.id) !== -1;
+    }).length;
+    return { id: point.id, name: point.name, rows: value.rows, qty: value.qty, products: products };
   });
 }
 
@@ -790,67 +1281,169 @@ function stockRow(pointId, productId) {
   return DB.stock.find(function (r) { return r.pointId === pointId && r.productId === productId; }) || null;
 }
 
-function setStockQty(pointId, productId, qty, note, actor, at) {
-  qty = Math.max(0, Math.round(Number(qty) || 0));
-  var stamp = Number(at) || Date.now();
+/* ============================================================
+   Журнал движений склада — единственный источник истины.
+
+   Правило: остаток меняется ТОЛЬКО через stockApply(). Дельта применяется точно,
+   остаток может уйти в минус — это честный дефицит, а не «тихо потерянная единица».
+   Раньше продажа двух штук при остатке 1 списывала одну и писала в журнал две —
+   отсюда и расхождения «в жизни продано 2, а программа говорит 1».
+
+   Инвариант строки склада:
+     row.qty === (row.baseQty || 0) + сумма всех row.history[].delta
+   При обрезке длинного журнала старые дельты складываются в baseQty, поэтому
+   инвариант держится всегда.
+   ============================================================ */
+var STOCK_HISTORY_LIMIT = 2000;
+
+function stockLedgerSum(row) {
+  var sum = 0;
+  var hist = row && row.history ? row.history : [];
+  for (var i = 0; i < hist.length; i++) sum += (Number(hist[i].delta) || 0);
+  return sum;
+}
+
+/** Расхождение между остатком и журналом. Должно быть 0. */
+function stockBalanceDiff(row) {
+  if (!row) return 0;
+  return (Number(row.qty) || 0) - ((Number(row.baseQty) || 0) + stockLedgerSum(row));
+}
+
+/** Обрезка журнала с сохранением суммы: старые дельты уходят в baseQty. */
+function stockTrimHistory(row) {
+  if (!row || !row.history || row.history.length <= STOCK_HISTORY_LIMIT) return;
+  var dropped = row.history.slice(STOCK_HISTORY_LIMIT);
+  var sum = 0;
+  var lastAt = Number(row.baseAt) || 0;
+  for (var i = 0; i < dropped.length; i++) {
+    sum += (Number(dropped[i].delta) || 0);
+    var at = Number(dropped[i].at) || 0;
+    if (at > lastAt) lastAt = at;
+  }
+  row.baseQty = (Number(row.baseQty) || 0) + sum;
+  // Граница: всё, что старше baseAt, уже сидит в baseQty. Без этой отметки
+  // при слиянии двух устройств (одно обрезало журнал, другое нет) одни и те же
+  // движения считались дважды — и остаток уезжал вниз.
+  row.baseAt = lastAt;
+  row.history = row.history.slice(0, STOCK_HISTORY_LIMIT);
+}
+
+/**
+ * Однократная миграция старых данных: у строк склада нет baseQty (входящего остатка),
+ * поэтому восстанавливаем его из остатка и журнала — так инвариант начинает держаться
+ * и дальше любые расхождения уже видны сверкой.
+ */
+function migrateStockLedger() {
+  var changed = 0;
+  (DB.stock || []).forEach(function (row) {
+    if (!Array.isArray(row.history)) row.history = [];
+    if (row.baseQty === undefined) {
+      row.baseQty = (Number(row.qty) || 0) - stockLedgerSum(row);
+      changed++;
+    }
+  });
+  if (changed) saveDB();
+  return changed;
+}
+
+/** Записать движение в журнал, не меняя остаток (используется только сверкой). */
+function stockAppendEntry(row, entry) {
+  row.history = Array.isArray(row.history) ? row.history : [];
+  if (entry && (entry.saleId || entry.repairDay)) {
+    if (!entry.productId && row.productId) entry.productId = row.productId;
+    // Одна продажа — одно списание по товару. Сверка за один день по одному
+    // товару тоже правит только раз: иначе каждое нажатие «Исправить» списывало
+    // ещё раз, и остаток уползал вниз.
+    var key = stockMoveKey(entry);
+    var dup = row.history.some(function (h) {
+      return h && (h.saleId || h.repairDay) && stockMoveKey(h) === key;
+    });
+    if (dup) return;
+  }
+  row.history.unshift(entry);
+  stockTrimHistory(row);
+}
+
+/**
+ * Единственный способ изменить остаток.
+ * opts: { kind, note, by, at, saleId, supplyId, checkId, qtyAfter }
+ * kind: sale | sale-cancel | supply | supply-cancel | manual | check | repair
+ */
+function stockApply(pointId, productId, delta, opts) {
+  opts = opts || {};
+  if (opts.repairDay && !opts.productId) opts.productId = productId;
+  var d = Math.round(Number(delta) || 0);
+  if (!d) return null;
   var row = stockRow(pointId, productId);
   if (!row) {
-    row = {
-      id: uid(),
-      pointId: pointId,
-      productId: productId,
-      qty: 0,
-      updatedAt: stamp,
-      history: []
-    };
+    row = { id: uid(), pointId: pointId, productId: productId, qty: 0, baseQty: 0, updatedAt: Date.now(), history: [] };
     DB.stock.push(row);
   }
-  var delta = qty - row.qty;
-  row.qty = qty;
-  row.updatedAt = stamp;
-  row.history = row.history || [];
-  row.history.unshift({
-    at: stamp,
-    delta: delta,
-    qtyAfter: qty,
-    note: note || (delta >= 0 ? 'Пополнение' : 'Списание'),
-    kind: 'manual',
-    by: actor ? actor.fullName : 'Система'
-  });
-  if (row.history.length > 150) row.history = row.history.slice(0, 150);
-  saveDB();
+  if (row.baseQty === undefined) row.baseQty = (Number(row.qty) || 0) - stockLedgerSum(row);
+
+  // Проверяем дубль ДО изменения остатка: иначе повторное применение той же
+  // продажи (или повторная сверка за день) списывало бы второй раз.
+  if (opts.saleId || opts.repairDay) {
+    var probe = {
+      saleId: opts.saleId,
+      repairDay: opts.repairDay,
+      productId: opts.productId || productId,
+      delta: d,
+      kind: opts.kind || 'sale'
+    };
+    var probeKey = stockMoveKey(probe);
+    var already = (row.history || []).some(function (h) {
+      return h && (h.saleId || h.repairDay) && stockMoveKey(h) === probeKey;
+    });
+    if (already) return row;
+  }
+
+  row.qty = (Number(row.qty) || 0) + d;
+  row.updatedAt = Date.now();
+  var entry = {
+    at: Number(opts.at) || Date.now(),
+    delta: d,
+    qtyAfter: opts.qtyAfter === undefined ? row.qty : Math.round(Number(opts.qtyAfter) || 0),
+    note: opts.note || (d >= 0 ? 'Пополнение' : 'Списание'),
+    kind: opts.kind || 'manual',
+    by: opts.by || 'Система'
+  };
+  if (opts.saleId) entry.saleId = opts.saleId;
+  if (opts.repairDay) { entry.repairDay = opts.repairDay; entry.productId = productId; }
+  if (opts.supplyId) entry.supplyId = opts.supplyId;
+  if (opts.checkId) entry.checkId = opts.checkId;
+  stockAppendEntry(row, entry);
+  // остаток появился — товар обязан быть привязан к этой точке,
+  // иначе на другом устройстве он может «открепиться» и пропасть
+  ensureProductPointLink(productId, pointId);
   return row;
+}
+
+function setStockQty(pointId, productId, qty, note, actor, at) {
+  qty = Math.round(Number(qty) || 0);
+  var row = stockRow(pointId, productId);
+  var current = row ? (Number(row.qty) || 0) : 0;
+  var res = stockApply(pointId, productId, qty - current, {
+    kind: 'manual',
+    note: note || (qty >= current ? 'Пополнение' : 'Списание'),
+    by: actor ? actor.fullName : 'Система',
+    at: at
+  });
+  saveDB();
+  return res || row;
 }
 
 /* Движение остатка с типом: так фиксируются правки, сделанные прямо в отчёте склада */
 function stockMove(pointId, productId, delta, note, kind, actor, at, qtyAfterOverride) {
-  delta = Math.round(Number(delta) || 0);
-  if (!delta) return null;
-  var row = stockRow(pointId, productId);
-  if (!row) {
-    row = { id: uid(), pointId: pointId, productId: productId, qty: 0, updatedAt: Date.now(), history: [] };
-    DB.stock.push(row);
-  }
-  var applied = delta;
-  var next = row.qty + delta;
-  if (next < 0) { applied = -row.qty; next = 0; }
-  if (!applied) return row;
-  row.qty = next;
-  row.updatedAt = Date.now();
-  row.history = row.history || [];
-  row.history.unshift({
-    at: Number(at) || Date.now(),
-    delta: applied,
-    // для правки «остатка вчера» в истории остаётся цифра на начало дня,
-    // хотя на складе уже другие движения
-    qtyAfter: qtyAfterOverride === undefined ? next : Math.round(Number(qtyAfterOverride) || 0),
-    note: note,
+  var res = stockApply(pointId, productId, delta, {
     kind: kind || 'manual',
-    by: actor ? actor.fullName : 'Система'
+    note: note,
+    by: actor ? actor.fullName : 'Система',
+    at: at,
+    qtyAfter: qtyAfterOverride
   });
-  if (row.history.length > 150) row.history = row.history.slice(0, 150);
   saveDB();
-  return row;
+  return res;
 }
 
 /**
@@ -1037,23 +1630,13 @@ function addSupply(data, actor) {
   };
 
   items.forEach(function (item) {
-    var row = stockRow(pointId, item.productId);
-    if (!row) {
-      row = { id: uid(), pointId: pointId, productId: item.productId, qty: 0, updatedAt: Date.now(), history: [] };
-      DB.stock.push(row);
-    }
-    row.qty = Math.max(0, row.qty + item.qty);
-    row.updatedAt = Date.now();
-    row.history = row.history || [];
-    row.history.unshift({
-      at: Date.now(),
-      delta: item.qty,
-      qtyAfter: row.qty,
+    stockApply(pointId, item.productId, item.qty, {
+      kind: 'supply',
       note: 'Поставка ' + code,
       by: supply.userName,
+      at: supply.createdAt,
       supplyId: supply.id
     });
-    if (row.history.length > 150) row.history = row.history.slice(0, 150);
   });
 
   DB.supplies.push(supply);
@@ -1065,20 +1648,12 @@ function deleteSupply(supplyId, actor) {
   var supply = DB.supplies.find(function (x) { return x.id === supplyId; });
   if (!supply) return false;
   supply.items.forEach(function (item) {
-    var row = stockRow(supply.pointId, item.productId);
-    if (!row) return;
-    var take = Math.min(row.qty, item.qty);
-    row.qty = Math.max(0, row.qty - item.qty);
-    row.updatedAt = Date.now();
-    row.history = row.history || [];
-    row.history.unshift({
-      at: Date.now(),
-      delta: -take,
-      qtyAfter: row.qty,
+    stockApply(supply.pointId, item.productId, -Math.abs(item.qty || 0), {
+      kind: 'supply-cancel',
       note: 'Отмена поставки ' + supply.code,
-      by: actor ? actor.fullName : 'Система'
+      by: actor ? actor.fullName : 'Система',
+      supplyId: supply.id
     });
-    if (row.history.length > 150) row.history = row.history.slice(0, 150);
   });
   DB.supplies = DB.supplies.filter(function (x) { return x.id !== supplyId; });
   if (window.POS_API) window.POS_API.markDeleted('supplies', supplyId);
@@ -1232,6 +1807,209 @@ function stockDayReport(pointId, dateKeyStr) {
   return stockPeriodReport(pointId, dateKeyStr, dateKeyStr);
 }
 
+/* ============================================================
+   СВЕРКА: касса ↔ склад.
+
+   Две проверки:
+   1) остаток строки склада против журнала движений (должно быть ровно 0);
+   2) по каждому товару за период: продано по чекам против списано со склада.
+   Вторая — та самая: «в жизни продано 2, а программа списала 1».
+   ============================================================ */
+
+function isSaleStockMove(h) {
+  if (!h) return false;
+  if (h.kind === 'sale' || h.kind === 'sale-repair') return true;
+  if (h.saleId && (h.delta || 0) < 0) return true;
+  return /^Продажа\s*#/.test(String(h.note || ''));
+}
+
+function isSaleCancelStockMove(h) {
+  if (!h) return false;
+  if (h.kind === 'sale-cancel') return true;
+  return /^Отмена продажи|^Удаление продажи/.test(String(h.note || ''));
+}
+
+/** opts: { pointId, fromKey, toKey } — без pointId проверяются все точки */
+/* ---------- Слияние строк склада при синхронизации ----------
+   Раньше при синхронизации «побеждала» запись с большим updatedAt: устройство со старыми
+   данными могло затереть чужие списания, и остаток «сам» менялся.
+   Теперь строки сливаются по журналу движений: движения объединяются, остаток
+   пересчитывается из журнала. Одинаковые движения (по продаже/поставке) не дублируются. */
+
+function stockMoveKey(h) {
+  if (!h) return '';
+  // для продажи ключ — «продажа + товар»: повторное применение того же чека
+  // (повторная синхронизация, двойное нажатие) уже не создаст второе списание
+  if (h.saleId) return 'sale:' + h.saleId + ':' + (h.productId || '') + ':' + (Number(h.delta) || 0);
+  if (h.supplyId) return 'supply:' + h.supplyId + ':' + (Number(h.delta) || 0);
+  if (h.repairDay) return 'repair:' + (h.productId || '') + ':' + h.repairDay + ':' + (h.kind || '');
+  return 'm:' + (Number(h.at) || 0) + ':' + (Number(h.delta) || 0) + ':' + (h.kind || '') + ':' + (h.note || '');
+}
+
+function mergeStockRows(local, incoming) {
+  // Чей baseQty главнее: тот, у кого обрезка журнала зашла дальше.
+  // Так движения, уже свёрнутые в baseQty, не считаются второй раз.
+  var localBaseAt = Number(local && local.baseAt) || 0;
+  var incomingBaseAt = Number(incoming && incoming.baseAt) || 0;
+  var base, baseAt;
+  if (localBaseAt >= incomingBaseAt) {
+    base = Number(local && local.baseQty) || 0;
+    baseAt = localBaseAt;
+  } else {
+    base = Number(incoming && incoming.baseQty) || 0;
+    baseAt = incomingBaseAt;
+  }
+  var seen = {}, out = [];
+  function add(h) {
+    if (!h || !h.delta) return;
+    // всё, что не новее границы, уже учтено в baseQty
+    if ((Number(h.at) || 0) <= baseAt) return;
+    var k = stockMoveKey(h);
+    if (seen[k]) return;
+    seen[k] = 1;
+    out.push(h);
+  }
+  ((incoming && incoming.history) || []).forEach(add);
+  ((local && local.history) || []).forEach(add);
+  out.sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); });
+  var sum = 0;
+  out.forEach(function (h) { sum += Number(h.delta) || 0; });
+
+  var row = Object.assign({}, local || {}, incoming || {});
+  row.baseQty = base;
+  if (baseAt) row.baseAt = baseAt;
+  row.history = out;
+  row.qty = base + sum;
+  row.updatedAt = Math.max(Number(local && local.updatedAt) || 0, Number(incoming && incoming.updatedAt) || 0);
+  stockTrimHistory(row);
+  return row;
+}
+
+function stockAudit(opts) {
+  opts = opts || {};
+  var pointId = opts.pointId || null;
+  var toKeyStr = opts.toKey || dayKey(new Date());
+  var fromKeyStr = opts.fromKey || toKeyStr;
+  var fromDate = startOfDay(parseDayKey(fromKeyStr) || new Date());
+  var toDate = endOfDay(parseDayKey(toKeyStr) || fromDate);
+  if (toDate < fromDate) { var sw = fromDate; fromDate = toDate; toDate = sw; }
+
+  var points = pointId ? [getPoint(pointId)] : DB.points.slice();
+  points = points.filter(Boolean);
+
+  var soldKey = {};
+  salesBetween(fromDate, toDate, pointId ? { pointId: pointId } : {}).forEach(function (s) {
+    if (s.cancelled) return;
+    (s.items || []).forEach(function (it) {
+      if (!it.productId) return;
+      var k = s.pointId + '|' + it.productId;
+      soldKey[k] = (soldKey[k] || 0) + Math.abs(it.qty || 0);
+    });
+  });
+
+  var movedKey = {}, balance = [], negative = [];
+  points.forEach(function (point) {
+    DB.stock.forEach(function (row) {
+      if (row.pointId !== point.id) return;
+      var product = getProduct(row.productId);
+      var name = product ? product.name : 'Товар удалён';
+      var diff = stockBalanceDiff(row);
+      if (diff) {
+        balance.push({
+          pointId: point.id, pointName: point.name,
+          productId: row.productId, name: name,
+          qty: Number(row.qty) || 0,
+          ledger: (Number(row.qty) || 0) - diff,
+          diff: diff
+        });
+      }
+      if ((Number(row.qty) || 0) < 0) {
+        negative.push({ pointId: point.id, pointName: point.name, productId: row.productId, name: name, qty: Number(row.qty) || 0 });
+      }
+      var net = 0;
+      (row.history || []).forEach(function (h) {
+        var at = Number(h.at) || 0;
+        if (at < fromDate || at > toDate) return;
+        if (isSaleStockMove(h)) net += -(Number(h.delta) || 0);
+        else if (isSaleCancelStockMove(h)) net -= Math.abs(Number(h.delta) || 0);
+      });
+      if (net) movedKey[point.id + '|' + row.productId] = (movedKey[point.id + '|' + row.productId] || 0) + net;
+    });
+  });
+
+  var sold = [], keys = {};
+  Object.keys(soldKey).forEach(function (k) { keys[k] = 1; });
+  Object.keys(movedKey).forEach(function (k) { keys[k] = 1; });
+  Object.keys(keys).forEach(function (k) {
+    var parts = k.split('|');
+    var byCash = soldKey[k] || 0;
+    var byStock = movedKey[k] || 0;
+    if (byCash === byStock) return;
+    var product = getProduct(parts[1]);
+    sold.push({
+      pointId: parts[0],
+      pointName: pointName ? pointName(parts[0]) : '',
+      productId: parts[1],
+      name: product ? product.name : 'Товар удалён',
+      soldInSales: byCash,
+      deducted: byStock,
+      diff: byCash - byStock
+    });
+  });
+
+  return {
+    ok: !balance.length && !sold.length,
+    from: dayKey(fromDate),
+    to: dayKey(toDate),
+    balance: balance,
+    sold: sold,
+    negative: negative
+  };
+}
+
+/**
+ * Починить найденные расхождения.
+ * 1) остаток не сходится с журналом → дописываем в журнал выравнивающую запись;
+ * 2) продано больше, чем списано → досписываем разницу (и наоборот — возвращаем).
+ */
+function stockRepair(opts, actor) {
+  opts = opts || {};
+  var audit = stockAudit(opts);
+  var fixed = 0, adjusted = 0;
+
+  audit.balance.forEach(function (item) {
+    var row = stockRow(item.pointId, item.productId);
+    if (!row) return;
+    stockAppendEntry(row, {
+      at: Date.now(),
+      delta: item.diff,
+      qtyAfter: row.qty,          // остаток не трогаем — приводим к нему журнал
+      note: 'Сверка: журнал приведён к остатку',
+      kind: 'repair',
+      productId: item.productId,
+      repairDay: dayKey(new Date()),
+      by: actor ? actor.fullName : 'Система'
+    });
+    fixed++;
+  });
+
+  audit.sold.forEach(function (item) {
+    var note = item.diff > 0
+      ? 'Сверка: досписано ' + item.diff + ' шт (продажи без списания)'
+      : 'Сверка: возвращено ' + (-item.diff) + ' шт (списано больше, чем продано)';
+    stockApply(item.pointId, item.productId, -item.diff, {
+      kind: 'sale-repair',
+      note: note,
+      repairDay: dayKey(new Date()),
+      by: actor ? actor.fullName : 'Система'
+    });
+    adjusted++;
+  });
+
+  if (fixed || adjusted) saveDB();
+  return { fixed: fixed, adjusted: adjusted, audit: audit };
+}
+
 function suppliesBetween(from, to, opts) {
   opts = opts || {};
   return DB.supplies.filter(function (s) {
@@ -1299,6 +2077,16 @@ function deletePoint(pointId) {
 
 /* ---------- Продажи ---------- */
 function createSale(data, actor) {
+  // Точка продажи — ровно та, где продавец пробил чек. Если по какой-то причине
+  // пришла чужая точка, берём его рабочую: списание обязано попасть туда же,
+  // где продажа, иначе на второй точке склад «не списывается».
+  var salePointId = data.pointId;
+  if (actor && actor.role === 'seller' && userPointIds(actor).indexOf(salePointId) === -1) {
+    salePointId = activePointId(actor);
+  }
+  if (!salePointId) salePointId = data.pointId;
+  data = Object.assign({}, data, { pointId: salePointId });
+
   var sale = {
     id: uid(),
     code: shortId(),
@@ -1320,23 +2108,18 @@ function createSale(data, actor) {
   };
   DB.sales.push(sale);
 
-  // списываем остатки там, где учёт ведётся
+  // списываем ровно столько, сколько продано, по каждой позиции чека
   sale.items.forEach(function (item) {
-    var row = stockRow(sale.pointId, item.productId);
-    if (row) {
-      row.qty = Math.max(0, row.qty - item.qty);
-      row.updatedAt = Date.now();
-      row.history = row.history || [];
-      row.history.unshift({
-        at: Date.now(),
-        delta: -item.qty,
-        qtyAfter: row.qty,
-        note: 'Продажа #' + sale.code,
-        by: actor.fullName
-      });
-      if (row.history.length > 150) row.history = row.history.slice(0, 150);
-    }
+    stockApply(sale.pointId, item.productId, -Math.abs(item.qty || 0), {
+      kind: 'sale',
+      note: 'Продажа #' + sale.code,
+      by: actor.fullName,
+      at: sale.createdAt,
+      saleId: sale.id
+    });
   });
+  sale.stockDeducted = true;
+  sale.stockRestored = false;
 
   saveDB();
   return sale;
@@ -1373,9 +2156,20 @@ function parseSaleMoment(dateStr, timeStr) {
  * и сдвигаем остатки всех последующих движений, чтобы отчёты за прошлые дни сходились.
  */
 function stockDeductAt(pointId, productId, qty, at, sale, actor) {
-  var row = stockRow(pointId, productId);
   var amount = Math.abs(qty || 0);
-  if (!row || !amount) return false;
+  if (!amount) return false;
+  var row = stockRow(pointId, productId);
+  if (!row) {
+    // Позиции на складе не было. Раньше списание просто пропускалось, и потом
+    // сверка показывала «продано 1, списано 0». Заводим позицию, чтобы
+    // списание записалось, а товар закрепился за точкой.
+    row = {
+      id: uid(), pointId: pointId, productId: productId,
+      qty: 0, baseQty: 0, updatedAt: Date.now(), history: []
+    };
+    DB.stock.push(row);
+    if (typeof ensureProductPointLink === 'function') ensureProductPointLink(productId, pointId);
+  }
   var hist = Array.isArray(row.history) ? row.history : (row.history = []);
   var delta = -amount;
 
@@ -1383,23 +2177,24 @@ function stockDeductAt(pointId, productId, qty, at, sale, actor) {
   var after = 0;
   hist.forEach(function (h) { if ((h.at || 0) >= at) after += (h.delta || 0); });
   var beforeQty = (row.qty || 0) - after;
-  var qtyAfter = Math.max(0, beforeQty - amount);
+  var qtyAfter = beforeQty - amount;   // без обрезки: минус честнее потерянной единицы
 
   hist.forEach(function (h) {
-    if ((h.at || 0) >= at) h.qtyAfter = Math.max(0, (h.qtyAfter || 0) + delta);
+    if ((h.at || 0) >= at) h.qtyAfter = (h.qtyAfter || 0) + delta;
   });
   hist.push({
     at: at,
     delta: delta,
     qtyAfter: qtyAfter,
     note: 'Продажа #' + sale.code + ' (внесена вручную)',
+    kind: 'sale',
     by: actor ? actor.fullName : '',
     saleId: sale.id
   });
   hist.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
-  if (hist.length > 150) hist = hist.slice(0, 150);
   row.history = hist;
-  row.qty = Math.max(0, (row.qty || 0) - amount);
+  stockTrimHistory(row);
+  row.qty = (row.qty || 0) - amount;
   row.updatedAt = Date.now();
   return true;
 }
@@ -1416,11 +2211,12 @@ function stockRestoreManualSale(sale) {
     var at = entry.at || sale.createdAt;
     row.history = row.history.filter(function (h) { return h !== entry; });
     row.history.forEach(function (h) {
-      if ((h.at || 0) >= at) h.qtyAfter = Math.max(0, (h.qtyAfter || 0) + amount);
+      if ((h.at || 0) >= at) h.qtyAfter = (h.qtyAfter || 0) + amount;
     });
-    row.qty = Math.max(0, (row.qty || 0) + amount);
+    row.qty = (row.qty || 0) + amount;
     row.updatedAt = Date.now();
   });
+  sale.stockRestored = true;
 }
 
 /**
@@ -1511,7 +2307,8 @@ function deleteManualSale(saleId, actor) {
   var sale = DB.sales.find(function (s) { return s.id === saleId; });
   if (!sale) return { error: 'Продажа не найдена' };
   if (!sale.manual) return { error: 'Это обычная продажа — удаляйте её на панели' };
-  if (sale.stockDeducted) stockRestoreManualSale(sale);
+  // если продажу уже отменили (товар вернулся), второй раз склад не двигаем
+  if (sale.stockDeducted && !sale.stockRestored) stockRestoreManualSale(sale);
   DB.sales = DB.sales.filter(function (s) { return s.id !== saleId; });
   if (window.POS_API && window.POS_API.markDeleted) window.POS_API.markDeleted('sales', saleId);
   saveDB();
@@ -1537,11 +2334,37 @@ function saleEditLeftMs(sale) {
 function canEditSale(user, sale) {
   if (!user || !sale) return false;
   if (sale.cancelled) return false;
-  if (user.role === 'admin') return true;                 // владелец — без ограничения по времени
+  if (user.role === 'admin' || user.role === 'dev') return true;  // владелец — без ограничения
   if (user.role !== 'seller') return false;
+  // Только своя продажа: чужой чек на своей точке править и отменять нельзя.
+  if (sale.userId !== user.id) return false;
   var allowed = userPointIds(user);
-  if (allowed.indexOf(sale.pointId) === -1) return false;  // только своя точка
+  if (allowed.indexOf(sale.pointId) === -1) return false;  // и только своя точка
   return saleEditLeftMs(sale) > 0;                         // ровно 2 суток
+}
+
+/** Что продавец вообще может видеть из продаж: только свои. */
+function canSeeSale(user, sale) {
+  if (!user || !sale) return false;
+  if (user.role === 'admin' || user.role === 'dev') return true;
+  return sale.userId === user.id;
+}
+
+/** Непрочитанные изменения/отмены — для значка на разделе «Изменения». */
+function unreadChangesCount(user) {
+  if (!user || (user.role !== 'admin' && user.role !== 'dev')) return 0;
+  var seenAt = Number((DB.settings && DB.settings.changesSeenAt) || 0);
+  return (DB.saleChanges || []).filter(function (c) { return c && (c.at || 0) > seenAt; }).length;
+}
+
+function markChangesSeen() {
+  if (!DB.settings) return;
+  var list = DB.saleChanges || [];
+  var last = list.reduce(function (m, c) { return Math.max(m, (c && c.at) || 0); }, 0);
+  if (!last || Number(DB.settings.changesSeenAt || 0) >= last) return false;
+  DB.settings.changesSeenAt = last;
+  DB.settings.updatedAt = Date.now();
+  return true;
 }
 
 function ensureSaleChanges() {
@@ -1655,6 +2478,29 @@ function updateSale(saleId, patch, actor) {
   return { ok: true, sale: sale, change: change };
 }
 
+/** Вернуть на склад товары отменённой/удалённой продажи — ровно один раз. */
+function stockRestoreSale(sale, actor, reason) {
+  var restored = [];
+  if (!sale || sale.stockRestored) return restored;
+  if (sale.stockDeducted === false) {   // ручная продажа без списания — возвращать нечего
+    sale.stockRestored = true;
+    return restored;
+  }
+  (sale.items || []).forEach(function (item) {
+    var qty = Math.abs(item.qty || 0);
+    if (!qty) return;
+    stockApply(sale.pointId, item.productId, qty, {
+      kind: 'sale-cancel',
+      note: (reason || 'Отмена продажи') + ' #' + (sale.code || ''),
+      by: actor ? actor.fullName : 'Система',
+      saleId: sale.id
+    });
+    restored.push({ name: item.name, qty: qty });
+  });
+  sale.stockRestored = true;
+  return restored;
+}
+
 /**
  * Отмена продажи: запись не удаляется, остатки возвращаются на склад.
  */
@@ -1666,27 +2512,7 @@ function cancelSale(saleId, actor) {
     return { error: actor && actor.role === 'seller' ? 'Истекло время отмены (2 суток)' : 'Нет прав на отмену продажи' };
   }
 
-  var restored = [];
-  // ручная продажа задним числом склад не двигала — возвращать нечего
-  var manualNoStock = sale.manual && !sale.stockDeducted;
-  (sale.items || []).forEach(function (item) {
-    if (manualNoStock) return;
-    var row = stockRow(sale.pointId, item.productId);
-    if (!row) return;
-    row.qty += item.qty;
-    row.updatedAt = Date.now();
-    row.history = row.history || [];
-    row.history.unshift({
-      at: Date.now(),
-      delta: item.qty,
-      qtyAfter: row.qty,
-      note: 'Отмена продажи #' + (sale.code || ''),
-      by: actor ? actor.fullName : 'Система',
-      saleId: sale.id
-    });
-    if (row.history.length > 150) row.history = row.history.slice(0, 150);
-    restored.push({ name: item.name, qty: item.qty });
-  });
+  var restored = stockRestoreSale(sale, actor, 'Отмена продажи');
 
   sale.cancelled = true;
   sale.cancelledAt = Date.now();
@@ -1716,23 +2542,8 @@ function cancelSale(saleId, actor) {
 function deleteSale(saleId, restoreStock, actor) {
   var sale = DB.sales.find(function (s) { return s.id === saleId; });
   if (!sale) return;
-  if (restoreStock) {
-    sale.items.forEach(function (item) {
-      var row = stockRow(sale.pointId, item.productId);
-      if (row) {
-        row.qty += item.qty;
-        row.updatedAt = Date.now();
-        row.history = row.history || [];
-        row.history.unshift({
-          at: Date.now(),
-          delta: item.qty,
-          qtyAfter: row.qty,
-          note: 'Отмена продажи #' + (sale.code || ''),
-          by: actor ? actor.fullName : 'Система'
-        });
-      }
-    });
-  }
+  // возврат ровно один раз: если продажа уже отменена, второй раз склад не двигаем
+  if (restoreStock) stockRestoreSale(sale, actor, 'Удаление продажи');
   DB.sales = DB.sales.filter(function (s) { return s.id !== saleId; });
   if (window.POS_API) window.POS_API.markDeleted('sales', saleId);
   saveDB();
@@ -1993,9 +2804,24 @@ function userPointIds(user) {
   return list;
 }
 
+/**
+ * Точки сотрудника. Если у продавца по какой-то причине не осталось ни одной
+ * живой точки (запись пришла пустой или точки пересоздали), он НЕ должен
+ * видеть пустой экран — показываем все точки, чтобы данные были доступны.
+ * Это только показ: назначения в базе не меняются.
+ */
 function userPoints(user) {
+  if (user && (user.role === 'admin' || user.role === 'dev')) return DB.points.slice();
   var ids = userPointIds(user);
+  // Продавец видит ТОЛЬКО назначенные ему точки. Никаких «покажем все».
   return DB.points.filter(function (p) { return ids.indexOf(p.id) !== -1; });
+}
+
+/** Продавец без назначенной точки — ему нужно назначение от администратора. */
+function sellerPointsMissing(user) {
+  if (!user || user.role !== 'seller') return false;
+  var ids = userPointIds(user);
+  return !DB.points.some(function (p) { return ids.indexOf(p.id) !== -1; });
 }
 
 function userHasPoint(user, pointId) {
@@ -2062,6 +2888,16 @@ function summarize(from, to, opts) {
   var mixedCash = 0, mixedQr = 0, mixedCount = 0;
   var byMethod = { cash: 0, qr: 0, mixed: 0 };
   var salesCountTotal = null, profitExtra = 0;
+
+  // Дни, где уже есть настоящие чеки: за такие дни агрегированную запись
+  // истории («заглушку») не считаем — иначе день складывается дважды.
+  var daysWithReal = {};
+  sales.forEach(function (s) {
+    if (!isHistoryStub(s)) daysWithReal[dayKey(s.createdAt)] = true;
+  });
+  sales = sales.filter(function (s) {
+    return !(isHistoryStub(s) && daysWithReal[dayKey(s.createdAt)]);
+  });
 
   sales.forEach(function (s) {
     revenue += s.total || 0;
@@ -2162,6 +2998,60 @@ function summarize(from, to, opts) {
     byMethod: byMethod,
     sales: sales,
     expenseList: expenses
+  };
+}
+
+/**
+ * Проверка выручки «по-честному»: сколько чеков, сколько отменено, сколько
+ * пришло из истории и совпадает ли сумма способов оплаты с итогом.
+ * Ничего не меняет — только считает.
+ */
+function revenueAudit(from, to, opts) {
+  opts = opts || {};
+  var all = DB.sales.filter(function (s) {
+    if (!s || s.createdAt < from || s.createdAt > to) return false;
+    if (opts.pointId && s.pointId !== opts.pointId) return false;
+    return true;
+  });
+  var live = all.filter(function (s) { return !s.cancelled; });
+  var cancelled = all.length - live.length;
+  var daysReal = {};
+  live.forEach(function (s) { if (!isHistoryStub(s)) daysReal[dayKey(s.createdAt)] = true; });
+  var stubs = live.filter(function (s) { return isHistoryStub(s) && !daysReal[dayKey(s.createdAt)]; });
+  var skippedStubs = live.filter(function (s) { return isHistoryStub(s) && daysReal[dayKey(s.createdAt)]; });
+  var real = live.filter(function (s) { return !isHistoryStub(s); });
+  var sumBy = function (list) { return list.reduce(function (n, s) { return n + (Number(s.total) || 0); }, 0); };
+  var counted = real.concat(stubs);
+  var cash = 0, qr = 0, mixed = 0;
+  counted.forEach(function (s) {
+    if (s.payment === 'cash') cash += Number(s.total) || 0;
+    else if (s.payment === 'qr') qr += Number(s.total) || 0;
+    else if (s.payment === 'mixed') mixed += Number(s.total) || 0;
+    else cash += Number(s.total) || 0;
+  });
+  var total = sumBy(counted);
+  var summary = summarize(from, to, opts);
+  return {
+    checks: counted.length,
+    cancelled: cancelled,
+    history: stubs.length,
+    skippedStubs: skippedStubs.length,
+    historySum: sumBy(stubs),
+    realChecks: real.length,
+    realSum: sumBy(real),
+    total: total,
+    byMethod: { cash: cash, qr: qr, mixed: mixed },
+    methodsSum: cash + qr + mixed,
+    methodsMatch: Math.abs((cash + qr + mixed) - total) < 0.01,
+    shown: summary.revenue,
+    shownMatches: Math.abs(summary.revenue - total) < 0.01,
+    diff: summary.revenue - total,
+    averageCheck: counted.length ? total / counted.length : 0,
+    duplicates: (function () {
+      var seen = {}, dup = 0;
+      counted.forEach(function (s) { if (s.id) { if (seen[s.id]) dup++; seen[s.id] = true; } });
+      return dup;
+    })()
   };
 }
 
@@ -3573,7 +4463,9 @@ function mergePointInto(fromPoint, toPoint) {
     var target = stockRow(toPoint.id, row.productId);
     if (target && target.id !== row.id) {
       target.qty += row.qty;
-      target.history = (target.history || []).concat(row.history || []).sort(function (a, b) { return b.at - a.at; }).slice(0, 150);
+      target.baseQty = (Number(target.baseQty) || 0) + (Number(row.baseQty) || 0);
+      target.history = (target.history || []).concat(row.history || []).sort(function (a, b) { return b.at - a.at; });
+      stockTrimHistory(target);
       target.updatedAt = stamp;
       drop.push(row.id);
     } else {
@@ -3615,10 +4507,27 @@ function mergePointInto(fromPoint, toPoint) {
     if (u.pointId === fromPoint.id) u.pointId = toPoint.id;
   });
   DB.points = DB.points.filter(function (p) { return p.id !== fromPoint.id; });
+  // Без этой пометки сервер вернёт слитую точку обратно при следующей синхронизации,
+  // и она снова появится в списке — уже как новая карточка.
+  if (window.POS_API && window.POS_API.markDeleted) window.POS_API.markDeleted('points', fromPoint.id);
+}
+
+/** С какой точкой приложение склеит такое название (или null, если ни с чем). */
+function legacyPointTarget(name) {
+  var key = pointNameKey(name);
+  if (!key) return null;
+  var keys = Object.keys(LEGACY_POINT_TARGETS);
+  for (var i = 0; i < keys.length; i++) {
+    if (pointNameKey(keys[i]) === key && pointNameKey(LEGACY_POINT_TARGETS[keys[i]]) !== key) {
+      return LEGACY_POINT_TARGETS[keys[i]];
+    }
+  }
+  return null;
 }
 
 function migrateLegacyPointNames() {
   var changed = 0;
+  var merged = [];
   Object.keys(LEGACY_POINT_TARGETS).forEach(function (oldName) {
     var target = LEGACY_POINT_TARGETS[oldName];
     var stale = DB.points.filter(function (p) { return pointNameKey(p.name) === pointNameKey(oldName); });
@@ -3636,8 +4545,15 @@ function migrateLegacyPointNames() {
       }
       mergePointInto(point, main);
       changed++;
+      merged.push({ from: point.name, to: main.name });
     });
   });
+  if (merged.length && typeof toast === 'function') {
+    // раньше это происходило молча: точка пропадала из списка, и было непонятно почему
+    toast('Объединены точки с одним названием: ' + merged.map(function (m) {
+      return '«' + m.from + '» → «' + m.to + '»';
+    }).join(', '), 'warn', 9000);
+  }
   if (changed) {
     DB.sales.forEach(function (sale) {
       var point = getPoint(sale.pointId);
@@ -3843,6 +4759,7 @@ function initCore() {
   cleanupLegacyDemoData();
   ensureTimestamps();
   ensureSaleChanges();
+  migrateStockLedger();
   migrateLegacyPointNames();
   migrateUnassignedProducts();
   initTheme();

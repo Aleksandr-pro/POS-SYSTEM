@@ -247,12 +247,16 @@ textarea.input { height: auto; min-height: 84px; padding: 11px 13px; resize: ver
 .delta.down { color: var(--danger-600); background: var(--danger-soft); }
 .delta.flat { color: var(--muted); background: var(--surface-3); }
 
-.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-wrap { overflow: auto; max-height: 70vh; -webkit-overflow-scrolling: touch; }
+.card-body .table-wrap { max-height: 70vh; }
 table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .tbl thead th {
   text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em;
   color: var(--muted); font-weight: 600; padding: 11px 14px; border-bottom: 1px solid var(--line);
   background: var(--surface-2); white-space: nowrap;
+  /* Шапка «прилипает» внутри своей прокрутки, а не к верху страницы:
+     иначе на планшетах и на компьютере она наезжает на первую строку. */
+  position: sticky; top: 0; z-index: 2;
 }
 .tbl thead th:first-child { border-top-left-radius: 0; }
 .tbl tbody td { padding: 12px 14px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
@@ -649,9 +653,19 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .qty-edit-hint { display: inline-flex; align-items: center; margin-left: 5px; color: var(--muted); opacity: .45; vertical-align: middle; }
 .qty-cell:hover .qty-edit-hint { opacity: 1; }
 .qty-inline { width: 92px; height: 34px; padding: 0 8px; text-align: center; font-weight: 700; }
-.stock-qty { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; }
+.stock-qty { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; display: inline-block; white-space: nowrap; }
+.stock-qty-none { font-weight: 600; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.tbl td.qty-cell { white-space: nowrap; vertical-align: middle; }
 .stock-qty.low { color: var(--warning); }
 .stock-qty.zero { color: var(--danger); }
+.stock-qty.neg { color: var(--danger); }
+.stock-qty.neg::after { content: ' ⚠'; font-size: 12px; }
+
+/* Сверка склада с кассой */
+.audit-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.audit-list li { line-height: 1.5; }
+.audit-list b { font-weight: 600; }
+
 .stock-btns { display: inline-flex; gap: 3px; }
 .history-list { display: flex; flex-direction: column; }
 .history-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-bottom: 1px dashed var(--line-soft); font-size: 12.5px; }
@@ -1264,7 +1278,7 @@ html[data-theme="dark"] .sync-pill.pending { color: #fbbf24; }
   .stat-value { font-size: 27px; }
   .stat-label { font-size: 13px; }
   .tbl { font-size: 13.5px; }
-  .tbl thead th { position: sticky; top: 68px; z-index: 3; padding: 12px 14px; }
+  .tbl thead th { position: sticky; top: 0; z-index: 2; padding: 12px 14px; }
   .tbl tbody td { padding: 11px 14px; }
   .tbl tbody tr { transition: background .12s ease; }
   .card-body .table-wrap { border-radius: 0 0 16px 16px; }

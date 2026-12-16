@@ -13,13 +13,27 @@ PROJECT="$(cd "$ROOT/.." && pwd)"
 if [ -z "${JAVA_HOME:-}" ]; then
   JAVA_HOME="$(ls -d /home/user/.cache/jdk/jdk-17* 2>/dev/null | head -1)"
 fi
-SDK="${ANDROID_SDK:-/home/user/.cache/android-sdk}"
-BT="$SDK/android-14"
-PLATFORM="$SDK/android-34/android.jar"
+# SDK берём из окружения (в CI это $ANDROID_HOME), иначе — из домашнего кэша сборки
+SDK="${ANDROID_SDK:-${ANDROID_HOME:-/home/user/.cache/android-sdk}}"
+
+# Каталог build-tools и платформы ищем сами: в разных SDK они названы по-разному
+# (android-14 против 34.0.0), а прибивать путь гвоздями — источник «не собирается».
+if [ -z "${BT:-}" ]; then
+  BT="$( (ls -d "$SDK"/android-* "$SDK"/build-tools/* 2>/dev/null || true) | sort -V | tail -1)"
+fi
+if [ -z "${PLATFORM:-}" ]; then
+  PLATFORM="$( (ls -d "$SDK"/android-*/android.jar "$SDK"/platforms/android-*/android.jar 2>/dev/null || true) | sort -V | tail -1)"
+fi
+if [ -z "${BT:-}" ] || [ -z "${PLATFORM:-}" ]; then
+  echo "Не найден Android SDK: BT='${BT:-}' PLATFORM='${PLATFORM:-}' (SDK=$SDK)" >&2
+  exit 1
+fi
 BUILD="$ROOT/build"
 OUT="$PROJECT/dist"
 MIN_SDK=23
-TARGET_SDK=34
+TARGET_SDK="${TARGET_SDK:-34}"
+VERSION_NAME="${VERSION_NAME:-3.6.40}"
+VERSION_CODE="${VERSION_CODE:-400}"
 
 export PATH="$JAVA_HOME/bin:$PATH"
 
@@ -42,20 +56,43 @@ open(path, 'w', encoding='utf-8').write(html)
 print('   index.html подготовлен для WebView')
 PY
 
+echo "== 2б. Манифест с нужной версией =="
+# В AndroidManifest.xml версия прописана руками, а aapt2 --version-code/--version-name
+# не перекрывают уже заданные атрибуты. Из-за этого новый APK выходил с тем же
+# versionCode, что и старый, и Android отказывался его устанавливать.
+python3 - "$ROOT/AndroidManifest.xml" "$BUILD/AndroidManifest.xml" "$VERSION_CODE" "$VERSION_NAME" <<'PATCH'
+import re, sys
+src, dst, code, name = sys.argv[1:5]
+xml = open(src, encoding='utf-8').read()
+xml = re.sub(r'android:versionCode="\d+"', 'android:versionCode="%s"' % code, xml, count=1)
+xml = re.sub(r'android:versionName="[^"]*"', 'android:versionName="%s"' % name, xml, count=1)
+open(dst, 'w', encoding='utf-8').write(xml)
+print('   versionCode=%s versionName=%s' % (code, name))
+PATCH
+
 echo "== 3. aapt2: компиляция ресурсов =="
 "$BT/aapt2" compile --dir "$ROOT/res" -o "$BUILD/res.zip"
 
 echo "== 4. aapt2: линковка (манифест + ресурсы + assets) =="
+# PACKAGE_SUFFIX даёт «второе» приложение рядом со старым (другой applicationId).
+# Нужно для проверки: если такая копия ставится, значит сам APK целый, а проблема
+# в конфликте с уже установленной версией.
+RENAME_ARGS=()
+if [ -n "${PACKAGE_SUFFIX:-}" ]; then
+  RENAME_ARGS=(--rename-manifest-package "kz.poskontrol.app${PACKAGE_SUFFIX}")
+  echo "   пакет: kz.poskontrol.app${PACKAGE_SUFFIX} (рядом со старым)"
+fi
 "$BT/aapt2" link \
+  "${RENAME_ARGS[@]}" \
   -o "$BUILD/base.apk" \
   -I "$PLATFORM" \
-  --manifest "$ROOT/AndroidManifest.xml" \
+  --manifest "$BUILD/AndroidManifest.xml" \
   -A "$BUILD/assets" \
   --java "$BUILD/gen" \
   --min-sdk-version $MIN_SDK \
   --target-sdk-version $TARGET_SDK \
-  --version-code 30 \
-  --version-name "3.4.12" \
+  --version-code "$VERSION_CODE" \
+  --version-name "$VERSION_NAME" \
   --auto-add-overlay \
   -v \
   "$BUILD/res.zip"
@@ -74,12 +111,32 @@ find "$BUILD/classes" -name "*.class" > "$BUILD/classes.txt"
 
 echo "== 7. Сборка APK =="
 cp "$BUILD/base.apk" "$BUILD/unsigned.apk"
-cd "$BUILD/dex"
-zip -q -X "$BUILD/unsigned.apk" classes.dex
-cd "$ROOT"
+ls -l "$BUILD/dex" || true
+if [ ! -f "$BUILD/dex/classes.dex" ]; then
+  echo "ОШИБКА: d8 не создал $BUILD/dex/classes.dex — ставить такой APK нельзя"
+  exit 1
+fi
+# Кладём dex через python: у zip на раннере это иногда проходило «молча»,
+# и в APK оставался только base.apk от aapt2 без единого класса.
+python3 - "$BUILD/unsigned.apk" "$BUILD/dex/classes.dex" <<'PYDEX'
+import sys, zipfile
+apk, dex = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(apk, 'a', zipfile.ZIP_STORED) as z:
+    if 'classes.dex' in z.namelist():
+        print('   classes.dex уже есть')
+    else:
+        z.write(dex, 'classes.dex')
+        print('   classes.dex добавлен, записей:', len(z.namelist()))
+PYDEX
 
 echo "== 8. zipalign =="
 "$BT/zipalign" -p -f 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"
+python3 - "$BUILD/aligned.apk" <<'PYCHK'
+import sys, zipfile
+names = zipfile.ZipFile(sys.argv[1]).namelist()
+assert 'classes.dex' in names, 'в aligned.apk нет classes.dex'
+print('   проверка: classes.dex на месте, записей', len(names))
+PYCHK
 
 echo "== 9. Ключ для подписи =="
 KEYSTORE="$ROOT/poskontrol.keystore"
@@ -93,7 +150,7 @@ if [ ! -f "$KEYSTORE" ]; then
 fi
 
 echo "== 10. apksigner =="
-APK_NAME="POS-Kontrol-3.4.12.apk"
+APK_NAME="${APK_NAME:-POS-Kontrol-$VERSION_NAME${PACKAGE_SUFFIX:-}.apk}"
 "$BT/apksigner" sign \
   --ks "$KEYSTORE" \
   --ks-key-alias poskontrol \
@@ -106,6 +163,13 @@ APK_NAME="POS-Kontrol-3.4.12.apk"
   "$BUILD/aligned.apk"
 
 echo "== 11. Проверка подписи =="
+python3 - "$OUT/$APK_NAME" <<'PYFINAL'
+import sys, zipfile
+names = zipfile.ZipFile(sys.argv[1]).namelist()
+if 'classes.dex' not in names:
+    sys.exit('ОШИБКА: в подписанном APK нет classes.dex')
+print('   финальная проверка: classes.dex в APK есть, записей', len(names))
+PYFINAL
 "$BT/apksigner" verify --verbose --print-certs "$OUT/$APK_NAME" | head -14
 
 echo

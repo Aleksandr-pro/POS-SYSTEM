@@ -40,9 +40,11 @@
     var cfg = api.serverConfig();
     var connected = api.isServerConfigured();
     var hasUrl = !!cfg.url;
+    var builtIn = hasUrl && api.isDefaultServer && api.isDefaultServer();
+    var label = connected ? 'Облако подключено'
+      : (builtIn ? 'Встроенный сервер' : (hasUrl ? 'Сервер указан' : 'Локальный режим'));
     return '<div class="auth-server">' +
-      '<span class="badge ' + (connected ? 'success' : 'neutral') + '">' + icon('cloud', 13) + ' ' +
-        (connected ? 'Облако подключено' : (hasUrl ? 'Сервер указан' : 'Локальный режим')) + '</span>' +
+      '<span class="badge ' + (connected ? 'success' : 'neutral') + '">' + icon('cloud', 13) + ' ' + label + '</span>' +
       '<span class="tiny muted truncate" style="flex:1;min-width:0">' +
         esc(hasUrl ? cfg.url.replace(/^https?:\/\//, '') : 'данные хранятся на этом устройстве') + '</span>' +
       '<button type="button" class="link-btn" id="srvStripBtn">' + (hasUrl ? 'Изменить' : 'Подключить сервер') + '</button>' +
@@ -60,10 +62,11 @@
         title: 'Сервер синхронизации',
         body: '<div style="display:flex;flex-direction:column;gap:12px">' +
           '<div class="field"><label for="mSrvUrl">Адрес сервера</label>' +
-            '<input class="input" id="mSrvUrl" placeholder="https://pos-kontrol.ваш-аккаунт.workers.dev" value="' + esc(cfg.url || '') + '" spellcheck="false"></div>' +
-          '<div class="hint" id="mSrvNote">Вставьте адрес Worker, опубликованного на Cloudflare. Без сервера приложение работает офлайн на этом устройстве.</div>' +
+            '<input class="input" id="mSrvUrl" placeholder="' + esc(api.defaultServerUrl || '') + '" value="' + esc(cfg.url || '') + '" spellcheck="false"></div>' +
+          '<div class="hint" id="mSrvNote">Сервер уже встроен в приложение — вводить адрес не нужно, просто войдите под своим логином. Менять его стоит только если поднимаете собственный сервер.</div>' +
           '<div class="flex gap-8 wrap">' +
             '<button type="button" class="btn btn-secondary btn-sm" id="mSrvTest">Проверить связь</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" id="mSrvDefault">Вернуть встроенный</button>' +
             '<button type="button" class="btn btn-ghost btn-sm" id="mSrvClear">Отключить</button>' +
           '</div>' +
         '</div>',
@@ -88,6 +91,12 @@
               note(err.message, 'var(--danger)');
             }
             setButtonBusy(b, false);
+          });
+          el.querySelector('#mSrvDefault').addEventListener('click', function () {
+            api.saveServerConfig({ url: api.defaultServerUrl, token: '', user: null, lastSync: 0 });
+            close();
+            toast('Используется встроенный сервер', 'success');
+            if (onChanged) onChanged();
           });
           el.querySelector('#mSrvClear').addEventListener('click', function () {
             api.serverLogout();
@@ -193,13 +202,37 @@
       }
 
       bindServerStrip(root, ctx, function () { ctx.rerender(); });
-      root.querySelector('#goRegister').addEventListener('click', function () { ctx.navigate('register'); });
+      var goRegister = root.querySelector('#goRegister');
+      if (goRegister) {
+        var holder = goRegister.parentNode;
+        if (holder) holder.classList.add('hide');
+      }
 
       form.addEventListener('submit', async function (e) {
         e.preventDefault();
         errorBox.classList.add('hide');
         var username = form.username.value;
         var password = form.password.value;
+        // Свежие сотрудники и их точки — с сервера, до проверки пароля.
+        // Иначе новый сотрудник заходит на устройство, где его записи ещё нет,
+        // и «не видит назначенные точки».
+        try {
+          var api = window.POS_API;
+          if (api && typeof api.isServerConfigured === 'function' && api.isServerConfigured() &&
+              typeof api.syncNow === 'function') {
+            btn.disabled = true;
+            await api.syncNow({ silent: true, only: ['users', 'points'], pull: true, force: true });
+          }
+          // Если на устройстве вообще нет точек или товаров (новый телефон,
+          // повреждённый кэш) — забираем полный снимок, иначе сотрудник увидит
+          // «точка не назначена» при живом назначении.
+          var needFull = !DB || !DB.points || !DB.points.length || !DB.products || !DB.products.length;
+          if (api && typeof api.isServerConfigured === 'function' && api.isServerConfigured() && needFull &&
+              typeof api.syncNow === 'function') {
+            await api.syncNow({ silent: true, full: true, pull: true, force: true });
+          }
+        } catch (err) { /* без сети — работаем с тем, что есть на устройстве */ }
+        finally { btn.disabled = false; }
         if (!username.trim() || !password) {
           showError('Введите имя пользователя и пароль');
           return;
@@ -207,19 +240,46 @@
         setButtonBusy(btn, true, 'Входим…');
         var api = window.POS_API;
         var serverUrl = api ? api.serverConfig().url : '';
+        var online = !api || api.isOnline();
 
-        if (serverUrl) {
+        if (serverUrl && !online) {
+          toast('Нет интернета — вход по локальным данным, изменения отправятся позже', 'info', 4200);
+        }
+
+        if (serverUrl && online) {
           try {
-            var serverUser = await api.serverLogin(username, password);
-            toast('Добро пожаловать, ' + serverUser.fullName.split(' ')[0] + '!', 'success');
+            var adopted = null;
+            var serverUser = await api.serverLogin(username, password, {
+              onAdopt: function (info) { adopted = info; }
+            });
+            if (adopted) {
+              // старый локальный аккаунт перенесён на сервер: логин и пароль те же
+              toast('Аккаунт перенесён на сервер — пароль прежний, данные теперь общие', 'success', 5200);
+              if (adopted.keptRole) {
+                setTimeout(function () {
+                  toast('На сервере роль: ' + roleLabel(adopted.serverRole) +
+                    ', а здесь права сохранены (' + roleLabel(adopted.local.role) +
+                    '). Назначьте роль в разделе «Пользователи», чтобы она действовала на всех устройствах',
+                    'warn', 8000);
+                }, 1200);
+              }
+            } else {
+              toast('Добро пожаловать, ' + serverUser.fullName.split(' ')[0] + '!', 'success');
+            }
             ctx.navigate(canAccess(serverUser, 'dashboard') ? 'dashboard' : 'cash');
             return;
           } catch (serverErr) {
             var networkDown = !serverErr.status;
+            if (serverErr.code === 'username-taken') {
+              toast('Логин уже занят на сервере с другим паролем — работаем на этом устройстве, попросите администратора сбросить пароль', 'warn', 6400);
+            }
             try {
               var localUser = await loginUser(username, password);
               toast(networkDown ? 'Сервер недоступен — вход выполнен по локальным данным' : 'Вход выполнен по локальным данным', 'info', 4200);
               ctx.navigate(canAccess(localUser, 'dashboard') ? 'dashboard' : 'cash');
+              if (window.POS_API && window.POS_API.ensureServerData) {
+                setTimeout(function () { window.POS_API.ensureServerData({ silent: true }); }, 400);
+              }
               return;
             } catch (localErr) {
               showError(serverErr.message || localErr.message);
@@ -234,6 +294,10 @@
           var user = await loginUser(username, password);
           toast('Добро пожаловать, ' + user.fullName.split(' ')[0] + '!', 'success');
           ctx.navigate(canAccess(user, 'dashboard') ? 'dashboard' : 'cash');
+          // сразу забираем данные с сервера — без ручной кнопки
+          if (window.POS_API && window.POS_API.ensureServerData) {
+            setTimeout(function () { window.POS_API.ensureServerData({ silent: true }); }, 400);
+          }
         } catch (err) {
           showError(err.message);
           setButtonBusy(btn, false);
@@ -249,6 +313,20 @@
 
   PAGES.register = {
     render: function (root, ctx) {
+      // Самостоятельная регистрация закрыта: сотрудников добавляет администратор.
+      root.innerHTML =
+        '<div class="auth">' + artSide() +
+          '<main class="auth-panel">' +
+            '<div class="auth-card" style="text-align:center">' +
+              '<h2 style="margin-bottom:10px">Регистрация закрыта</h2>' +
+              '<p class="muted" style="margin:0 0 18px">Новых сотрудников добавляет администратор в разделе «Сотрудники» и сразу назначает точки. Получите у него имя пользователя и пароль.</p>' +
+              '<button type="button" class="btn btn-primary btn-block" id="backToLogin">Войти</button>' +
+            '</div>' +
+          '</main>' +
+        '</div>';
+      root.querySelector('#backToLogin').addEventListener('click', function () { ctx.navigate('login'); });
+      return;
+      /* прежняя форма регистрации больше не используется */
       var hint = roleHintAfterRegister();
       root.innerHTML =
         '<div class="auth">' +
@@ -461,8 +539,9 @@
         setButtonBusy(btn, true, 'Создаём аккаунт…');
         var api = window.POS_API;
         var serverUrl = api ? api.serverConfig().url : '';
+        var online = !api || api.isOnline();
 
-        if (serverUrl) {
+        if (serverUrl && online) {
           try {
             var serverUser = await api.serverRegister({ fullName: fullName, username: username, password: password });
             toast('Аккаунт создан на сервере. Ваша роль: ' + roleLabel(serverUser.role), 'success', 4600);

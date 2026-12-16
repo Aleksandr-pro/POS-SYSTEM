@@ -9,11 +9,11 @@
  *   APP_VERSION — необязательно
  */
 
-const API_VERSION = '1.0.0';
+const API_VERSION = '1.2.0';
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;      // 30 дней
 const MAX_BODY_BYTES = 2 * 1024 * 1024;           // 2 МБ на запрос синхронизации
 const SYNC_OVERLAP_MS = 10 * 60 * 1000;           // перекрытие по времени при выборке
-const PULL_LIMIT = 1200;
+const PULL_LIMIT = 200;                    // меньше строк на запрос — меньше расход лимита D1
 
 const COLLECTIONS = ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'settings'];
 const SELLER_COLLECTIONS = ['sales', 'saleChanges', 'expenses', 'time', 'stock', 'stockChecks'];
@@ -193,6 +193,96 @@ async function findUserByUsername(env, username) {
     return JSON.parse(row.data);
   } catch (e) {
     return null;
+  }
+}
+
+/**
+ * Только количества записей по коллекциям — без имён, сумм и прочих данных.
+ * Нужно, чтобы за минуту понять, что реально лежит в базе: «на сайте видно,
+ * а в приложении пусто» — это чаще всего разные источники данных.
+ */
+async function handleStats(env) {
+  const rows = await env.DB.prepare(
+    "SELECT collection, COUNT(*) AS n, MAX(updated_at) AS last FROM records WHERE deleted_at IS NULL GROUP BY collection ORDER BY collection"
+  ).all();
+  const out = {};
+  for (const row of (rows.results || [])) {
+    out[row.collection] = { count: Number(row.n) || 0, last: Number(row.last) || 0 };
+  }
+  let deleted = 0;
+  try {
+    const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM records WHERE deleted_at IS NOT NULL").first();
+    deleted = row ? Number(row.n) : 0;
+  } catch (e) { /* ignore */ }
+  return json({ ok: true, time: nowMs(), collections: out, deleted: deleted });
+}
+
+/**
+ * Выручка по точкам за промежуток — для сверки «устройство против сервера»
+ * в разделе «Проверка».
+ *
+ * Считается по самим чекам (gross), без правок и отмен, ровно так же, как это
+ * делает приложение на устройстве. Поэтому числа сравнимы, а любая разница
+ * означает только одно: часть чеков ещё не доехала в одну из сторон.
+ *
+ * Продавец видит только свои точки, администратор и разработчик — все.
+ * Период ограничен 8 днями: это защита от тяжёлого запроса на бесплатном тарифе.
+ */
+async function handleRevenue(env, actor, url) {
+  const from = Number(url.searchParams.get('from'));
+  const to = Number(url.searchParams.get('to'));
+  if (!from || !to || !(to > from)) {
+    return json({ error: 'Нужны from и to в миллисекундах' }, 400);
+  }
+  if (to - from > 8 * 86400000) {
+    return json({ error: 'Период больше 8 дней не считаем' }, 400);
+  }
+  const amount = "COALESCE(json_extract(data,'$.total'),0)";
+  const created = "CAST(json_extract(data,'$.createdAt') AS INTEGER)";
+  try {
+    const rows = await env.DB.prepare(
+      "SELECT json_extract(data,'$.pointId') AS pointId," +
+      " COUNT(*) AS n," +
+      " SUM(" + amount + ") AS total," +
+      " SUM(CASE WHEN json_extract(data,'$.payment')='cash' THEN " + amount + " ELSE 0 END) AS cash," +
+      " SUM(CASE WHEN json_extract(data,'$.payment')='qr' THEN " + amount + " ELSE 0 END) AS qr," +
+      " SUM(CASE WHEN json_extract(data,'$.payment')='mixed' THEN " + amount + " ELSE 0 END) AS mixed," +
+      " MAX(updated_at) AS last," +
+      " MAX(" + created + ") AS newest" +
+      " FROM records WHERE collection='sales' AND deleted_at IS NULL" +
+      " AND " + created + " >= ? AND " + created + " < ?" +
+      " GROUP BY pointId"
+    ).bind(from, to).all();
+
+    const allowed = (actor && (actor.role === 'admin' || actor.role === 'dev')) ? null : userPointIdList(actor);
+    const points = {};
+    const round = function (value) { return Math.round((Number(value) || 0) * 100) / 100; };
+    for (const row of (rows.results || [])) {
+      const pointId = row.pointId || '';
+      if (allowed && allowed.indexOf(pointId) === -1) continue;
+      const key = pointId || 'none';
+      points[key] = {
+        pointId: pointId || null,
+        count: Number(row.n) || 0,
+        total: round(row.total),
+        cash: round(row.cash),
+        qr: round(row.qr),
+        mixed: round(row.mixed),
+        last: Number(row.last) || 0,
+        newest: Number(row.newest) || 0
+      };
+    }
+    return json({ ok: true, from: from, to: to, points: points, serverTime: nowMs() });
+  } catch (err) {
+    if (isQuotaError(err)) {
+      return json({
+        ok: false,
+        code: 'db-quota',
+        error: 'Дневной лимит базы исчерпан — сверка получится после 05:00 по Актобе (сброс лимита)',
+        resetAt: nextQuotaResetAt()
+      }, 503);
+    }
+    return json({ ok: false, error: 'Не удалось посчитать выручку: ' + String((err && err.message) || err) }, 500);
   }
 }
 
@@ -496,10 +586,137 @@ function sanitizeRecord(record) {
 }
 
 /**
+ * Товары, по которым у продавца есть остаток на его точках.
+ * Нужны, чтобы товар с потерянной привязкой всё равно доехал до его устройства.
+ */
+async function sellerStockScope(env, actor) {
+  const allowed = userPointIdList(actor);
+  const productIdsAtSellerPoints = {};
+  if (!allowed.length) return { productIdsAtSellerPoints };
+  try {
+    const rows = await env.DB.prepare(
+      "SELECT data FROM records WHERE collection='stock' AND deleted_at IS NULL LIMIT 2000"
+    ).all();
+    for (const row of (rows.results || [])) {
+      try {
+        const record = JSON.parse(row.data);
+        if (record && record.productId && allowed.indexOf(record.pointId) !== -1) {
+          productIdsAtSellerPoints[record.productId] = true;
+        }
+      } catch (e) { /* битую строку пропускаем */ }
+    }
+  } catch (e) { /* нет доступа — работаем как раньше */ }
+  return { productIdsAtSellerPoints };
+}
+
+/**
  * Что продавцу разрешено получать с сервера: только его точки, товары этих точек,
  * их склад и его собственные операции. Остальное не уходит на устройство вовсе.
  */
-function scopeRecordsForActor(actor, collection, list) {
+/**
+ * Индексы по времени. Без них каждый запрос синхронизации читает ВСЮ таблицу
+ * (D1 считает строки по сканированию), и бесплатный лимит 5 млн строк в день
+ * выгорает за несколько часов работы 20 устройств.
+ */
+let indexesReady = false;
+let versionsFilled = false;
+async function ensureIndexes(env) {
+  if (indexesReady || !env || !env.DB) return false;
+  try {
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_records_updated ON records(updated_at)').run();
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_records_deleted ON records(deleted_at)').run();
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_records_collection ON records(collection, updated_at)').run();
+    // Таблица версий: одна строка на коллекцию. Благодаря ей проверка
+    // «есть ли новое» читает 12 строк вместо всей базы.
+    await env.DB.prepare(
+      'CREATE TABLE IF NOT EXISTS versions (collection TEXT PRIMARY KEY, v INTEGER NOT NULL DEFAULT 0, d INTEGER NOT NULL DEFAULT 0)'
+    ).run();
+    indexesReady = true;
+    await ensureVersionsFilled(env).catch(function () { /* не критично */ });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Разовая заливка таблицы версий из самих записей.
+ * Делается один раз: пока таблица пустая. Стоит одного полного чтения
+ * и после этого больше никогда не повторяется.
+ */
+async function ensureVersionsFilled(env) {
+  if (!env || !env.DB) return false;
+  const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM versions').first();
+  if (count && Number(count.n) > 0) return true;
+  const rows = await env.DB.prepare(
+    'SELECT collection, MAX(updated_at) AS v, MAX(deleted_at) AS d FROM records GROUP BY collection'
+  ).all();
+  const list = (rows && rows.results) || [];
+  if (!list.length) return true;
+  const stmts = list.map(function (row) {
+    return env.DB.prepare(
+      'INSERT INTO versions (collection, v, d) VALUES (?,?,?) ' +
+      'ON CONFLICT(collection) DO UPDATE SET v=MAX(versions.v, excluded.v), d=MAX(versions.d, excluded.d)'
+    ).bind(String(row.collection), Number(row.v) || 0, Number(row.d) || 0);
+  });
+  await env.DB.batch(stmts);
+  versionsFilled = true;
+  return true;
+}
+
+/**
+ * Двигает версии после записи. Значения только растут (MAX), поэтому
+ * одновременные записи с разных устройств ничего не теряют.
+ */
+/** Копит максимальные отметки по коллекциям в пределах одного запроса. */
+function touchVersion(acc, collection, v, d) {
+  if (!acc || !collection) return acc;
+  const cur = acc[collection] || { v: 0, d: 0 };
+  acc[collection] = {
+    v: Math.max(cur.v || 0, Number(v) || 0),
+    d: Math.max(cur.d || 0, Number(d) || 0)
+  };
+  return acc;
+}
+
+async function bumpVersions(env, touched) {
+  if (!env || !env.DB || !touched) return false;
+  const names = Object.keys(touched);
+  if (!names.length) return false;
+  try {
+    const stmts = names.map(function (name) {
+      const item = touched[name] || {};
+      return env.DB.prepare(
+        'INSERT INTO versions (collection, v, d) VALUES (?,?,?) ' +
+        'ON CONFLICT(collection) DO UPDATE SET v=MAX(versions.v, excluded.v), d=MAX(versions.d, excluded.d)'
+      ).bind(String(name), Number(item.v) || 0, Number(item.d) || 0);
+    });
+    await env.DB.batch(stmts);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/** Ошибка лимита D1: бесплатный тариф кончился на сегодня. */
+function isQuotaError(err) {
+  const text = String((err && (err.message || err)) || '');
+  return /exceeded D1|daily row|free tier|rate limit|too many requests/i.test(text);
+}
+
+/**
+ * Когда сбросится дневной лимит D1: следующая полночь UTC (= 05:00 по Актобе).
+ * Раньше здесь вычитали 5 часов и получали 19:00 UTC — то есть момент,
+ * который уже прошёл, и приложение начинало долбить сервер впустую.
+ */
+function nextQuotaResetAt() {
+  const DAY = 86400000;
+  let next = Math.ceil(nowMs() / DAY) * DAY;
+  if (next <= nowMs()) next += DAY;
+  return next;
+}
+
+function scopeRecordsForActor(actor, collection, list, extra) {
   if (!actor || actor.role === 'admin' || actor.role === 'dev') return list;
   const allowed = userPointIdList(actor);
   const inScope = function (pointId) {
@@ -510,10 +727,14 @@ function scopeRecordsForActor(actor, collection, list) {
   if (collection === 'categories' || collection === 'settings') return list;
   if (collection === 'points') return list.filter(function (row) { return allowed.indexOf(row.id) !== -1; });
   if (collection === 'products') {
+    const stockProducts = (extra && extra.productIdsAtSellerPoints) || null;
     return list.filter(function (row) {
       const ids = Array.isArray(row.pointIds) ? row.pointIds : [];
       if (!ids.length) return true;
-      return ids.some(function (id) { return allowed.indexOf(id) !== -1; });
+      if (ids.some(function (id) { return allowed.indexOf(id) !== -1; })) return true;
+      // По товару есть остаток на точке продавца — значит он там продаётся,
+      // даже если привязка к точке потерялась. Иначе товар молча исчезал бы.
+      return !!(stockProducts && stockProducts[row.id]);
     });
   }
   if (collection === 'time') return list.filter(function (row) { return row.userId === actor.id; });
@@ -543,7 +764,336 @@ function canWrite(actor, collection, record) {
   return true;
 }
 
+/**
+ * Дешёвая проверка «есть ли что-то новое».
+ *
+ * Читает только максимумы времени из индексов — это 2 строки вместо сотен,
+ * которые тянет обычная синхронизация. Устройство сначала спрашивает пинг,
+ * и если версия не изменилась, вообще не читает таблицу.
+ */
+async function dataVersion(env) {
+  // 12 строк из таблицы версий вместо полного скана записей.
+  // Если таблицы ещё нет (первый запуск) — честно падаем на старый способ.
+  try {
+    const row = await env.DB.prepare('SELECT MAX(v) AS v, MAX(d) AS d FROM versions').first();
+    if (row) return { v: Number(row.v) || 0, d: Number(row.d) || 0 };
+  } catch (e) { /* таблицы версий ещё нет */ }
+  const legacy = await env.DB.prepare('SELECT MAX(updated_at) AS v, MAX(deleted_at) AS d FROM records').first();
+  return { v: Number(legacy && legacy.v) || 0, d: Number(legacy && legacy.d) || 0 };
+}
+
+/**
+ * Новый курсор после выборки.
+ *
+ * Частичная выборка (только справочники) курсор НЕ двигает: иначе продажи,
+ * которые ещё не приехали на устройство, оказались бы «позади» курсора и
+ * потерялись бы навсегда. Это главная ловушка частичной синхронизации.
+ */
+function cursorAfterPull(options) {
+  const since = Number(options && options.since) || 0;
+  if (options && options.partial) return since;
+  const maxUpdated = Number(options && options.maxUpdated) || 0;
+  return Math.max(0, Math.max(maxUpdated, since) - 500);
+}
+
+let devicesReady = false;
+
+/** Список устройств: кто, с какой версией и когда последний раз выходил на связь. */
+async function ensureDevicesTable(env) {
+  if (devicesReady || !env || !env.DB) return false;
+  try {
+    await env.DB.prepare(
+      'CREATE TABLE IF NOT EXISTS devices (' +
+      'id TEXT PRIMARY KEY, username TEXT, role TEXT, version TEXT, platform TEXT, ' +
+      'first_seen INTEGER, last_seen INTEGER)'
+    ).run();
+    devicesReady = true;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Отметка устройства. Нужна, чтобы администратор видел, у кого из сотрудников
+ * старая версия приложения: старые версии опрашивают сервер чаще и зря жгут лимит.
+ */
+async function noteDevice(env, actor, deviceId, version, platform) {
+  const id = String(deviceId || '').slice(0, 64);
+  if (!id || !env || !env.DB) return false;
+  try {
+    await ensureDevicesTable(env);
+    const now = nowMs();
+    await env.DB.prepare(
+      'INSERT INTO devices (id, username, role, version, platform, first_seen, last_seen) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?) ' +
+      'ON CONFLICT(id) DO UPDATE SET username = excluded.username, role = excluded.role, ' +
+      'version = excluded.version, platform = excluded.platform, last_seen = excluded.last_seen'
+    ).bind(id, actor.username || '', actor.role || '',
+      String(version || '').slice(0, 24), String(platform || '').slice(0, 40), now, now).run();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/** Хеш содержимого: одинаковые снимки не занимают место дважды. */
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest)).map(function (b) {
+    return b.toString(16).padStart(2, '0');
+  }).join('');
+}
+
+function base64ToBytes(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/** Разбирает «data:image/jpeg;base64,...» на тип и содержимое. */
+function parseDataUrl(value) {
+  const match = /^data:([^;,]+);base64,([\s\S]+)$/.exec(String(value || ''));
+  if (!match) return null;
+  return { type: match[1], base64: match[2] };
+}
+
+const PHOTO_KEY_RE = /^p:[a-f0-9]{64}$/;
+
+/**
+ * Загрузка снимка. Хранится в KV: бесплатный тариф — 1 ГБ, 1000 записей в сутки,
+ * то есть запись тратится только когда появляется новое фото.
+ * Если хранилище недоступно, приложение пришлёт снимок внутри записи, как раньше.
+ */
+// склад сюда НЕ входит: он меняется от каждой продажи и поднял бы волну
+// перечитываний на всех устройствах (это и съедало лимит D1).
+const CATALOG_SET = ['products', 'points', 'categories', 'users', 'settings', 'supplies'];
+
+/**
+ * Версия справочников (товары, точки, сотрудники, настройки) в KV.
+ *
+ * Правка справочника — событие редкое, поэтому версию обновляем только тогда,
+ * когда что-то реально изменилось. Устройство проверяет её одним чтением KV:
+ * строки D1 при этом не тратятся вообще, а изменения видны за секунды.
+ */
+async function bumpCatalogVersion(env) {
+  if (!env || !env.PHOTOS) return null;
+  try {
+    const v = String(nowMs());
+    await env.PHOTOS.put('meta:catalog', v);
+    return v;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Правка сотрудника/пароля/регистрации: двигаем и версию в D1, и KV-версию
+ * справочников — чтобы другие устройства увидели это за секунды, а не по расписанию.
+ */
+async function afterCatalogWrite(response, env) {
+  try {
+    if (response && response.status >= 200 && response.status < 300) {
+      await bumpVersions(env, { users: { v: nowMs(), d: 0 } });
+      await bumpCatalogVersion(env);
+    }
+  } catch (e) { /* версии не должны ломать сам ответ */ }
+  return response;
+}
+
+async function readCatalogVersion(env) {
+  if (!env || !env.PHOTOS) return null;
+  try {
+    return await env.PHOTOS.get('meta:catalog');
+  } catch (e) {
+    return null;
+  }
+}
+
+async function handlePhotoUpload(request, env) {
+  if (!env || !env.PHOTOS) {
+    return json({ error: 'Хранилище фото не подключено', code: 'photos-off' }, 501);
+  }
+  const body = await request.json().catch(function () { return null; });
+  const parsed = parseDataUrl(body && body.data);
+  if (!parsed) return json({ error: 'Некорректное изображение' }, 400);
+  if (parsed.base64.length > 12 * 1024 * 1024) {
+    return json({ error: 'Снимок слишком большой' }, 413);
+  }
+  try {
+    const bytes = base64ToBytes(parsed.base64);
+    const key = 'p:' + (await sha256Hex(bytes));
+    await env.PHOTOS.put(key, bytes, {
+      metadata: { type: parsed.type, size: bytes.length }
+    });
+    const origin = new URL(request.url).origin;
+    return json({ ok: true, key: key, size: bytes.length, url: origin + '/api/photos/' + key });
+  } catch (e) {
+    return json({ error: 'Не удалось сохранить снимок', code: 'photos-off', details: String((e && e.message) || e) }, 503);
+  }
+}
+
+/** Выдача снимка. Адрес неугадываемый (хеш содержимого), кешируется навсегда. */
+async function handlePhotoGet(env, key) {
+  if (!env || !env.PHOTOS) return json({ error: 'Хранилище фото не подключено' }, 501);
+  if (!PHOTO_KEY_RE.test(key)) return json({ error: 'Нет такого снимка' }, 400);
+  const stored = await env.PHOTOS.getWithMetadata(key, { type: 'arrayBuffer' });
+  if (!stored || !stored.value) return json({ error: 'Нет такого снимка' }, 404);
+  const type = (stored.metadata && stored.metadata.type) || 'image/jpeg';
+  return new Response(stored.value, {
+    headers: {
+      'Content-Type': type,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Access-Control-Allow-Origin': '*'
+    }
+  });
+}
+
+async function handleDevices(env, actor) {
+  if (!actor || (actor.role !== 'admin' && actor.role !== 'dev')) {
+    return json({ error: 'Недостаточно прав' }, 403);
+  }
+  try {
+    await ensureDevicesTable(env);
+    const rows = await env.DB.prepare(
+      'SELECT id, username, role, version, platform, first_seen, last_seen ' +
+      'FROM devices ORDER BY last_seen DESC LIMIT 60'
+    ).all();
+    const devices = (rows.results || []).map(function (r) {
+      return {
+        id: r.id,
+        username: r.username || '',
+        role: r.role || '',
+        version: r.version || '',
+        platform: r.platform || '',
+        firstSeen: Number(r.first_seen) || 0,
+        lastSeen: Number(r.last_seen) || 0
+      };
+    });
+    return json({ ok: true, devices: devices, count: devices.length });
+  } catch (e) {
+    return json({ error: String((e && e.message) || e) }, 500);
+  }
+}
+
+async function catalogVersions(env) {
+  try {
+    const rows = await env.DB.prepare('SELECT collection, v, d FROM versions').all();
+    const out = {};
+    for (const row of (rows.results || [])) {
+      out[row.collection] = { v: Number(row.v) || 0, d: Number(row.d) || 0 };
+    }
+    return out;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function handlePing(env, actor, url) {
+  await ensureIndexes(env);
+  const version = await dataVersion(env);
+  noteRows(12, 0);
+  // отметка устройства — не чаще, чем присылает клиент; ошибки не мешают пину
+  if (actor && url) {
+    const deviceId = url.searchParams.get('d');
+    if (deviceId) {
+      await noteDevice(env, actor, deviceId, url.searchParams.get('v'), url.searchParams.get('p'));
+    }
+  }
+  // версии по коллекциям: устройство видит, изменились ли справочники
+  // (товары, цены, точки) отдельно от продаж — и тянет только нужное
+  const catalogVersion = await readCatalogVersion(env);
+  const byCollection = url && url.searchParams.get('collections') !== '0'
+    ? await catalogVersions(env)
+    : null;
+  return json({ ok: true, v: version.v, d: version.d, catalog: catalogVersion, collections: byCollection, serverTime: nowMs() });
+}
+
+/* ============================ счётчик расхода ============================ */
+
+/**
+ * Приблизительный счётчик: сколько строк мы прочитали и записали за сутки (UTC).
+ * Точные цифры всегда есть в панели Cloudflare; здесь — чтобы в «Проверке»
+ * было видно «сегодня 2% лимита», а не сюрприз в 18:00.
+ * В D1 пишется не чаще раза в минуту.
+ */
+let usageReads = 0;
+let usageWrites = 0;
+let usageFlushedAt = 0;
+let usageDate = '';
+
+function usageKey(ts) {
+  const d = new Date(ts || nowMs());
+  return 'usage:' + d.toISOString().slice(0, 10);
+}
+
+function noteRows(rowsRead, rowsWritten) {
+  usageReads += Math.max(0, Number(rowsRead) || 0);
+  usageWrites += Math.max(0, Number(rowsWritten) || 0);
+}
+
+function flushUsage(env) {
+  if (!env || !env.DB) return;
+  if (usageReads + usageWrites === 0) return;
+  const now = nowMs();
+  if (now - usageFlushedAt < 60000) return;
+  const reads = usageReads;
+  const writes = usageWrites;
+  usageReads = 0;
+  usageWrites = 0;
+  usageFlushedAt = now;
+  try {
+    env.DB.batch([
+      env.DB.prepare(
+        'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING'
+      ).bind(usageKey(now), '{"r":0,"w":0}')
+    ]).catch(function () { /* not critical */ });
+    env.DB.prepare(
+      'UPDATE meta SET value = json_set(value, ' +
+      "'$.r', COALESCE(json_extract(value, '$.r'), 0) + ?, " +
+      "'$.w', COALESCE(json_extract(value, '$.w'), 0) + ?) WHERE key = ?"
+    ).bind(reads, writes, usageKey(now)).run().catch(function () { /* not critical */ });
+  } catch (e) { /* счётчик не должен мешать работе */ }
+}
+
+async function handleBudget(env) {
+  let stored = { r: 0, w: 0 };
+  try {
+    const row = await env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(usageKey()).first();
+    if (row && row.value) stored = JSON.parse(row.value) || stored;
+  } catch (e) { /* таблицы meta может не быть на старой базе */ }
+  const reads = (Number(stored.r) || 0) + usageReads;
+  const writes = (Number(stored.w) || 0) + usageWrites;
+  const dayStart = Math.floor(nowMs() / 86400000) * 86400000;
+  return json({
+    ok: true,
+    date: usageKey(),
+    reads: reads,
+    writes: writes,
+    // включено в Workers Paid (месяц) и бесплатный суточный лимит — для сравнения
+    limits: {
+      freeDailyReads: 5000000,
+      freeDailyWrites: 100000,
+      paidMonthlyReads: 25000000000,
+      paidMonthlyWrites: 50000000
+    },
+    resetAt: dayStart + 86400000,
+    note: 'Приблизительный расход по данным воркера; точные цифры — в панели Cloudflare'
+  });
+}
+
 async function handleSync(request, env, actor) {
+  await ensureIndexes(env);
   const body = await request.json().catch(function () { return null; });
   if (!body) return json({ error: 'Некорректный запрос' }, 400);
 
@@ -552,6 +1102,7 @@ async function handleSync(request, env, actor) {
   const deletions = body.deletions || {};
   const accepted = {};
   const rejected = {};
+  const versionTouches = {};
   let written = 0;
 
   const statements = [];
@@ -604,6 +1155,7 @@ async function handleSync(request, env, actor) {
       );
       accepted[collection].push(record.id);
       written++;
+      touchVersion(versionTouches, collection, Number(record.updatedAt) || 0, 0);
     }
   }
 
@@ -645,6 +1197,7 @@ async function handleSync(request, env, actor) {
         ).bind(tombstoneTime, tombstoneTime, collection, id)
       );
       accepted[collection].push(id);
+      touchVersion(versionTouches, collection, 0, tombstoneTime);
     }
   }
 
@@ -653,20 +1206,68 @@ async function handleSync(request, env, actor) {
     for (let i = 0; i < statements.length; i += 50) {
       await env.DB.batch(statements.slice(i, i + 50));
     }
+    // Версии коллекций двигаем ровно на то, что записали: без чтения базы.
+    await bumpVersions(env, versionTouches);
+  }
+
+  // Режим «только отправка»: устройство присылает своё, но ничего не забирает.
+  // Записи на лимит почти не влияют, а чтения — основной расход, поэтому
+  // частые отправки делаются именно так.
+  // справочники изменились → двигаем версию, чтобы другие устройства
+  // увидели это за секунды, не читая базу
+  const touchedCatalog = Object.keys(accepted).some(function (name) {
+    return CATALOG_SET.indexOf(name) !== -1 && (accepted[name] || []).length > 0;
+  });
+  if (touchedCatalog) await bumpCatalogVersion(env);
+
+  const pushOnly = body.mode === 'push';
+  const only = Array.isArray(body.only)
+    ? body.only.filter(function (name) { return COLLECTIONS.indexOf(name) !== -1; }).slice(0, 8)
+    : null;
+
+  if (pushOnly) {
+    if (written) {
+      await audit(env, actor, 'sync.push', null, null, request.headers.get('CF-Connecting-IP'));
+    }
+    return json({
+      ok: true,
+      serverTime: nowMs(),
+      mode: 'push',
+      cursor: since,
+      version: await dataVersion(env).catch(function () { return { v: 0, d: 0 }; }),
+      device: await noteDevice(env, actor, body.deviceId, body.appVersion, body.platform),
+      accepted: accepted,
+      rejected: rejected,
+      changes: {},
+      deletions: {},
+      hasMore: false,
+      written: written,
+      user: publicUser(actor)
+    });
   }
 
   // ---- отдаём изменения другим устройствам ----
+  // продавцу товар нужен и тогда, когда привязка к точке потерялась,
+  // но остаток на его точке есть — собираем такие товары один раз
+  // снимок остатков нужен только на полной выборке: он дорогой по лимиту D1
+  const extraScope = (actor.role === 'seller' && since === 0) ? await sellerStockScope(env, actor) : null;
   const pullSince = Math.max(0, since - SYNC_OVERLAP_MS);
-  const rows = await env.DB.prepare(
-    "SELECT collection, id, data, updated_at FROM records WHERE updated_at > ? AND deleted_at IS NULL ORDER BY updated_at LIMIT ?"
-  ).bind(pullSince, PULL_LIMIT).all();
+  const collectionFilter = (only && only.length)
+    ? ' AND collection IN (' + only.map(function () { return '?'; }).join(',') + ')'
+    : '';
+  const pullStatement = env.DB.prepare(
+    "SELECT collection, id, data, updated_at FROM records WHERE updated_at > ? AND deleted_at IS NULL" +
+    collectionFilter + " ORDER BY updated_at LIMIT ?"
+  );
+  const rows = await pullStatement.bind.apply(pullStatement, [pullSince].concat(only && only.length ? only : [], [PULL_LIMIT])).all();
+  noteRows((rows && rows.results ? rows.results.length : 0) + 12, 0);
 
   const serverChanges = {};
   let maxUpdated = since;
   for (const row of (rows.results || [])) {
     try {
       const record = JSON.parse(row.data);
-      const scoped = scopeRecordsForActor(actor, row.collection, [record])[0];
+      const scoped = scopeRecordsForActor(actor, row.collection, [record], extraScope)[0];
       if (!scoped) continue;
       if (!serverChanges[row.collection]) serverChanges[row.collection] = [];
       serverChanges[row.collection].push(scoped);
@@ -674,9 +1275,11 @@ async function handleSync(request, env, actor) {
     if (row.updated_at > maxUpdated) maxUpdated = row.updated_at;
   }
 
-  const tombRows = await env.DB.prepare(
-    "SELECT collection, id, deleted_at FROM records WHERE deleted_at > ? ORDER BY deleted_at LIMIT ?"
-  ).bind(pullSince, PULL_LIMIT).all();
+  const tombStatement = env.DB.prepare(
+    "SELECT collection, id, deleted_at FROM records WHERE deleted_at > ?" +
+    collectionFilter + " ORDER BY deleted_at LIMIT ?"
+  );
+  const tombRows = await tombStatement.bind.apply(tombStatement, [pullSince].concat(only && only.length ? only : [], [PULL_LIMIT])).all();
 
   const serverDeletions = {};
   for (const row of (tombRows.results || [])) {
@@ -693,7 +1296,14 @@ async function handleSync(request, env, actor) {
   return json({
     ok: true,
     serverTime: nowMs(),
-    cursor: Math.max(maxUpdated, nowMs() - 1000),
+    // Курсор двигаем только по реально отданным записям (с запасом 500 мс).
+    // Раньше он прыгал на nowMs()-1000, и если другое устройство успевало
+    // записать данные с чуть более старым updated_at, они больше никогда
+    // не попадали в выборку — устройства переставали видеть правки друг друга.
+    cursor: cursorAfterPull({ since: since, maxUpdated: maxUpdated, partial: !!(only && only.length) }),
+    version: await dataVersion(env).catch(function () { return { v: 0, d: 0 }; }),
+    collections: body.versions === true ? await catalogVersions(env) : null,
+    device: await noteDevice(env, actor, body.deviceId, body.appVersion, body.platform),
     accepted: accepted,
     rejected: rejected,
     changes: serverChanges,
@@ -704,22 +1314,348 @@ async function handleSync(request, env, actor) {
   });
 }
 
-async function handleBootstrap(env, actor) {
-  const rows = await env.DB.prepare(
-    'SELECT collection, data, updated_at FROM records WHERE deleted_at IS NULL ORDER BY collection, updated_at LIMIT 20000'
-  ).all();
+/**
+ * Полный снимок — постранично, по коллекциям, без OFFSET.
+ *
+ * Раньше здесь стояло `LIMIT 20000` на всю базу. Как только записей стало
+ * больше, клиент получал обрезанный снимок и (хуже) заменял им локальные
+ * коллекции — то есть старые продажи «пропадали». Теперь:
+ *   • страница за страницей по (updated_at, id) — индексный диапазон, без скана;
+ *   • клиент идёт по коллекциям до hasMore = false;
+ *   • обрезать нечем: сколько есть, столько и отдаём.
+ *
+ * GET /api/bootstrap                        → список коллекций и размер страницы
+ * GET /api/bootstrap?collection=sales&limit=500&after=…&afterId=… → страница
+ */
+async function handleBootstrap(env, actor, url) {
+  await ensureIndexes(env);
+  const params = (url && url.searchParams) || new URLSearchParams();
+  const collection = params.get('collection');
+  const limit = Math.min(1000, Math.max(50, Number(params.get('limit')) || 500));
 
-  const out = {};
+  if (!collection) {
+    return json({
+      ok: true,
+      paged: true,
+      serverTime: nowMs(),
+      limit: limit,
+      collections: COLLECTIONS.slice(),
+      user: publicUser(actor)
+    });
+  }
+  if (COLLECTIONS.indexOf(collection) === -1) {
+    return json({ error: 'Неизвестная коллекция: ' + collection }, 400);
+  }
+
+  const after = Number(params.get('after')) || 0;
+  const afterId = String(params.get('afterId') || '');
+  const extraScope = actor.role === 'seller' ? await sellerStockScope(env, actor) : null;
+
+  const where = after
+    ? 'collection = ? AND deleted_at IS NULL AND (updated_at > ? OR (updated_at = ? AND id > ?))'
+    : 'collection = ? AND deleted_at IS NULL';
+  const bind = after
+    ? [collection, after, after, afterId, limit + 1]
+    : [collection, limit + 1];
+
+  const stmt = env.DB.prepare(
+    'SELECT id, data, updated_at FROM records WHERE ' + where + ' ORDER BY updated_at, id LIMIT ?'
+  );
+  const rows = await stmt.bind.apply(stmt, bind).all();
+
+  const list = (rows && rows.results) || [];
+  const hasMore = list.length > limit;
+  const page = hasMore ? list.slice(0, limit) : list;
+  const out = [];
+  let last = null;
+
+  for (const row of page) {
+    last = row;
+    try {
+      const record = JSON.parse(row.data);
+      const scoped = scopeRecordsForActor(actor, collection, [record], extraScope)[0];
+      if (!scoped) continue;
+      out.push(scoped);
+    } catch (e) { /* битую строку пропускаем, страницу не ломаем */ }
+  }
+
+  return json({
+    ok: true,
+    collection: collection,
+    count: out.length,
+    scanned: page.length,
+    hasMore: hasMore,
+    next: last ? { after: Number(last.updated_at) || 0, afterId: String(last.id) } : null,
+    serverTime: nowMs(),
+    changes: (function () { const one = {}; one[collection] = out; return one; })()
+  });
+}
+
+/* ============================ инициализация базы ============================ */
+
+/**
+ * Разовая заливка чистой базы: схема + сотрудники.
+ *
+ * Нужна, когда нет доступа к Cloudflare API (нет токена с правом D1), но воркер
+ * уже привязан к базе. Выполняет присланный список SQL-запросов по порядку.
+ *
+ * Защита: ключ INIT_KEY из переменных воркера. Если база уже не пустая —
+ * отказывается работать (409), чтобы нельзя было перезаписать живые данные.
+ * findUserByUsername и остальные запросы к пустой базе не ломают инициализацию.
+ */
+async function handleInit(request, env) {
+  const expected = env.INIT_KEY;
+  if (!expected) return json({ error: 'Инициализация отключена: не задан INIT_KEY' }, 403);
+
+  const url = new URL(request.url);
+  const given = url.searchParams.get('key') || request.headers.get('x-init-key') || '';
+  if (!timingSafeEqual(given, expected)) return json({ error: 'Неверный ключ инициализации' }, 403);
+
+  if (!env.DB) return json({ error: 'Не подключена база D1 (binding DB)' }, 500);
+
+  const body = await request.json().catch(function () { return null; });
+  if (!body) return json({ error: 'Некорректный запрос' }, 400);
+
+  // Сброс пароля по ключу инициализации: единственный способ вернуть вход,
+  // когда админский пароль забыт, а доступа к самой базе D1 нет.
+  if (body.action === 'set-password') {
+    return handleInitSetPassword(body, env);
+  }
+  if (body.action === 'list-users') {
+    return handleInitListUsers(env);
+  }
+  if (body.action === 'create-user') {
+    return handleInitCreateUser(body, env);
+  }
+  if (body.action === 'assign-points') {
+    return handleInitAssignPoints(body, env);
+  }
+
+  if (!Array.isArray(body.statements)) {
+    return json({ error: 'Ожидается {"statements": ["SQL", …]}' }, 400);
+  }
+
+  let users = 0;
+  try { users = await countUsers(env); } catch (e) { users = 0; }
+  if (users > 0 && body.force !== true) {
+    return json({ error: 'База уже инициализирована', users: users }, 409);
+  }
+
+  const applied = [];
+  const failed = [];
+  const list = body.statements.slice(0, 500);
+
+  for (const statement of list) {
+    if (typeof statement !== 'string' || !statement.trim()) continue;
+    try {
+      await env.DB.prepare(statement).run();
+      applied.push(statement.slice(0, 60));
+    } catch (err) {
+      failed.push({ sql: statement.slice(0, 60), error: String(err && err.message || err) });
+    }
+  }
+
+  let after = -1;
+  try { after = await countUsers(env); } catch (e) { after = -1; }
+
+  return json({
+    ok: failed.length === 0,
+    applied: applied.length,
+    failed: failed,
+    users: after
+  }, failed.length ? 207 : 200);
+}
+
+
+/**
+ * Ставит пароль пользователю по ключу инициализации.
+ *
+ * Берёт ВСЕ записи с таким логином (в базе бывают дубли) — иначе вход может
+ * попасть в старую запись с другим паролем. Ровно так и вышло с owner:
+ * пароль сбрасывался на дубле.
+ */
+async function handleInitSetPassword(body, env) {
+  const username = String(body.username || '').trim();
+  const password = String(body.password || '');
+  if (!username || !password) {
+    return json({ error: 'Нужны username и password' }, 400);
+  }
+  const rows = await env.DB.prepare(
+    "SELECT id, data FROM records WHERE collection='users' AND lower(json_extract(data,'$.username'))=lower(?) AND deleted_at IS NULL"
+  ).bind(username).all();
+
+  const list = rows.results || [];
+  if (!list.length) return json({ error: 'Пользователь не найден', username: username }, 404);
+
+  const pass = await hashPassword(password, env);
+  let updated = 0;
+  const ids = [];
+  for (const row of list) {
+    let record;
+    try { record = JSON.parse(row.data); } catch (e) { continue; }
+    record.pass = pass;
+    record.updatedAt = nowMs();
+    await env.DB.prepare(
+      "UPDATE records SET data=?, updated_at=? WHERE collection='users' AND id=?"
+    ).bind(JSON.stringify(record), record.updatedAt, row.id).run();
+    updated++;
+    ids.push(row.id);
+  }
+  return json({ ok: true, username: username, records: updated, ids: ids });
+}
+
+/** Логины и роли без паролей — чтобы видеть, кто вообще есть в базе. */
+async function handleInitListUsers(env) {
+  const rows = await env.DB.prepare(
+    "SELECT id, data FROM records WHERE collection='users' AND deleted_at IS NULL ORDER BY id"
+  ).all();
+  const users = [];
   for (const row of (rows.results || [])) {
     try {
       const record = JSON.parse(row.data);
-      const scoped = scopeRecordsForActor(actor, row.collection, [record])[0];
-      if (!scoped) continue;
-      if (!out[row.collection]) out[row.collection] = [];
-      out[row.collection].push(scoped);
+      users.push({
+        id: row.id,
+        username: record.username,
+        role: record.role,
+        fullName: record.fullName,
+        pointId: record.pointId || null,
+        pointIds: record.pointIds || []
+      });
     } catch (e) { /* ignore */ }
   }
-  return json({ ok: true, serverTime: nowMs(), cursor: nowMs(), changes: out, user: publicUser(actor) });
+  return json({ ok: true, count: users.length, users: users });
+}
+
+
+/**
+ * Создаёт пользователя по ключу инициализации.
+ *
+ * Нужно, чтобы завести админа в базе, где его нет, не имея доступа к D1.
+ * Если такой логин уже есть — 409, ничего не перезаписываем.
+ */
+async function handleInitCreateUser(body, env) {
+  const username = String(body.username || '').trim();
+  const password = String(body.password || '');
+  if (!username || !password) return json({ error: 'Нужны username и password' }, 400);
+  // здесь порог ниже, чем в приложении: у части сотрудников пароль короче шести
+  // символов (например, owner/owner), и админ должен иметь возможность их завести
+  if (password.length < 4) return json({ error: 'Пароль — минимум 4 символа' }, 400);
+
+  const role = USER_ROLES.indexOf(body.role) !== -1 ? body.role : 'admin';
+  const existing = await findUserByUsername(env, username);
+  if (existing) return json({ error: 'Такой логин уже есть', username: username, id: existing.id }, 409);
+
+  const pointIds = Array.isArray(body.pointIds) ? body.pointIds.filter(Boolean) : [];
+  const now = nowMs();
+  const record = {
+    id: 'user-init-' + Math.random().toString(36).slice(2, 10),
+    fullName: String(body.fullName || username),
+    username: username,
+    pass: await hashPassword(password, env),
+    role: role,
+    pointId: pointIds[0] || null,
+    pointIds: pointIds,
+    workStart: '',
+    workEnd: '',
+    createdAt: now,
+    updatedAt: now
+  };
+
+  await env.DB.prepare(
+    'INSERT INTO records (collection, id, data, updated_at, deleted_at) VALUES (?, ?, ?, ?, NULL)'
+  ).bind('users', record.id, JSON.stringify(record), now).run();
+
+  return json({ ok: true, id: record.id, username: username, role: role, pointIds: pointIds });
+}
+
+
+/** Нормализованное ФИО для сопоставления: регистр, ё, лишние знаки. */
+function normalizePersonName(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[^a-zа-я0-9 ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Переносит точки продаж на заготовки аккаунтов (логин = пароль).
+ *
+ * В базе после переезда живут два набора: настоящие аккаунты с точками и
+ * заготовки без точек. Продавцу нужны заготовки — значит точки надо взять у
+ * однофамильца из настоящих. Сопоставляем по ФИО; если имя записано иначе,
+ * человек попадёт в отчёт как «без пары», и его точку назначат руками.
+ *
+ * body: { usernames: [...], apply: true|false }
+ */
+async function handleInitAssignPoints(body, env) {
+  const usernames = Array.isArray(body.usernames) ? body.usernames.map((u) => String(u).toLowerCase()) : [];
+  if (!usernames.length) return json({ error: 'Нужен список логинов заготовок (usernames)' }, 400);
+
+  const rows = await env.DB.prepare(
+    "SELECT id, data FROM records WHERE collection='users' AND deleted_at IS NULL"
+  ).all();
+  const records = [];
+  for (const row of (rows.results || [])) {
+    try {
+      const record = JSON.parse(row.data);
+      record._id = row.id;
+      records.push(record);
+    } catch (e) { /* ignore */ }
+  }
+
+  const isSeed = (record) => usernames.indexOf(String(record.username || '').toLowerCase()) !== -1;
+  const pointList = (record) => (Array.isArray(record.pointIds) ? record.pointIds.filter(Boolean) : (record.pointId ? [record.pointId] : []));
+
+  const sources = {};
+  for (const record of records) {
+    if (isSeed(record)) continue;
+    const list = pointList(record);
+    if (!list.length) continue;
+    const key = normalizePersonName(record.fullName);
+    if (!key) continue;
+    if (!sources[key] || pointList(sources[key]).length < list.length) sources[key] = record;
+  }
+
+  const plan = [];
+  const unmatched = [];
+  const already = [];
+  for (const record of records) {
+    if (!isSeed(record)) continue;
+    const list = pointList(record);
+    if (list.length) { already.push({ username: record.username, pointIds: list }); continue; }
+    const source = sources[normalizePersonName(record.fullName)];
+    if (!source) { unmatched.push({ username: record.username, fullName: record.fullName }); continue; }
+    plan.push({
+      username: record.username,
+      fullName: record.fullName,
+      from: source.username,
+      pointIds: pointList(source)
+    });
+  }
+
+  let applied = 0;
+  if (body.apply === true) {
+    const now = nowMs();
+    for (const item of plan) {
+      for (const record of records) {
+        if (String(record.username || '').toLowerCase() !== String(item.username).toLowerCase()) continue;
+        const recordId = record._id;
+        const next = Object.assign({}, record);
+        delete next._id;
+        next.pointId = item.pointIds[0] || null;
+        next.pointIds = item.pointIds;
+        next.updatedAt = now;
+        await env.DB.prepare(
+          "UPDATE records SET data=?, updated_at=? WHERE collection='users' AND id=?"
+        ).bind(JSON.stringify(next), now, recordId).run();
+        applied++;
+      }
+    }
+  }
+
+  return json({ ok: true, applied: applied, planned: plan.length, plan: plan, alreadyHavePoints: already.length, unmatched: unmatched });
 }
 
 /* ============================ роутер ============================ */
@@ -734,19 +1670,31 @@ async function route(request, env) {
   }
 
   if (path === '/' || path === '/api/health') {
-    let users = 0;
-    try { users = await countUsers(env); } catch (e) { users = -1; }
+    let users = -1;
+    let dbError = null;
+    if (env.DB) {
+      try { users = await countUsers(env); } catch (e) { users = -1; dbError = String(e && e.message || e); }
+    }
     return json({
-      ok: true,
+      ok: !!env.DB && users >= 0,
       app: 'POS Контроль API',
       version: API_VERSION,
       time: nowMs(),
       users: users,
-      hasSecret: !!env.JWT_SECRET
+      hasSecret: !!env.JWT_SECRET,
+      db: !!env.DB,
+      dbBinding: env.DB ? (env._boundAs || 'DB') : null,
+      dbError: dbError,
+      features: ['init', 'db-alias', 'health', 'revenue', 'versions', 'paged-bootstrap', 'budget'],
+      photos: !!env.PHOTOS,
+      bindings: Object.keys(env).filter(function (k) { return k === k.toUpperCase() && k.length <= 12; })
     });
   }
 
-  if (path === '/api/register' && method === 'POST') return handleRegister(request, env);
+  if (path === '/api/init' && (method === 'POST' || method === 'GET')) return handleInit(request, env);
+  if (path === '/api/stats' && method === 'GET') return handleStats(env);
+
+  if (path === '/api/register' && method === 'POST') return afterCatalogWrite(await handleRegister(request, env), env);
   if (path === '/api/login' && method === 'POST') return handleLogin(request, env);
 
   const auth = await authenticate(request, env);
@@ -756,33 +1704,122 @@ async function route(request, env) {
   if (path === '/api/me' && method === 'GET') {
     return json({ ok: true, user: publicUser(actor) });
   }
+  if (path === '/api/ping' && method === 'GET') return handlePing(env, actor, url);
+  if (path === '/api/budget' && method === 'GET') return handleBudget(env);
+  if (path === '/api/revenue' && method === 'GET') return handleRevenue(env, actor, url);
+  if (path === '/api/devices' && method === 'GET') return handleDevices(env, actor);
+  if (path === '/api/photos' && method === 'POST') return handlePhotoUpload(request, env);
   if (path === '/api/sync' && method === 'POST') return handleSync(request, env, actor);
-  if (path === '/api/bootstrap' && method === 'GET') return handleBootstrap(env, actor);
-  if (path === '/api/password' && method === 'POST') return handleChangePassword(request, env, actor);
-  if (path === '/api/users/password' && method === 'POST') return handleResetPassword(request, env, actor);
-  if (path === '/api/users' && method === 'POST') return handleCreateUser(request, env, actor);
-  if (path === '/api/users/update' && method === 'POST') return handleUpdateUser(request, env, actor);
+  if (path === '/api/bootstrap' && method === 'GET') return handleBootstrap(env, actor, url);
+  if (path === '/api/password' && method === 'POST') return afterCatalogWrite(await handleChangePassword(request, env, actor), env);
+  if (path === '/api/users/password' && method === 'POST') return afterCatalogWrite(await handleResetPassword(request, env, actor), env);
+  if (path === '/api/users' && method === 'POST') return afterCatalogWrite(await handleCreateUser(request, env, actor), env);
+  if (path === '/api/users/update' && method === 'POST') return afterCatalogWrite(await handleUpdateUser(request, env, actor), env);
 
   return json({ error: 'Метод не найден: ' + method + ' ' + path }, 404);
+}
+
+/**
+ * Имя привязки D1 может быть разным: в конфиге это DB, а в панели Cloudflare
+ * привязку часто называют POS_BASE — берём ту, которая есть.
+ */
+const DB_BINDINGS = ['DB', 'POS_BASE', 'DATABASE', 'D1'];
+
+function normalizeEnv(env) {
+  if (!env || env.DB) return env;
+  for (const name of DB_BINDINGS) {
+    if (env[name]) {
+      const patched = Object.create(env);
+      patched.DB = env[name];
+      patched._boundAs = name;
+      return patched;
+    }
+  }
+  return env;
 }
 
 export default {
   async fetch(request, env) {
     try {
-      if (!env.DB) return withCors(json({ error: 'Не подключена база D1 (binding DB)' }, 500), request);
+      env = normalizeEnv(env);
+
+      // /api/health отвечает всегда: по нему видно, доехал ли код и есть ли база
+      const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
+      if (!env.DB && path !== '/' && path !== '/api/health') {
+        return withCors(json({
+          error: 'Не подключена база D1 (binding DB)',
+          hint: 'Добавьте привязку D1 (DB или POS_BASE) в настройках воркера или в wrangler.toml'
+        }, 500), request);
+      }
       if (!env.JWT_SECRET) return withCors(json({ error: 'Не задан секрет JWT_SECRET' }, 500), request);
+
+      // Версия справочников: одно чтение KV, база не участвует.
+      // По ней устройства узнают о новых сотрудниках и привязках за секунды.
+      if (path === '/api/catalog-version' && request.method === 'GET') {
+        const auth = request.headers.get('Authorization') || '';
+        const token = auth.replace(/^Bearer\s+/i, '');
+        const payload = token ? await verifyToken(token, env.JWT_SECRET) : null;
+        if (!payload) return withCors(json({ error: 'Требуется авторизация' }, 401), request);
+        return withCors(json({ ok: true, v: await readCatalogVersion(env) }), request);
+      }
+
+      // Снимок открывается по прямой ссылке — в том числе тегом <img>, который
+      // не умеет присылать токен. Адрес — хеш содержимого, то есть неугадываемый.
+      if (path.indexOf('/api/photos/') === 0 && request.method === 'GET') {
+        return withCors(await handlePhotoGet(env, path.slice('/api/photos/'.length)), request);
+      }
 
       const contentLength = Number(request.headers.get('content-length') || 0);
       if (contentLength > MAX_BODY_BYTES) {
         return withCors(json({ error: 'Слишком большой запрос' }, 413), request);
       }
 
+      // Пинг — самый частый запрос. Правки редкие, поэтому ответ на 15 секунд
+      // кладём в кэш Cloudflare: десятки устройств получают его без чтения D1.
+      // ?fresh=1 — принудительно мимо кэша (кнопка «Обновить данные»).
+      const pingUrl = new URL(request.url);
+      const canCachePing = path === '/api/ping' && request.method === 'GET' &&
+        !pingUrl.searchParams.get('d') && !pingUrl.searchParams.get('fresh');
+      if (canCachePing) {
+        try {
+          const cache = caches.default;
+          const key = new Request('https://ping-cache.internal/ping?v=1', { method: 'GET' });
+          const hit = await cache.match(key);
+          if (hit) return withCors(hit, request);
+          const fresh = await route(request, env);
+          if (fresh.status === 200) {
+            const body = await fresh.text();
+            const headers = {
+              'content-type': 'application/json; charset=utf-8',
+              'cache-control': 'public, max-age=15'
+            };
+            await cache.put(key, new Response(body, { status: 200, headers: headers }));
+            return withCors(new Response(body, { status: 200, headers: headers }), request);
+          }
+          return withCors(fresh, request);
+        } catch (e) {
+          // кэша нет (локальный запуск) — обычный путь
+        }
+      }
+
       const response = await route(request, env);
+      flushUsage(env);
       return withCors(response, request);
     } catch (err) {
+      const details = err && err.message ? String(err.message) : String(err);
+      if (isQuotaError(err)) {
+        // бесплатный лимит D1 на сегодня кончился — это не поломка, а ожидание
+        return withCors(json({
+          ok: false,
+          code: 'db-quota',
+          error: 'Дневной лимит базы исчерпан — данные обновятся после 05:00 по Актобе (полночь UTC)',
+          details: details,
+          resetAt: nextQuotaResetAt()
+        }, 503), request);
+      }
       return withCors(json({
         error: 'Внутренняя ошибка сервера',
-        details: err && err.message ? String(err.message) : String(err)
+        details: details
       }, 500), request);
     }
   }

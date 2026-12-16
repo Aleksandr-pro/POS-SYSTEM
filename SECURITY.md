@@ -8,12 +8,12 @@
 
 | Что | Где в репозитории | Комментарий |
 |---|---|---|
-| `JWT_SECRET` (секрет Worker, подписывает токены входа) | `docs/cloudflare/ДАННЫЕ-ДЛЯ-CLOUDFLARE.md`, `docs/cloudflare/ШАГИ-CLOUDFLARE.md`; оригинал также в Cloudflare → Workers → `pos-kontrol-api` → Settings → Variables and Secrets | ⚠️ Менять нельзя без перерегистрации: пароли сотрудников хэшируются с его участием |
+| `JWT_SECRET` (секрет Worker, подписывает токены входа) | `docs/cloudflare/ДАННЫЕ-ДЛЯ-CLOUDFLARE.md`, `docs/cloudflare/ШАГИ-CLOUDFLARE.md`; оригинал также в Cloudflare → Workers → `pos-system` → Settings → Variables and Secrets | ⚠️ Менять нельзя без перерегистрации: пароли сотрудников хэшируются с его участием |
 | Логины и пароли 33 сотрудников | `docs/team/сотрудники-логины.csv`, `docs/team/Сотрудники-инструкция.md` (таблица), `data/from-old-system/csv-and-screenshots/пользователи (1).csv` | Пароль = логин — так было в старой системе, перенесено как есть |
 | Логины + PBKDF2-хэши паролей для импорта в D1 | `db/Сотрудники-в-базу.sql`, `db/cloudflare-users.sql` | Готовые SQL: вставить в консоль D1 → 33 сотрудника |
 | Ключ подписи APK `poskontrol.keystore` | `app/android-build/poskontrol.keystore` | Без него нельзя выпустить обновление APK поверх установленного |
 | Пароль ключа подписи (`poskontrol2026`, alias `poskontrol`) | `app/android-build/build_apk.sh`, `app/README.md`, `app/docs/APK.md` | Нужен при каждой пересборке APK |
-| Адрес и параметры сервера | `docs/cloudflare/` | `https://pos-kontrol-api.my-tt-accaunt235.workers.dev`, база `poskontrol`, привязка `DB` |
+| Адрес и параметры сервера | `docs/cloudflare/` | `https://pos-system.my-tt-accaunt235.workers.dev`, база `poskontrol`, привязка `DB` |
 | Данные старой системы (продажи, склад, товары) | `data/from-old-system/` | Выгрузки для сверки и импорта |
 
 ## Практические следствия

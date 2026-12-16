@@ -1,0 +1,126 @@
+# ============================================================================
+# Проверка сервера «снаружи» — запускается вручную из вкладки Actions.
+#
+# Нужна, чтобы видеть состояние сервера, не заходя в панель Cloudflare:
+#   - /api/health: отвечает ли воркер, сколько сотрудников в базе;
+#   - вход продавца (alina/alina) и владельца (owner/owner);
+#   - сколько записей о сотрудниках и точках реально лежит в базе.
+#
+# Отчёт кладётся в ветку server-status (файл status.json), чтобы его можно было
+# прочитать без панели Cloudflare. Токены в отчёт не попадают — только коды
+# ответов, роли и количество записей.
+# ============================================================================
+name: "Проверка сервера"
+
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: 'Адрес сайта (проверяется прокси /api/health)'
+        type: string
+        default: 'https://pos-kontrol.vercel.app'
+      url:
+        description: 'Адрес сервера'
+        type: string
+        default: 'https://pos-system.my-tt-accaunt235.workers.dev'
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Здоровье сервера
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          echo "Сервер: $URL"
+          CODE="$(curl -s -o /tmp/health.json -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors "$URL/api/health" || echo 000)"
+          echo "HTTP $CODE"
+          cat /tmp/health.json 2>/dev/null || true
+          echo ""
+          {
+            echo '{'
+            echo '  "checkedAt": "'"$(date -u +%FT%TZ)"'",'
+            echo '  "url": "'"$URL"'",'
+            echo '  "healthHttp": '"$CODE"','
+            echo '  "health": '"$(cat /tmp/health.json 2>/dev/null || echo null)"
+            echo '}'
+          } > /tmp/status.json
+          cat /tmp/status.json
+
+      - name: Вход продавца и владельца
+        run: |
+          URL="${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+          ALINA_CODE="$(curl -s -o /tmp/l_alina.json -w '%{http_code}' -X POST "$URL/api/login" -H 'content-type: application/json' -d '{"username":"alina","password":"alina"}' || echo 000)"
+          OWNER_CODE="$(curl -s -o /tmp/l_owner.json -w '%{http_code}' -X POST "$URL/api/login" -H 'content-type: application/json' -d '{"username":"owner","password":"owner"}' || echo 000)"
+          echo "вход alina: HTTP $ALINA_CODE"
+          echo "вход owner: HTTP $OWNER_CODE"
+
+          ALINA_ERROR="$(jq -r '.error // ""' /tmp/l_alina.json 2>/dev/null || echo '')"
+          OWNER_ERROR="$(jq -r '.error // ""' /tmp/l_owner.json 2>/dev/null || echo '')"
+          OWNER_ROLE="$(jq -r '.user.role // ""' /tmp/l_owner.json 2>/dev/null || echo '')"
+
+          python3 - "$ALINA_CODE" "$OWNER_CODE" "$ALINA_ERROR" "$OWNER_ERROR" "$OWNER_ROLE" <<'PY'
+          import json
+          import sys
+
+          alina_code, owner_code, alina_error, owner_error, owner_role = sys.argv[1:6]
+          with open('/tmp/status.json', encoding='utf-8') as handle:
+              status = json.load(handle)
+          status['loginAlinaHttp'] = int(alina_code) if alina_code.isdigit() else alina_code
+          status['loginOwnerHttp'] = int(owner_code) if owner_code.isdigit() else owner_code
+          status['alinaError'] = alina_error
+          status['ownerError'] = owner_error
+          status['ownerRole'] = owner_role
+          with open('/tmp/status.json', 'w', encoding='utf-8') as handle:
+              json.dump(status, handle, ensure_ascii=False, indent=2)
+          print(json.dumps(status, ensure_ascii=False, indent=2))
+          PY
+
+          if [ "$OWNER_CODE" = "200" ]; then
+            jq -r '.token // empty' /tmp/l_owner.json > /tmp/token.txt
+          elif [ "$ALINA_CODE" = "200" ]; then
+            jq -r '.token // empty' /tmp/l_alina.json > /tmp/token.txt
+          else
+            : > /tmp/token.txt
+          fi
+
+      - name: Логины сотрудников и состав базы
+        run: python3 scripts/check-logins.py "${{ inputs.url || 'https://pos-system.my-tt-accaunt235.workers.dev' }}"
+
+
+      - name: Сайт и прокси на домене
+        run: |
+          SITE="${{ inputs.site || 'https://pos-kontrol.vercel.app' }}"
+          CODE="$(curl -s -o /tmp/site.json -w '%{http_code}' --retry 3 --retry-all-errors "$SITE/api/health" || echo 000)"
+          echo "прокси $SITE/api/health: HTTP $CODE"
+          cat /tmp/site.json 2>/dev/null || true
+          echo ""
+          SW_CODE="$(curl -s -o /tmp/sw.js -w '%{http_code}' "$SITE/sw.js" || echo 000)"
+          echo "версия кэша на сайте: $(head -c 200 /tmp/sw.js 2>/dev/null | grep -o "pos-kontrol-v[0-9.]*" | head -1) (HTTP $SW_CODE)"
+
+      - name: Отчёт
+        if: always()
+        run: python3 scripts/check-report.py json || echo '{"note":"нет отчёта"}' > /tmp/report.json
+
+      - name: Опубликовать отчёт
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/publish-status.sh /tmp/report.json status.json
+
+      - name: Сводка прогона
+        if: always()
+        run: |
+          python3 scripts/check-report.py summary > /tmp/summary.md || true
+          cat /tmp/summary.md
+          cat /tmp/summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true

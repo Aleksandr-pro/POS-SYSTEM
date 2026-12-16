@@ -4,13 +4,87 @@
 (function () {
   'use strict';
   var PAGES = window.PAGES = window.PAGES || {};
-  var pageState = { pointId: null, search: '', periodFrom: null, periodTo: null };
+  var MONTHS_RU = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+  function salesYearOptions(current) {
+    var y = new Date().getFullYear();
+    var out = '';
+    for (var i = 0; i <= 5; i++) {
+      var v = String(y - i);
+      out += '<option value="' + v + '"' + (String(current) === v ? ' selected' : '') + '>' + v + '</option>';
+    }
+    return out;
+  }
+  var pageState = { pointId: null, search: '', periodFrom: null, periodTo: null, salesPeriod: 'day', salesDay: null, salesMonth: null, salesYear: null, salesFrom: null, salesTo: null };
+
+  /** Когда данные последний раз забирались с сервера — сверка считается по ним. */
+  function freshnessLabel() {
+    var api = window.POS_API;
+    if (!api) return 'этом устройстве';
+    var st = api.syncStatus();
+    if (!st.configured || !st.lastPullAt) return 'этом устройстве';
+    var time = fmtTime(st.lastPullAt);
+    if (st.serverHasNew && (st.serverHasNew.catalog || st.serverHasNew.data)) {
+      return time + ' (на сервере есть новее — нажмите «Обновить данные»)';
+    }
+    return time;
+  }
+
+  /** Период, выбранный в «Продажах на точке» — по нему считаем и склад. */
+  function stockPeriod() {
+    // Никакая дата из настроек не должна ронять таблицу склада:
+    // при любой ошибке показываем «сегодня» — цифры всё равно будут верные.
+    try {
+      return computeStockPeriod();
+    } catch (e) {
+      try { if (window.PosSafety && window.PosSafety.record) window.PosSafety.record('block', 'склад · период: ' + (e && e.message)); } catch (e2) { /* ignore */ }
+      var today = new Date();
+      return { from: startOfDay(today), to: endOfDay(today), label: 'сегодня' };
+    }
+  }
+
+  function computeStockPeriod() {
+    var period = pageState.salesPeriod || 'day';
+    var now = new Date();
+    var todayKey = dayKey(now);
+    if (!pageState.salesDay) pageState.salesDay = todayKey;
+    if (!pageState.salesMonth) pageState.salesMonth = todayKey.slice(0, 7);
+    if (!pageState.salesYear) pageState.salesYear = String(now.getFullYear());
+    if (period === 'month') {
+      var mp = pageState.salesMonth.split('-');
+      return { from: new Date(Number(mp[0]), Number(mp[1]) - 1, 1).getTime(),
+        to: endOfDay(new Date(Number(mp[0]), Number(mp[1]), 0)), label: MONTHS_RU[Number(mp[1]) - 1] + ' ' + mp[0] };
+    }
+    if (period === 'year') {
+      var y = Number(pageState.salesYear);
+      return { from: new Date(y, 0, 1).getTime(), to: endOfDay(new Date(y, 11, 31)), label: y + ' год' };
+    }
+    if (period === 'period') {
+      var f = parseDayKey(pageState.salesFrom || dayKey(addDays(now, -29))) || now;
+      var t = parseDayKey(pageState.salesTo || todayKey) || now;
+      return { from: startOfDay(f), to: endOfDay(t), label: fmtDate(f) + ' — ' + fmtDate(t) };
+    }
+    var d = parseDayKey(pageState.salesDay) || now;
+    return { from: startOfDay(d), to: endOfDay(d), label: pageState.salesDay === todayKey ? 'сегодня' : fmtDate(d) };
+  }
 
   function stockData(pointId) {
-    return productsForPoint(pointId).map(function (product) {
+    var list = productsForPoint(pointId).map(function (product) {
       var row = stockRow(pointId, product.id);
       return { product: product, row: row };
-    }).sort(function (a, b) { return a.product.name.localeCompare(b.product.name, 'ru'); });
+    });
+    // Продажа могла уйти на точку, к которой товар не привязан в каталоге, —
+    // тогда строка склада всё равно существует, и её обязательно показываем:
+    // иначе «продали, а на складе не списалось» выглядит как потеря данных.
+    var seen = {};
+    list.forEach(function (x) { seen[x.product.id] = true; });
+    (DB.stock || []).forEach(function (row) {
+      if (!row || row.pointId !== pointId || !row.productId || seen[row.productId]) return;
+      var product = getProduct(row.productId);
+      if (!product) return;
+      seen[row.productId] = true;
+      list.push({ product: product, row: row });
+    });
+    return list.sort(function (a, b) { return String(a.product.name || '').localeCompare(String(b.product.name || ''), 'ru'); });
   }
 
   function stats(pointId) {
@@ -216,7 +290,7 @@
     var points = user.role === 'seller' ? userPoints(user) : DB.points;
     if (!points.length) { toast('Сначала создайте точку продаж', 'warn'); return; }
     var pointId = args.pointId || points[0].id;
-    var products = productsForPoint(pointId).slice().sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); });
+    var products = productsForPoint(pointId).slice().sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'ru'); });
     if (!products.length) { toast('Сначала добавьте товары в каталог', 'warn'); return; }
 
     var rows = [{ productId: products[0].id, qty: '' }];
@@ -298,7 +372,7 @@
         var pointSel = el.querySelector('#supPoint');
         if (pointSel) pointSel.addEventListener('change', function () {
           pointId = pointSel.value;
-          products = productsForPoint(pointId).slice().sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); });
+          products = productsForPoint(pointId).slice().sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'ru'); });
           rows = [{ productId: products[0].id, qty: '' }];
           paint();
         });
@@ -387,11 +461,10 @@
       var data = stockData(pointId);
       var s = stats(pointId);
       var points = user.role === 'seller' ? userPoints(user) : DB.points;
-      var supplyMonth = supplyTotals(suppliesBetween(startOfDay(addDays(new Date(), -29)), Date.now(), { pointId: pointId }));
+      var supplyMonth = null; // считается ниже, за выбранный период
       var supplyRecent = DB.supplies.filter(function (x) { return x.pointId === pointId; })
         .sort(function (a, b) { return b.createdAt - a.createdAt; });
-      var soldMonth = salesBetween(startOfDay(addDays(new Date(), -29)), Date.now(), { pointId: pointId })
-        .reduce(function (n, sale) { return n + (sale.items || []).reduce(function (m, it) { return m + (it.qty || 0); }, 0); }, 0);
+      var soldMonth = 0; // считается ниже, за выбранный период
 
       if (!data.length) {
         container.innerHTML =
@@ -402,10 +475,20 @@
         return;
       }
 
+      var periodInfo = stockPeriod();
       var rowsHtml = data.map(function (item) {
         var p = item.product, row = item.row;
         var qty = row ? row.qty : null;
-        var qtyCls = qty === null ? '' : (qty === 0 ? 'zero' : (qty <= 5 ? 'low' : ''));
+        var soldInPeriod = 0, supplyInPeriod = 0, netInPeriod = 0;
+        ((row && row.history) || []).forEach(function (h) {
+          var at = (h && h.at) || 0;
+          if (at < periodInfo.from || at > periodInfo.to) return;
+          var d = Number(h.delta) || 0;
+          netInPeriod += d;
+          if (d < 0) soldInPeriod += -d; else supplyInPeriod += d;
+        });
+        var startQty = qty === null ? null : qty - netInPeriod;
+        var qtyCls = qty === null ? '' : (qty < 0 ? 'neg' : (qty === 0 ? 'zero' : (qty <= 5 ? 'low' : '')));
         return '<tr data-stock-row data-name="' + esc(p.name.toLowerCase()) + '" data-cat="' + esc(categoryName(p.categoryId).toLowerCase()) + '">' +
           '<td><div class="user-cell">' +
             '<div class="thumb" style="width:36px;height:36px;border-radius:9px;overflow:hidden;flex:0 0 auto;background:' + productGradient(p.name) + ';display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700">' +
@@ -414,8 +497,11 @@
             '<div style="min-width:0"><div class="nm truncate">' + esc(p.name) + '</div><div class="un">' + esc(categoryName(p.categoryId)) + ' · ' + fmtMoney(p.price) + '</div></div>' +
           '</div></td>' +
           '<td' + (user.role === 'admin' ? ' data-qty="' + p.id + '" class="qty-cell" title="Нажмите, чтобы изменить остаток"' : '') + '>' +
-            '<span class="stock-qty ' + qtyCls + '">' + (qty === null ? '<span class="badge neutral">не учтён</span>' : qty + ' шт') + '</span>' +
+            '<span class="stock-qty ' + qtyCls + '">' + (qty === null ? '<span class="stock-qty-none">не учтён</span>' : qty + ' шт') + '</span>' +
             (user.role === 'admin' ? '<span class="qty-edit-hint">' + icon('edit', 12) + '</span>' : '') + '</td>' +
+          '<td class="text-right"><span class="stock-qty ' + (soldInPeriod ? '' : 'muted') + '">' + (soldInPeriod ? '−' + fmtNumber(soldInPeriod) : '0') + '</span></td>' +
+          '<td class="text-right"><span class="stock-qty ' + (supplyInPeriod ? '' : 'muted') + '">' + (supplyInPeriod ? '+' + fmtNumber(supplyInPeriod) : '0') + '</span></td>' +
+          '<td class="text-right hide-sm">' + (startQty === null ? '<span class="muted small">—</span>' : fmtNumber(startQty) + ' шт') + '</td>' +
           '<td class="hide-sm">' + (row
             ? '<div class="muted small nowrap">' + fmtDateTime(row.updatedAt) + '</div>' +
               (row.history && row.history[0] ? '<div class="cell-sub truncate" style="max-width:170px" title="' + esc(row.history[0].note) + '">' + esc(row.history[0].note) + '</div>' : '')
@@ -433,14 +519,173 @@
         '</tr>';
       }).join('');
 
+      // сверка: касса ↔ склад за последние 30 дней (это тот самый случай «продано 2, списано 1»)
+      var auditFrom = dayKey(addDays(new Date(), -29));
+      var auditTo = dayKey(new Date());
+      var audit = stockAudit({ pointId: pointId, fromKey: auditFrom, toKey: auditTo });
+      var auditProblems = audit.balance.length + audit.sold.length;
+      var auditList = [];
+      audit.sold.slice(0, 5).forEach(function (x) {
+        auditList.push('<li><b>' + esc(x.name) + '</b> — продано по чекам <b>' + fmtNumber(x.soldInSales) +
+          ' шт</b>, списано со склада ' + fmtNumber(x.deducted) + ' шт' +
+          (x.diff > 0 ? ' (не хватает списания на ' + fmtNumber(x.diff) + ')' : ' (лишнее списание на ' + fmtNumber(-x.diff) + ')') + '</li>');
+      });
+      audit.balance.slice(0, 5).forEach(function (x) {
+        auditList.push('<li><b>' + esc(x.name) + '</b> — остаток ' + fmtNumber(x.qty) + ' шт, по журналу движений ' +
+          fmtNumber(x.ledger) + ' шт</li>');
+      });
+      if (audit.negative.length) {
+        auditList.push('<li>Минус на складе: <b>' + audit.negative.length + '</b> поз. — ' +
+          audit.negative.slice(0, 3).map(function (x) { return esc(x.name) + ' (' + x.qty + ')'; }).join(', ') +
+          (audit.negative.length > 3 ? ' и ещё ' + (audit.negative.length - 3) : '') +
+          '. Минус значит, что товар продали, а прихода не было — добавьте поставку или инвентаризацию.</li>');
+      }
+      var auditCard =
+        '<div class="card" style="margin-bottom:16px">' +
+          '<div class="card-head" style="padding-bottom:10px">' +
+            '<div><h3 style="display:flex;align-items:center;gap:8px">' +
+              (auditProblems
+                ? '<span style="color:var(--danger)">' + icon('alert', 18) + '</span> Сверка склада с кассой: есть расхождения'
+                : '<span style="color:var(--success, #16a34a)">' + icon('check', 18) + '</span> Склад и касса сходятся') +
+            '</h3><div class="sub">' +
+              (auditProblems
+                ? 'Продано по чекам и списано со склада должно совпадать. Найдено: ' + audit.sold.length + ' по продажам, ' + audit.balance.length + ' по остаткам.'
+                : 'Продажи, списания и остатки совпадают за ' + fmtDate(parseDayKey(auditFrom)) + ' — ' + fmtDate(parseDayKey(auditTo)) + '.') +
+              ' <span class="tiny muted">данные на ' + freshnessLabel() + '</span>' +
+            '</div></div>' +
+          '</div>' +
+        '</div>';
+
+      /* ---- продажи именно этой точки: день / месяц / год / период ---- */
+      var salesPeriod = pageState.salesPeriod || 'day';
+      var nowDate = new Date();
+      var todayKey = dayKey(nowDate);
+      var unifiedPeriod = stockPeriod();
+      var salesFromDate = new Date(unifiedPeriod.from);
+      var salesToDate = new Date(unifiedPeriod.to);
+      var salesLabel = unifiedPeriod.label;
+      var pointSales = salesBetween(salesFromDate, salesToDate, pointId ? { pointId: pointId } : {})
+        .filter(function (x) { return !x.cancelled; })
+        .sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+      var periodSupplies = supplyTotals(suppliesBetween(salesFromDate, salesToDate, { pointId: pointId }));
+      var periodSoldUnits = pointSales.reduce(function (sum, x) {
+        return sum + (x.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
+      }, 0);
+      var pointSalesTotal = pointSales.reduce(function (sum, x) { return sum + (Number(x.total) || 0); }, 0);
+      var pointSalesUnits = pointSales.reduce(function (sum, x) {
+        return sum + (x.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
+      }, 0);
+      var salesRows = pointSales.map(function (x) {
+        var units = (x.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
+        var itemsText = (x.items || []).map(function (it) { return (it.name || (getProduct(it.productId) || {}).name || 'Товар') + ' ×' + Math.abs(Number(it.qty) || 0); }).join(', ');
+        return '<tr>' +
+          '<td class="cell-main">' + fmtTime(x.createdAt) + ' <span class="cell-sub">' + fmtDateShort(x.createdAt) + '</span></td>' +
+          '<td><div class="cell-main" style="font-weight:500">' + esc(x.userName || '—') + '</div><div class="cell-sub">#' + esc(x.code || '') + (x.manual ? ' · вручную' : '') + '</div></td>' +
+          '<td style="max-width:220px"><div class="cell-main truncate" title="' + esc(itemsText) + '">' + esc(itemsText) + '</div><div class="cell-sub">' + units + ' шт</div></td>' +
+          '<td>' + badge(paymentLabel(x.payment), paymentBadgeClass(x.payment)) +
+            (x.payment === 'mixed' ? '<div class="cell-sub nowrap">нал ' + fmtCompact(x.cashAmount || 0) + ' · QR ' + fmtCompact(x.qrAmount || 0) + '</div>' : '') + '</td>' +
+          '<td class="text-right"><span class="cell-main money">' + fmtMoney(x.total) + '</span></td>' +
+          '<td>' + (x.receipt ? '<button class="icon-btn" data-stock-receipt="' + x.id + '" title="Посмотреть чек">' + icon('image', 16) + '</button>' : '') + '</td>' +
+          '</tr>';
+      }).join('');
+
+      var salesCard =
+        '<div class="card" style="margin-bottom:16px">' +
+          '<div class="card-head" style="padding-bottom:10px">' +
+            '<div><h3 style="display:flex;align-items:center;gap:8px">' + icon('cash', 17) + ' Продажи на точке' + (pointId ? ' · ' + esc(pointName(pointId)) : '') + '</h3>' +
+              '<div class="sub">' + esc(salesLabel) + ' · продано: <b>' + fmtNumber(pointSalesTotal) + ' ' + APP_CONFIG.currency + '</b> · ' +
+                fmtNumber(pointSalesUnits) + ' шт · чеков: ' + pointSales.length + '</div></div>' +
+            '<div class="flex gap-8 wrap">' +
+              '<select class="select" id="stockSalesPeriod" style="width:auto;height:36px">' +
+                '<option value="day"' + (salesPeriod === 'day' ? ' selected' : '') + '>День</option>' +
+                '<option value="month"' + (salesPeriod === 'month' ? ' selected' : '') + '>Месяц</option>' +
+                '<option value="year"' + (salesPeriod === 'year' ? ' selected' : '') + '>Год</option>' +
+                '<option value="period"' + (salesPeriod === 'period' ? ' selected' : '') + '>Период</option>' +
+              '</select>' +
+              (salesPeriod === 'day'
+                ? '<input type="date" class="input" id="stockSalesDay" style="width:auto;height:36px" value="' + esc(pageState.salesDay) + '">'
+                : '') +
+              (salesPeriod === 'month'
+                ? '<input type="month" class="input" id="stockSalesMonth" style="width:auto;height:36px" value="' + esc(pageState.salesMonth) + '">'
+                : '') +
+              (salesPeriod === 'year'
+                ? '<select class="select" id="stockSalesYear" style="width:auto;height:36px">' + salesYearOptions(pageState.salesYear) + '</select>'
+                : '') +
+              (salesPeriod === 'period'
+                ? '<input type="date" class="input" id="stockSalesFrom" style="width:auto;height:36px" value="' + esc(pageState.salesFrom || dayKey(addDays(nowDate, -29))) + '">' +
+                  '<input type="date" class="input" id="stockSalesTo" style="width:auto;height:36px" value="' + esc(pageState.salesTo || todayKey) + '">'
+                : '') +
+            '</div>' +
+          '</div>' +
+          (pointSales.length
+            ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Время</th><th>Продавец</th><th>Товары</th><th>Оплата</th><th class="text-right">Сумма</th><th></th></tr></thead><tbody>' +
+              salesRows + '</tbody></table></div>' +
+              ''
+            : '<div class="card-body"><div class="hint">За выбранный период продаж на этой точке нет.</div></div>') +
+        '</div>';
+
+      // ---- финансы точки за тот же период, что и продажи ----
+      var fin = summarize(salesFromDate.getTime(), salesToDate.getTime(), { pointId: pointId });
+      var cashPure = fin.cashPure;
+      var qrPure = fin.qrPure;
+      var financeCard =
+        '<div class="card" style="margin-bottom:16px">' +
+          '<div class="card-head" style="padding-bottom:10px">' +
+            '<div><h3 style="display:flex;align-items:center;gap:8px">' + icon('wallet', 17) + ' Финансы точки' +
+              (pointId ? ' · ' + esc(pointName(pointId)) : '') + '</h3>' +
+              '<div class="sub">' + esc(salesLabel) + ' · чеков: ' + fmtNumber(fin.salesCount) +
+                ' · средний чек: ' + fmtMoney(fin.avgCheck) + '</div></div>' +
+          '</div>' +
+          '<div class="card-body" style="padding-top:0">' +
+            '<div class="kpi-inline">' +
+              '<div class="kpi-mini"><div class="l">Оборот</div><div class="v">' + fmtMoney(fin.revenue) + '</div></div>' +
+              '<div class="kpi-mini"><div class="l">Наличными</div><div class="v">' + fmtMoney(cashPure) + '</div></div>' +
+              '<div class="kpi-mini"><div class="l">Kaspi QR</div><div class="v">' + fmtMoney(qrPure) + '</div></div>' +
+              '<div class="kpi-mini"><div class="l">Смешанная оплата</div><div class="v">' + fmtMoney(fin.mixedTotal) + '</div></div>' +
+            '</div>' +
+            '<div class="table-wrap" style="margin-top:12px;max-height:none">' +
+              '<table class="tbl"><thead><tr>' +
+                '<th>Вид оплаты</th><th class="text-right">Сумма</th><th class="text-right">Чеков</th><th class="text-right hide-sm">Доля</th>' +
+              '</tr></thead><tbody>' +
+                '<tr><td><span class="cell-main">Наличные</span><div class="cell-sub">без смешанных</div></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(cashPure) + '</span></td>' +
+                  '<td class="text-right">' + fmtNumber(fin.sales.filter(function (x) { return x.payment === 'cash'; }).length) + '</td>' +
+                  '<td class="text-right hide-sm">' + (fin.revenue ? Math.round(cashPure / fin.revenue * 100) + '%' : '—') + '</td></tr>' +
+                '<tr><td><span class="cell-main">Kaspi QR</span><div class="cell-sub">без смешанных</div></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(qrPure) + '</span></td>' +
+                  '<td class="text-right">' + fmtNumber(fin.sales.filter(function (x) { return x.payment === 'qr'; }).length) + '</td>' +
+                  '<td class="text-right hide-sm">' + (fin.revenue ? Math.round(qrPure / fin.revenue * 100) + '%' : '—') + '</td></tr>' +
+                '<tr><td><span class="cell-main">Смешанными</span><div class="cell-sub">нал ' + fmtMoney(fin.mixedCash) + ' · QR ' + fmtMoney(fin.mixedQr) + '</div></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(fin.mixedTotal) + '</span></td>' +
+                  '<td class="text-right">' + fmtNumber(fin.mixedCount) + '</td>' +
+                  '<td class="text-right hide-sm">' + (fin.revenue ? Math.round(fin.mixedTotal / fin.revenue * 100) + '%' : '—') + '</td></tr>' +
+                '<tr><td><span class="cell-main">Итого наличными</span><div class="cell-sub">включая долю смешанных</div></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(fin.cashTotal) + '</span></td>' +
+                  '<td class="text-right">—</td><td class="text-right hide-sm">' + (fin.revenue ? Math.round(fin.cashTotal / fin.revenue * 100) + '%' : '—') + '</td></tr>' +
+                '<tr><td><span class="cell-main">Итого Kaspi QR</span><div class="cell-sub">включая долю смешанных</div></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(fin.qrTotal) + '</span></td>' +
+                  '<td class="text-right">—</td><td class="text-right hide-sm">' + (fin.revenue ? Math.round(fin.qrTotal / fin.revenue * 100) + '%' : '—') + '</td></tr>' +
+                '<tr><td><span class="cell-main">Расходы</span></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(fin.expenses) + '</span></td>' +
+                  '<td class="text-right">' + fmtNumber(fin.expenseList.length) + '</td><td class="text-right hide-sm">—</td></tr>' +
+                '<tr><td><span class="cell-main">Прибыль</span><div class="cell-sub">оборот минус расходы</div></td>' +
+                  '<td class="text-right"><span class="cell-main money">' + fmtMoney(fin.profit) + '</span></td>' +
+                  '<td class="text-right">—</td><td class="text-right hide-sm">—</td></tr>' +
+              '</tbody></table>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
       container.innerHTML =
+        auditCard +
+        salesCard +
+        financeCard +
         '<div class="kpi-inline" style="margin-bottom:16px">' +
-          '<div class="kpi-mini"><div class="l">Позиций на учёте</div><div class="v">' + s.positions + ' <span class="tiny muted">из ' + s.products + '</span></div></div>' +
-          '<div class="kpi-mini"><div class="l">Всего единиц</div><div class="v">' + fmtNumber(s.total) + ' шт</div></div>' +
-          '<div class="kpi-mini"><div class="l">Заканчивается</div><div class="v" style="color:var(--warning)">' + s.low + '</div></div>' +
-          '<div class="kpi-mini"><div class="l">Нет в наличии</div><div class="v" style="color:var(--danger)">' + s.out + '</div></div>' +
-          '<div class="kpi-mini"><div class="l">Поставки за 30 дней</div><div class="v">' + supplyMonth.count + ' <span class="tiny muted">· ' + fmtNumber(supplyMonth.qty) + ' шт</span></div></div>' +
-          '<div class="kpi-mini"><div class="l">Продано за 30 дней</div><div class="v">' + fmtNumber(soldMonth) + ' <span class="tiny muted">шт</span></div></div>' +
+          '<div class="kpi-mini"><div class="l">Остаток сейчас · ' + fmtNumber(s.total) + ' шт</div><div class="v">' + s.positions + ' <span class="tiny muted">поз. из ' + s.products + '</span></div></div>' +
+          '<div class="kpi-mini"><div class="l">Продано · ' + esc(salesLabel) + '</div><div class="v">' + fmtNumber(periodSoldUnits) + ' <span class="tiny muted">шт · ' + fmtNumber(pointSalesTotal) + ' ' + APP_CONFIG.currency + '</span></div></div>' +
+          '<div class="kpi-mini"><div class="l">Поставки · ' + esc(salesLabel) + '</div><div class="v">+' + fmtNumber(periodSupplies.qty) + ' <span class="tiny muted">шт · ' + periodSupplies.count + ' док.</span></div></div>' +
+          '<div class="kpi-mini"><div class="l">Заканчивается</div><div class="v" style="color:var(--warning)">' + s.low + ' <span class="tiny muted">поз.</span></div></div>' +
+          '<div class="kpi-mini"><div class="l">Нет в наличии</div><div class="v" style="color:var(--danger)">' + s.out + ' <span class="tiny muted">поз.</span></div></div>' +
         '</div>' +
         '<div class="card">' +
           '<div class="card-head" style="padding-bottom:14px">' +
@@ -463,7 +708,11 @@
           '</div>' +
           '<div class="card-body" style="padding-top:0">' +
             '<div class="table-wrap"><table class="tbl" id="stockTable"><thead><tr>' +
-              '<th>Товар</th><th>Остаток</th><th class="hide-sm">Обновлено</th><th style="width:170px"></th>' +
+              '<th>Товар</th><th class="text-right">Остаток</th>' +
+              '<th class="text-right">Продано · ' + esc(periodInfo.label) + '</th>' +
+              '<th class="text-right">Приход</th>' +
+              '<th class="text-right hide-sm">Было на начало</th>' +
+              '<th class="hide-sm">Обновлено</th><th style="width:170px"></th>' +
             '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
           '</div>' +
         '</div>' +
@@ -496,6 +745,65 @@
         container.querySelectorAll('[data-stock-row]').forEach(function (tr) {
           var hay = tr.getAttribute('data-name') + ' ' + tr.getAttribute('data-cat');
           tr.style.display = hay.indexOf(q) === -1 ? 'none' : '';
+        });
+      });
+      var salesPeriodSel = container.querySelector('#stockSalesPeriod');
+      if (salesPeriodSel) salesPeriodSel.addEventListener('change', function () {
+        pageState.salesPeriod = this.value;
+        render();
+      });
+      [['stockSalesDay', 'salesDay'], ['stockSalesMonth', 'salesMonth'], ['stockSalesYear', 'salesYear'],
+       ['stockSalesFrom', 'salesFrom'], ['stockSalesTo', 'salesTo']].forEach(function (pair) {
+        var field = container.querySelector('#' + pair[0]);
+        if (!field) return;
+        field.addEventListener('change', function () {
+          if (!this.value) return;
+          pageState[pair[1]] = this.value;
+          render();
+        });
+      });
+
+      container.querySelectorAll('[data-stock-receipt]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var sale = DB.sales.find(function (x) { return x.id === btn.getAttribute('data-stock-receipt'); });
+          if (!sale || !sale.receipt) { toast('У этой продажи чека нет', 'info'); return; }
+          openImageViewer(sale.receipt, 'Чек об оплате', 'Продажа #' + (sale.code || '') + ' · ' + fmtMoney(sale.total));
+        });
+      });
+
+      var refreshBtn = container.querySelector('#stockRefresh');
+      if (refreshBtn) refreshBtn.addEventListener('click', async function () {
+        var btn = this;
+        btn.disabled = true;
+        var api = window.POS_API;
+        if (api) await api.syncNow({ silent: true, manual: true });
+        btn.disabled = false;
+        toast('Данные обновлены с сервера', 'success', 3000);
+        render();
+        onChanged();
+      });
+
+      var auditFixBtn = container.querySelector('#stockAuditFix');
+      if (auditFixBtn) auditFixBtn.addEventListener('click', async function () {
+        // сначала свежие данные с сервера: иначе правим устаревшую картину
+        // и «исправляем» одно и то же по кругу
+        var api = window.POS_API;
+        if (api) {
+          auditFixBtn.disabled = true;
+          await api.syncNow({ silent: true, manual: true });
+          auditFixBtn.disabled = false;
+        }
+        confirmDialog({
+          title: 'Исправить расхождения?',
+          message: 'В журнал движений будут добавлены корректирующие записи: недостающие списания по проданным товарам и выравнивание остатков. Существующие продажи и их суммы не меняются.',
+          confirmText: 'Исправить',
+          danger: false
+        }).then(function (yesRes) {
+          if (!yesRes) return;
+          var res = stockRepair({ pointId: pointId, fromKey: dayKey(addDays(new Date(), -29)), toKey: dayKey(new Date()) }, user);
+          toast('Готово: выровнено остатков — ' + res.fixed + ', дописано списаний — ' + res.adjusted, 'success', 4500);
+          render();
+          onChanged();
         });
       });
       container.querySelectorAll('[data-edit]').forEach(function (btn) {
@@ -918,21 +1226,67 @@
                 : '') +
             '</div>' +
           '</div>' +
+          '<div id="stockHint"></div>' +
           '<div id="stockCheckBox"></div>' +
           '<div id="stockSection"></div>' +
         '</div>';
 
+      // Честная подсказка вместо пустой таблицы: остатков на точке нет,
+      // товаров не назначено или данные с сервера ещё не пришли.
+      var hintBox = root.querySelector('#stockHint');
+      if (hintBox && pointId) {
+        var pointRow = (typeof pointStockSummary === 'function' ? pointStockSummary() : []).filter(function (r) { return r.id === pointId; })[0] || { rows: 0, qty: 0, products: 0 };
+        var apiRef = window.POS_API;
+        var canPull = !!(apiRef && apiRef.ensureServerData && apiRef.isServerConfigured && apiRef.isServerConfigured());
+        var syncAt = apiRef && apiRef.syncStatus ? apiRef.syncStatus().lastSyncAt : 0;
+        var pullBtn = canPull
+          ? '<button type="button" class="btn btn-secondary btn-sm" id="stockPull">' + icon('cloud', 15) + ' Обновить с сервера</button>'
+          : '';
+        if (!pointRow.rows && !pointRow.products) {
+          hintBox.innerHTML = '<div class="card" style="padding:14px 16px;margin-bottom:12px">' +
+            '<div style="font-weight:600;margin-bottom:4px">' + icon('alert', 16) + ' На точке «' + esc(pointName(pointId)) + '» нет ни товаров, ни остатков</div>' +
+            '<div class="tiny muted">На эту точку не назначен ни один товар. Назначить товары можно в разделе «Товары» — после этого они появятся в кассе и на складе.</div>' +
+            (pullBtn ? '<div class="flex gap-8 wrap" style="margin-top:10px">' + pullBtn + '</div>' : '') +
+            '</div>';
+        } else if (!pointRow.rows) {
+          hintBox.innerHTML = '<div class="card" style="padding:14px 16px;margin-bottom:12px">' +
+            '<div style="font-weight:600;margin-bottom:4px">' + icon('info', 16) + ' На точке «' + esc(pointName(pointId)) + '» остатки ещё не внесены</div>' +
+            '<div class="tiny muted">Товаров на точке: ' + pointRow.products + '. Остатки вводит администратор — в разделе «Склад» кнопкой «Добавить остаток» или поставкой. ' +
+              (syncAt ? 'Последняя синхронизация: ' + fmtDate(syncAt) + ', ' + fmtTime(syncAt) + '.' : 'Данные с сервера ещё не приходили.') + '</div>' +
+            (pullBtn ? '<div class="flex gap-8 wrap" style="margin-top:10px">' + pullBtn + '</div>' : '') +
+            '</div>';
+        }
+        var pull = root.querySelector('#stockPull');
+        if (pull) {
+          pull.addEventListener('click', async function () {
+            setButtonBusy(pull, true, 'Обновляем…');
+            try {
+              await apiRef.ensureServerData({ silent: false });
+              toast('Данные с сервера получены', 'success');
+            } catch (e) {
+              toast('Не удалось получить данные с сервера', 'error');
+            }
+            setButtonBusy(pull, false);
+            ctx.rerender();
+          });
+        }
+      }
+
       // продавцу сверху — карточка сверки с двумя кнопками
       var checkBox = root.querySelector('#stockCheckBox');
       if (checkBox && user.role === 'seller') {
-        checkBox.innerHTML = stockCheckCard(user, pointId, ctx);
-        bindStockCheckCard(checkBox, user, pointId, ctx);
+        guardBlock('Склад · сверка', function () {
+          checkBox.innerHTML = stockCheckCard(user, pointId, ctx);
+          bindStockCheckCard(checkBox, user, pointId, ctx);
+        }, checkBox);
       } else if (checkBox) {
         checkBox.remove();
       }
 
       var section = root.querySelector('#stockSection');
-      renderDayReport(section, { user: user, pointId: pointId, ctx: ctx });
+      guardBlock('Склад · отчёт за день', function () {
+        renderDayReport(section, { user: user, pointId: pointId, ctx: ctx });
+      }, section);
 
       var pageAdd = root.querySelector('#stockPageAdd');
       if (pageAdd) pageAdd.addEventListener('click', function () {
