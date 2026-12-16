@@ -412,6 +412,179 @@
     });
   }
 
+  /* ---------------- выручка за сегодня: устройство против сервера ---------------- */
+
+  /** Точки, которые вправе видеть пользователь: у продавца — только свои. */
+  function allowedPoints(user) {
+    if (!user || user.role !== 'seller') return null;
+    return (user.pointIds && user.pointIds.length) ? user.pointIds.slice() : (user.pointId ? [user.pointId] : []);
+  }
+
+  /**
+   * Выручка по точкам из локальных чеков. Считается ровно так же, как на
+   * сервере: сумма и количество чеков. Тогда любая разница означает только
+   * «что-то не доехало», а не разные формулы.
+   */
+  function localRevenue(from, to, user) {
+    var out = {};
+    var allowed = allowedPoints(user);
+    rows('sales').forEach(function (sale) {
+      if (!sale || !sale.createdAt) return;
+      var at = Number(sale.createdAt) || 0;
+      if (at < from || at >= to) return;
+      if (allowed && allowed.indexOf(sale.pointId) === -1) return;
+      var key = sale.pointId || 'none';
+      var bucket = out[key];
+      if (!bucket) bucket = out[key] = { pointId: sale.pointId || null, count: 0, total: 0, cash: 0, qr: 0, mixed: 0 };
+      var total = Number(sale.total) || 0;
+      bucket.count++;
+      bucket.total += total;
+      if (sale.payment === 'cash') bucket.cash += total;
+      else if (sale.payment === 'qr') bucket.qr += total;
+      else if (sale.payment === 'mixed') bucket.mixed += total;
+    });
+    return out;
+  }
+
+  function emptyBucket(pointId) {
+    return { pointId: pointId || null, count: 0, total: 0, cash: 0, qr: 0, mixed: 0 };
+  }
+
+  function pointLabel(pointId) {
+    if (!pointId) return 'Точка не указана';
+    var name = '';
+    try { name = pointName(pointId, ''); } catch (e) { name = ''; }
+    return name || ('Неизвестная точка (' + pointId + ')');
+  }
+
+  function money(n) {
+    try { return fmtMoney(Math.round((Number(n) || 0) * 100) / 100); } catch (e) { return String(n); }
+  }
+
+  function cheks(n) {
+    return n + ' ' + plural(n, 'чек', 'чека', 'чеков');
+  }
+
+  function bucketDetail(bucket) {
+    var parts = [money(bucket.total) + ' · ' + cheks(bucket.count)];
+    var pay = [];
+    if (bucket.cash) pay.push('нал ' + money(bucket.cash));
+    if (bucket.qr) pay.push('Kaspi ' + money(bucket.qr));
+    if (bucket.mixed) pay.push('смеш. ' + money(bucket.mixed));
+    if (pay.length) parts.push(pay.join(' · '));
+    return parts.join(' · ');
+  }
+
+  /**
+   * Сверка выручки за сегодня по каждой точке: что видит устройство и что
+   * посчитал сервер. Ответ на «касса показывает одно, панель другое».
+   */
+  function checkRevenue(user) {
+    var api = window.POS_API;
+    if (!api || typeof api.revenueRange !== 'function') {
+      return Promise.resolve([warn('Выручка', 'Сверка выручки недоступна', 'Модуль связи не загрузился',
+        'Перезапустите приложение — на работу кассы это не влияет.')]);
+    }
+    if (!api.isServerConfigured || !api.isServerConfigured()) {
+      return Promise.resolve([warn('Выручка', 'Сверка выручки недоступна', 'Сервер не подключён',
+        'Сравнивать не с чем: данные живут только на этом устройстве.')]);
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.resolve([warn('Выручка', 'Сверка выручки недоступна', 'Нет интернета',
+        'Цифры на устройстве не пострадали, сверка получится после связи.')]);
+    }
+
+    var from = startOfDay(new Date());
+    var to = from + 86400000;
+    return api.revenueRange(from, to).then(function (data) {
+      var remote = (data && data.points) || {};
+      // Продавцу сервер и так отдаёт только его точки, но лишний раз не
+      // показываем чужое даже если сервер старый: считаем по своим точкам.
+      var allowed = allowedPoints(user);
+      if (allowed) {
+        var filtered = {};
+        Object.keys(remote).forEach(function (key) {
+          var pointId = (remote[key] && remote[key].pointId) || (key === 'none' ? null : key);
+          if (pointId && allowed.indexOf(pointId) !== -1) filtered[key] = remote[key];
+        });
+        remote = filtered;
+      }
+      var local = localRevenue(from, to, user);
+      var keys = {};
+      Object.keys(remote).forEach(function (k) { keys[k] = 1; });
+      Object.keys(local).forEach(function (k) { keys[k] = 1; });
+
+      var out = [];
+      var mismatches = 0;
+      var compared = 0;
+      var localSum = 0;
+      var remoteSum = 0;
+      var localCount = 0;
+      var remoteCount = 0;
+
+      Object.keys(keys).sort().forEach(function (key) {
+        var l = local[key] || emptyBucket(key === 'none' ? null : key);
+        var r = remote[key] || emptyBucket(key === 'none' ? null : key);
+        if (!l.count && !r.count) return;
+        compared++;
+        localSum += l.total;
+        remoteSum += r.total;
+        localCount += l.count;
+        remoteCount += r.count;
+
+        var sameMoney = Math.abs(l.total - r.total) < 0.01;
+        var sameCount = l.count === r.count;
+        var sameMethods = Math.abs(l.cash - r.cash) < 0.01 && Math.abs(l.qr - r.qr) < 0.01;
+        var label = pointLabel(l.pointId || r.pointId);
+
+        if (sameMoney && sameCount && sameMethods) {
+          out.push(ok('Выручка', label + ': совпадает', 'Устройство и сервер — ' + bucketDetail(l)));
+          return;
+        }
+
+        mismatches++;
+        var diff = Math.round((l.total - r.total) * 100) / 100;
+        var detail = 'устройство: ' + bucketDetail(l) + ' · сервер: ' + bucketDetail(r) +
+          (Math.abs(diff) >= 0.01 ? ' · разница ' + money(Math.abs(diff)) : '');
+        var hint;
+        if (!sameMoney && l.total < r.total) {
+          hint = 'На сервере есть чеки, которых нет на устройстве: нажмите «Обновить данные» — цифры выровняются.';
+        } else if (!sameMoney && l.total > r.total) {
+          hint = 'Часть чеков ещё не ушла на сервер: нажмите «Отправить сейчас». В очереди — см. раздел «Отправка».';
+        } else if (!sameCount) {
+          hint = 'Сумма сходится, а число чеков нет: похоже, на одной из сторон остался старый вариант чека. Обновите данные, затем отправьте свои.';
+        } else {
+          hint = 'Суммы сходятся, а способ оплаты нет: чек правили. Посмотрите «Изменения» — там видно, что и когда меняли.';
+        }
+        out.push(warn('Выручка', label + ': расходится', detail, hint));
+      });
+
+      if (!compared) {
+        out.push(ok('Выручка', 'За сегодня чеков ещё нет', 'И на устройстве, и на сервере — по нулям'));
+      } else if (mismatches) {
+        var diffSum = Math.round((localSum - remoteSum) * 100) / 100;
+        out.push(warn('Выручка', 'Расходятся ' + mismatches + ' ' + plural(mismatches, 'точка', 'точки', 'точек'),
+          'Устройство: ' + money(localSum) + ' · ' + cheks(localCount) +
+          ' · сервер: ' + money(remoteSum) + ' · ' + cheks(remoteCount) +
+          ' · разница ' + money(Math.abs(diffSum)),
+          diffSum < 0 ? 'Данные с сервера свежее — нажмите «Обновить данные».' : 'Есть неотправленные чеки — нажмите «Отправить сейчас».'));
+      } else {
+        out.push(ok('Выручка', 'Выручка за сегодня сходится',
+          'Устройство и сервер: ' + money(localSum) + ' · ' + cheks(localCount) + ' на ' + compared + ' ' +
+          plural(compared, 'точке', 'точках'), 'Если касса с панелью всё равно расходятся — смотрите «Изменения»: там правки и отмены.'));
+      }
+
+      out.push(ok('Выручка', 'Как считается', 'Только по чекам за сегодня, без правок и отмен — одинаково на устройстве и на сервере'));
+      return out;
+    }).catch(function (err) {
+      var message = err && err.message ? err.message : 'Сервер не ответил';
+      return [warn('Выручка', 'Сверка выручки не удалась', message,
+        /лимит|quota/i.test(message)
+          ? 'Дневной лимит базы — сверка получится после его сброса. Чеки при этом отправляются.'
+          : 'Проверьте интернет и повторите. Цифры на устройстве не пострадали.')];
+    });
+  }
+
   /* ---------------- сборка результата ---------------- */
 
   function summarize(items) {
@@ -476,6 +649,8 @@
   window.PosSelfCheck = {
     run: run,
     checkServer: checkServer,
+    checkRevenue: checkRevenue,
+    localRevenue: localRevenue,
     summarize: summarize,
     reportText: reportText
   };

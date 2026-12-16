@@ -1622,6 +1622,16 @@
   }
 
   /**
+   * Выручка по точкам за промежуток — по серверным чекам.
+   * Нужна для сверки с тем, что видит устройство (раздел «Проверка»).
+   * Продавцу сервер вернёт только его точки.
+   */
+  async function revenueRange(from, to) {
+    var query = '/api/revenue?from=' + Math.round(Number(from) || 0) + '&to=' + Math.round(Number(to) || 0);
+    return apiRequest(query, { timeout: 25000 });
+  }
+
+  /**
    * Полный снимок сервера для аудита: все записи, которые видит
    * текущая учётная запись (bootstrap отдаёт до 20 000 записей).
    */
@@ -1821,6 +1831,7 @@
     adoptLocalAccount: adoptLocalAccount,
     remapUserId: remapUserId,
     serverSnapshot: serverSnapshot,
+    revenueRange: revenueRange,
     ensureServerData: ensureServerData,
     restoreProductPhotos: restoreProductPhotos,
     applyServerSnapshot: applyServerSnapshot,

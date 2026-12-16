@@ -11,14 +11,16 @@
   'use strict';
   var PAGES = window.PAGES = window.PAGES || {};
 
-  var state = { serverItems: null, busy: false, result: null, lastAt: 0 };
+  var state = { serverItems: null, revenueItems: null, revenueAt: 0, revenueBusy: false, busy: false, result: null, lastAt: 0 };
 
-  var GROUPS = ['Данные', 'Сохранение', 'Отправка', 'Сервер', 'Приложение'];
+  var GROUPS = ['Данные', 'Сохранение', 'Отправка', 'Выручка', 'Сервер', 'Приложение'];
+  var REVENUE_EVERY = 5 * 60 * 1000;   // сверка выручки — не чаще раза в 5 минут
 
   var GROUP_ICON = {
     'Данные': 'layers',
     'Сохранение': 'download',
     'Отправка': 'cloud',
+    'Выручка': 'wallet',
     'Сервер': 'globe',
     'Приложение': 'shield'
   };
@@ -151,21 +153,41 @@
         '<button type="button" class="btn btn-secondary" id="ckAgain">' + icon('refresh', 15) + ' Проверить снова</button>' +
         (pending > 0 ? '<button type="button" class="btn btn-primary" id="ckPush">' + icon('upload', 15) + ' Отправить сейчас</button>' : '') +
         (canManage ? '<button type="button" class="btn btn-secondary" id="ckPull">' + icon('download', 15) + ' Обновить данные</button>' : '') +
-        (canManage ? '<button type="button" class="btn btn-secondary" id="ckServer">' + icon('globe', 15) + ' Сверить с сервером</button>' : '') +
+        '<button type="button" class="btn btn-secondary" id="ckServer">' + icon('globe', 15) + ' Сверить с сервером</button>' +
         '<button type="button" class="btn btn-secondary" id="ckReport">' + icon('receipt', 15) + ' Отчёт для поддержки</button>';
 
       root.innerHTML =
         '<div class="page">' +
           '<div class="page-head">' +
-            '<div><h1>Проверка</h1><div class="sub">Данные · сохранение на устройстве · отправка на сервер</div></div>' +
+            '<div><h1>Проверка</h1><div class="sub">Данные · сохранение на устройстве · отправка · выручка за сегодня против сервера</div></div>' +
             '<div class="page-actions flex gap-8 wrap">' + actions + '</div>' +
           '</div>' +
           summaryCard(result.summary, result.at) +
-          groupsHtml(result.items, state.serverItems) +
+          groupsHtml(result.items, (state.serverItems || []).concat(state.revenueItems || [])) +
           '<div class="form-note info" style="margin-top:6px">' + icon('info', 15) +
             '<span>Здесь ничего не удаляется и не исправляется автоматически. Если проверка показывает ошибку — нажмите «Отчёт для поддержки» и отправьте текст разработчику: в нём версия, устройство, очередь отправки и последние сбои.</span>' +
           '</div>' +
         '</div>';
+
+      // Выручку за сегодня сверяем сразу при открытии: это главный вопрос
+      // «почему у меня не те цифры». Не чаще раза в 5 минут — чтобы не жечь
+      // дневной лимит базы.
+      if (window.PosSelfCheck && typeof window.PosSelfCheck.checkRevenue === 'function' &&
+          !state.revenueBusy && Date.now() - state.revenueAt > REVENUE_EVERY) {
+        state.revenueBusy = true;
+        state.revenueAt = Date.now();
+        window.PosSelfCheck.checkRevenue(user).then(function (items) {
+          state.revenueBusy = false;
+          state.revenueItems = items;
+          if (document.body.contains(root) && activePageIsCheck()) ctx.rerender();
+        }).catch(function () {
+          state.revenueBusy = false;
+        });
+      }
+
+      function activePageIsCheck() {
+        return (location.hash || '').indexOf('check') !== -1;
+      }
 
       function rebuild() {
         ctx.rerender();
@@ -173,6 +195,8 @@
 
       root.querySelector('#ckAgain').addEventListener('click', function () {
         state.serverItems = null;
+        state.revenueItems = null;
+        state.revenueAt = 0;
         rebuild();
         toast('Проверено заново', 'success');
       });
@@ -206,12 +230,19 @@
       var serverBtn = root.querySelector('#ckServer');
       if (serverBtn) serverBtn.addEventListener('click', function () {
         setButtonBusy(serverBtn, true, 'Сверяем…');
-        window.PosSelfCheck.checkServer().then(function (items) {
+        state.revenueAt = Date.now();
+        Promise.all([
+          window.PosSelfCheck.checkServer(),
+          window.PosSelfCheck.checkRevenue(user)
+        ]).then(function (results) {
           setButtonBusy(serverBtn, false);
-          state.serverItems = items;
+          state.serverItems = results[0];
+          state.revenueItems = results[1];
           rebuild();
-          var problems = items.filter(function (it) { return it.level !== 'ok'; }).length;
-          toast(problems ? 'Есть расхождения — смотрите раздел «Сервер»' : 'Количество записей совпадает', problems ? 'warn' : 'success', 5000);
+          var all = results[0].concat(results[1]);
+          var problems = all.filter(function (it) { return it.level !== 'ok'; }).length;
+          toast(problems ? 'Есть расхождения — смотрите разделы «Выручка» и «Сервер»' : 'Записи и выручка совпадают с сервером',
+            problems ? 'warn' : 'success', 6000);
         }).catch(function () {
           setButtonBusy(serverBtn, false);
           toast('Сверка не удалась', 'warn');
