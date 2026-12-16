@@ -163,7 +163,7 @@
             '<div class="page-actions flex gap-8 wrap">' + actions + '</div>' +
           '</div>' +
           summaryCard(result.summary, result.at) +
-          groupsHtml(result.items, (state.serverItems || []).concat(state.revenueItems || [])) +
+          groupsHtml(result.items, (state.serverItems || []).concat(state.revenueItems || []).concat(state.eveningItems || [])) +
           '<div class="form-note info" style="margin-top:6px">' + icon('info', 15) +
             '<span>Здесь ничего не удаляется и не исправляется автоматически. Если проверка показывает ошибку — нажмите «Отчёт для поддержки» и отправьте текст разработчику: в нём версия, устройство, очередь отправки и последние сбои.</span>' +
           '</div>' +
@@ -185,6 +185,18 @@
         });
       }
 
+      // «Вечернее окно»: копия дня, расход лимита, очередь отправки.
+      if (window.PosSelfCheck && typeof window.PosSelfCheck.checkEvening === 'function' &&
+          !state.eveningBusy && Date.now() - (state.eveningAt || 0) > REVENUE_EVERY) {
+        state.eveningBusy = true;
+        state.eveningAt = Date.now();
+        window.PosSelfCheck.checkEvening(user).then(function (items) {
+          state.eveningBusy = false;
+          state.eveningItems = items;
+          if (document.body.contains(root) && activePageIsCheck()) ctx.rerender();
+        }).catch(function () { state.eveningBusy = false; });
+      }
+
       function activePageIsCheck() {
         return (location.hash || '').indexOf('check') !== -1;
       }
@@ -196,7 +208,9 @@
       root.querySelector('#ckAgain').addEventListener('click', function () {
         state.serverItems = null;
         state.revenueItems = null;
+        state.eveningItems = null;
         state.revenueAt = 0;
+        state.eveningAt = 0;
         rebuild();
         toast('Проверено заново', 'success');
       });
@@ -233,13 +247,16 @@
         state.revenueAt = Date.now();
         Promise.all([
           window.PosSelfCheck.checkServer(),
-          window.PosSelfCheck.checkRevenue(user)
+          window.PosSelfCheck.checkRevenue(user),
+          window.PosSelfCheck.checkEvening(user)
         ]).then(function (results) {
           setButtonBusy(serverBtn, false);
           state.serverItems = results[0];
           state.revenueItems = results[1];
+          state.eveningItems = results[2] || [];
+          state.eveningAt = Date.now();
           rebuild();
-          var all = results[0].concat(results[1]);
+          var all = results[0].concat(results[1]).concat(results[2] || []);
           var problems = all.filter(function (it) { return it.level !== 'ok'; }).length;
           toast(problems ? 'Есть расхождения — смотрите разделы «Выручка» и «Сервер»' : 'Записи и выручка совпадают с сервером',
             problems ? 'warn' : 'success', 6000);

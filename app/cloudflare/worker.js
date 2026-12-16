@@ -9,7 +9,7 @@
  *   APP_VERSION — необязательно
  */
 
-const API_VERSION = '1.1.0';
+const API_VERSION = '1.2.0';
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;      // 30 дней
 const MAX_BODY_BYTES = 2 * 1024 * 1024;           // 2 МБ на запрос синхронизации
 const SYNC_OVERLAP_MS = 10 * 60 * 1000;           // перекрытие по времени при выборке
@@ -278,8 +278,8 @@ async function handleRevenue(env, actor, url) {
       return json({
         ok: false,
         code: 'db-quota',
-        error: 'Дневной лимит базы исчерпан — сверка получится после сброса лимита',
-        resetAt: Math.ceil(nowMs() / 86400000) * 86400000 - 5 * 3600 * 1000
+        error: 'Дневной лимит базы исчерпан — сверка получится после 05:00 по Актобе (сброс лимита)',
+        resetAt: nextQuotaResetAt()
       }, 503);
     }
     return json({ ok: false, error: 'Не удалось посчитать выручку: ' + String((err && err.message) || err) }, 500);
@@ -619,13 +619,79 @@ async function sellerStockScope(env, actor) {
  * выгорает за несколько часов работы 20 устройств.
  */
 let indexesReady = false;
+let versionsFilled = false;
 async function ensureIndexes(env) {
   if (indexesReady || !env || !env.DB) return false;
   try {
     await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_records_updated ON records(updated_at)').run();
     await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_records_deleted ON records(deleted_at)').run();
     await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_records_collection ON records(collection, updated_at)').run();
+    // Таблица версий: одна строка на коллекцию. Благодаря ей проверка
+    // «есть ли новое» читает 12 строк вместо всей базы.
+    await env.DB.prepare(
+      'CREATE TABLE IF NOT EXISTS versions (collection TEXT PRIMARY KEY, v INTEGER NOT NULL DEFAULT 0, d INTEGER NOT NULL DEFAULT 0)'
+    ).run();
     indexesReady = true;
+    await ensureVersionsFilled(env).catch(function () { /* не критично */ });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Разовая заливка таблицы версий из самих записей.
+ * Делается один раз: пока таблица пустая. Стоит одного полного чтения
+ * и после этого больше никогда не повторяется.
+ */
+async function ensureVersionsFilled(env) {
+  if (!env || !env.DB) return false;
+  const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM versions').first();
+  if (count && Number(count.n) > 0) return true;
+  const rows = await env.DB.prepare(
+    'SELECT collection, MAX(updated_at) AS v, MAX(deleted_at) AS d FROM records GROUP BY collection'
+  ).all();
+  const list = (rows && rows.results) || [];
+  if (!list.length) return true;
+  const stmts = list.map(function (row) {
+    return env.DB.prepare(
+      'INSERT INTO versions (collection, v, d) VALUES (?,?,?) ' +
+      'ON CONFLICT(collection) DO UPDATE SET v=MAX(versions.v, excluded.v), d=MAX(versions.d, excluded.d)'
+    ).bind(String(row.collection), Number(row.v) || 0, Number(row.d) || 0);
+  });
+  await env.DB.batch(stmts);
+  versionsFilled = true;
+  return true;
+}
+
+/**
+ * Двигает версии после записи. Значения только растут (MAX), поэтому
+ * одновременные записи с разных устройств ничего не теряют.
+ */
+/** Копит максимальные отметки по коллекциям в пределах одного запроса. */
+function touchVersion(acc, collection, v, d) {
+  if (!acc || !collection) return acc;
+  const cur = acc[collection] || { v: 0, d: 0 };
+  acc[collection] = {
+    v: Math.max(cur.v || 0, Number(v) || 0),
+    d: Math.max(cur.d || 0, Number(d) || 0)
+  };
+  return acc;
+}
+
+async function bumpVersions(env, touched) {
+  if (!env || !env.DB || !touched) return false;
+  const names = Object.keys(touched);
+  if (!names.length) return false;
+  try {
+    const stmts = names.map(function (name) {
+      const item = touched[name] || {};
+      return env.DB.prepare(
+        'INSERT INTO versions (collection, v, d) VALUES (?,?,?) ' +
+        'ON CONFLICT(collection) DO UPDATE SET v=MAX(versions.v, excluded.v), d=MAX(versions.d, excluded.d)'
+      ).bind(String(name), Number(item.v) || 0, Number(item.d) || 0);
+    });
+    await env.DB.batch(stmts);
     return true;
   } catch (e) {
     return false;
@@ -636,6 +702,18 @@ async function ensureIndexes(env) {
 function isQuotaError(err) {
   const text = String((err && (err.message || err)) || '');
   return /exceeded D1|daily row|free tier|rate limit|too many requests/i.test(text);
+}
+
+/**
+ * Когда сбросится дневной лимит D1: следующая полночь UTC (= 05:00 по Актобе).
+ * Раньше здесь вычитали 5 часов и получали 19:00 UTC — то есть момент,
+ * который уже прошёл, и приложение начинало долбить сервер впустую.
+ */
+function nextQuotaResetAt() {
+  const DAY = 86400000;
+  let next = Math.ceil(nowMs() / DAY) * DAY;
+  if (next <= nowMs()) next += DAY;
+  return next;
 }
 
 function scopeRecordsForActor(actor, collection, list, extra) {
@@ -694,8 +772,14 @@ function canWrite(actor, collection, record) {
  * и если версия не изменилась, вообще не читает таблицу.
  */
 async function dataVersion(env) {
-  const row = await env.DB.prepare('SELECT MAX(updated_at) AS v, MAX(deleted_at) AS d FROM records').first();
-  return { v: Number(row && row.v) || 0, d: Number(row && row.d) || 0 };
+  // 12 строк из таблицы версий вместо полного скана записей.
+  // Если таблицы ещё нет (первый запуск) — честно падаем на старый способ.
+  try {
+    const row = await env.DB.prepare('SELECT MAX(v) AS v, MAX(d) AS d FROM versions').first();
+    if (row) return { v: Number(row.v) || 0, d: Number(row.d) || 0 };
+  } catch (e) { /* таблицы версий ещё нет */ }
+  const legacy = await env.DB.prepare('SELECT MAX(updated_at) AS v, MAX(deleted_at) AS d FROM records').first();
+  return { v: Number(legacy && legacy.v) || 0, d: Number(legacy && legacy.d) || 0 };
 }
 
 /**
@@ -813,6 +897,20 @@ async function bumpCatalogVersion(env) {
   }
 }
 
+/**
+ * Правка сотрудника/пароля/регистрации: двигаем и версию в D1, и KV-версию
+ * справочников — чтобы другие устройства увидели это за секунды, а не по расписанию.
+ */
+async function afterCatalogWrite(response, env) {
+  try {
+    if (response && response.status >= 200 && response.status < 300) {
+      await bumpVersions(env, { users: { v: nowMs(), d: 0 } });
+      await bumpCatalogVersion(env);
+    }
+  } catch (e) { /* версии не должны ломать сам ответ */ }
+  return response;
+}
+
 async function readCatalogVersion(env) {
   if (!env || !env.PHOTOS) return null;
   try {
@@ -890,9 +988,7 @@ async function handleDevices(env, actor) {
 
 async function catalogVersions(env) {
   try {
-    const rows = await env.DB.prepare(
-      'SELECT collection, MAX(updated_at) AS v, MAX(deleted_at) AS d FROM records GROUP BY collection'
-    ).all();
+    const rows = await env.DB.prepare('SELECT collection, v, d FROM versions').all();
     const out = {};
     for (const row of (rows.results || [])) {
       out[row.collection] = { v: Number(row.v) || 0, d: Number(row.d) || 0 };
@@ -906,6 +1002,7 @@ async function catalogVersions(env) {
 async function handlePing(env, actor, url) {
   await ensureIndexes(env);
   const version = await dataVersion(env);
+  noteRows(12, 0);
   // отметка устройства — не чаще, чем присылает клиент; ошибки не мешают пину
   if (actor && url) {
     const deviceId = url.searchParams.get('d');
@@ -922,6 +1019,79 @@ async function handlePing(env, actor, url) {
   return json({ ok: true, v: version.v, d: version.d, catalog: catalogVersion, collections: byCollection, serverTime: nowMs() });
 }
 
+/* ============================ счётчик расхода ============================ */
+
+/**
+ * Приблизительный счётчик: сколько строк мы прочитали и записали за сутки (UTC).
+ * Точные цифры всегда есть в панели Cloudflare; здесь — чтобы в «Проверке»
+ * было видно «сегодня 2% лимита», а не сюрприз в 18:00.
+ * В D1 пишется не чаще раза в минуту.
+ */
+let usageReads = 0;
+let usageWrites = 0;
+let usageFlushedAt = 0;
+let usageDate = '';
+
+function usageKey(ts) {
+  const d = new Date(ts || nowMs());
+  return 'usage:' + d.toISOString().slice(0, 10);
+}
+
+function noteRows(rowsRead, rowsWritten) {
+  usageReads += Math.max(0, Number(rowsRead) || 0);
+  usageWrites += Math.max(0, Number(rowsWritten) || 0);
+}
+
+function flushUsage(env) {
+  if (!env || !env.DB) return;
+  if (usageReads + usageWrites === 0) return;
+  const now = nowMs();
+  if (now - usageFlushedAt < 60000) return;
+  const reads = usageReads;
+  const writes = usageWrites;
+  usageReads = 0;
+  usageWrites = 0;
+  usageFlushedAt = now;
+  try {
+    env.DB.batch([
+      env.DB.prepare(
+        'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING'
+      ).bind(usageKey(now), '{"r":0,"w":0}')
+    ]).catch(function () { /* not critical */ });
+    env.DB.prepare(
+      'UPDATE meta SET value = json_set(value, ' +
+      "'$.r', COALESCE(json_extract(value, '$.r'), 0) + ?, " +
+      "'$.w', COALESCE(json_extract(value, '$.w'), 0) + ?) WHERE key = ?"
+    ).bind(reads, writes, usageKey(now)).run().catch(function () { /* not critical */ });
+  } catch (e) { /* счётчик не должен мешать работе */ }
+}
+
+async function handleBudget(env) {
+  let stored = { r: 0, w: 0 };
+  try {
+    const row = await env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(usageKey()).first();
+    if (row && row.value) stored = JSON.parse(row.value) || stored;
+  } catch (e) { /* таблицы meta может не быть на старой базе */ }
+  const reads = (Number(stored.r) || 0) + usageReads;
+  const writes = (Number(stored.w) || 0) + usageWrites;
+  const dayStart = Math.floor(nowMs() / 86400000) * 86400000;
+  return json({
+    ok: true,
+    date: usageKey(),
+    reads: reads,
+    writes: writes,
+    // включено в Workers Paid (месяц) и бесплатный суточный лимит — для сравнения
+    limits: {
+      freeDailyReads: 5000000,
+      freeDailyWrites: 100000,
+      paidMonthlyReads: 25000000000,
+      paidMonthlyWrites: 50000000
+    },
+    resetAt: dayStart + 86400000,
+    note: 'Приблизительный расход по данным воркера; точные цифры — в панели Cloudflare'
+  });
+}
+
 async function handleSync(request, env, actor) {
   await ensureIndexes(env);
   const body = await request.json().catch(function () { return null; });
@@ -932,6 +1102,7 @@ async function handleSync(request, env, actor) {
   const deletions = body.deletions || {};
   const accepted = {};
   const rejected = {};
+  const versionTouches = {};
   let written = 0;
 
   const statements = [];
@@ -984,6 +1155,7 @@ async function handleSync(request, env, actor) {
       );
       accepted[collection].push(record.id);
       written++;
+      touchVersion(versionTouches, collection, Number(record.updatedAt) || 0, 0);
     }
   }
 
@@ -1025,6 +1197,7 @@ async function handleSync(request, env, actor) {
         ).bind(tombstoneTime, tombstoneTime, collection, id)
       );
       accepted[collection].push(id);
+      touchVersion(versionTouches, collection, 0, tombstoneTime);
     }
   }
 
@@ -1033,6 +1206,8 @@ async function handleSync(request, env, actor) {
     for (let i = 0; i < statements.length; i += 50) {
       await env.DB.batch(statements.slice(i, i + 50));
     }
+    // Версии коллекций двигаем ровно на то, что записали: без чтения базы.
+    await bumpVersions(env, versionTouches);
   }
 
   // Режим «только отправка»: устройство присылает своё, но ничего не забирает.
@@ -1085,6 +1260,7 @@ async function handleSync(request, env, actor) {
     collectionFilter + " ORDER BY updated_at LIMIT ?"
   );
   const rows = await pullStatement.bind.apply(pullStatement, [pullSince].concat(only && only.length ? only : [], [PULL_LIMIT])).all();
+  noteRows((rows && rows.results ? rows.results.length : 0) + 12, 0);
 
   const serverChanges = {};
   let maxUpdated = since;
@@ -1138,23 +1314,81 @@ async function handleSync(request, env, actor) {
   });
 }
 
-async function handleBootstrap(env, actor) {
-  const rows = await env.DB.prepare(
-    'SELECT collection, data, updated_at FROM records WHERE deleted_at IS NULL ORDER BY collection, updated_at LIMIT 20000'
-  ).all();
+/**
+ * Полный снимок — постранично, по коллекциям, без OFFSET.
+ *
+ * Раньше здесь стояло `LIMIT 20000` на всю базу. Как только записей стало
+ * больше, клиент получал обрезанный снимок и (хуже) заменял им локальные
+ * коллекции — то есть старые продажи «пропадали». Теперь:
+ *   • страница за страницей по (updated_at, id) — индексный диапазон, без скана;
+ *   • клиент идёт по коллекциям до hasMore = false;
+ *   • обрезать нечем: сколько есть, столько и отдаём.
+ *
+ * GET /api/bootstrap                        → список коллекций и размер страницы
+ * GET /api/bootstrap?collection=sales&limit=500&after=…&afterId=… → страница
+ */
+async function handleBootstrap(env, actor, url) {
+  await ensureIndexes(env);
+  const params = (url && url.searchParams) || new URLSearchParams();
+  const collection = params.get('collection');
+  const limit = Math.min(1000, Math.max(50, Number(params.get('limit')) || 500));
 
+  if (!collection) {
+    return json({
+      ok: true,
+      paged: true,
+      serverTime: nowMs(),
+      limit: limit,
+      collections: COLLECTIONS.slice(),
+      user: publicUser(actor)
+    });
+  }
+  if (COLLECTIONS.indexOf(collection) === -1) {
+    return json({ error: 'Неизвестная коллекция: ' + collection }, 400);
+  }
+
+  const after = Number(params.get('after')) || 0;
+  const afterId = String(params.get('afterId') || '');
   const extraScope = actor.role === 'seller' ? await sellerStockScope(env, actor) : null;
-  const out = {};
-  for (const row of (rows.results || [])) {
+
+  const where = after
+    ? 'collection = ? AND deleted_at IS NULL AND (updated_at > ? OR (updated_at = ? AND id > ?))'
+    : 'collection = ? AND deleted_at IS NULL';
+  const bind = after
+    ? [collection, after, after, afterId, limit + 1]
+    : [collection, limit + 1];
+
+  const stmt = env.DB.prepare(
+    'SELECT id, data, updated_at FROM records WHERE ' + where + ' ORDER BY updated_at, id LIMIT ?'
+  );
+  const rows = await stmt.bind.apply(stmt, bind).all();
+
+  const list = (rows && rows.results) || [];
+  const hasMore = list.length > limit;
+  const page = hasMore ? list.slice(0, limit) : list;
+  const out = [];
+  let last = null;
+
+  for (const row of page) {
+    last = row;
     try {
       const record = JSON.parse(row.data);
-      const scoped = scopeRecordsForActor(actor, row.collection, [record], extraScope)[0];
+      const scoped = scopeRecordsForActor(actor, collection, [record], extraScope)[0];
       if (!scoped) continue;
-      if (!out[row.collection]) out[row.collection] = [];
-      out[row.collection].push(scoped);
-    } catch (e) { /* ignore */ }
+      out.push(scoped);
+    } catch (e) { /* битую строку пропускаем, страницу не ломаем */ }
   }
-  return json({ ok: true, serverTime: nowMs(), cursor: nowMs(), changes: out, user: publicUser(actor) });
+
+  return json({
+    ok: true,
+    collection: collection,
+    count: out.length,
+    scanned: page.length,
+    hasMore: hasMore,
+    next: last ? { after: Number(last.updated_at) || 0, afterId: String(last.id) } : null,
+    serverTime: nowMs(),
+    changes: (function () { const one = {}; one[collection] = out; return one; })()
+  });
 }
 
 /* ============================ инициализация базы ============================ */
@@ -1451,7 +1685,7 @@ async function route(request, env) {
       db: !!env.DB,
       dbBinding: env.DB ? (env._boundAs || 'DB') : null,
       dbError: dbError,
-      features: ['init', 'db-alias', 'health', 'revenue'],
+      features: ['init', 'db-alias', 'health', 'revenue', 'versions', 'paged-bootstrap', 'budget'],
       photos: !!env.PHOTOS,
       bindings: Object.keys(env).filter(function (k) { return k === k.toUpperCase() && k.length <= 12; })
     });
@@ -1460,7 +1694,7 @@ async function route(request, env) {
   if (path === '/api/init' && (method === 'POST' || method === 'GET')) return handleInit(request, env);
   if (path === '/api/stats' && method === 'GET') return handleStats(env);
 
-  if (path === '/api/register' && method === 'POST') return handleRegister(request, env);
+  if (path === '/api/register' && method === 'POST') return afterCatalogWrite(await handleRegister(request, env), env);
   if (path === '/api/login' && method === 'POST') return handleLogin(request, env);
 
   const auth = await authenticate(request, env);
@@ -1471,15 +1705,16 @@ async function route(request, env) {
     return json({ ok: true, user: publicUser(actor) });
   }
   if (path === '/api/ping' && method === 'GET') return handlePing(env, actor, url);
+  if (path === '/api/budget' && method === 'GET') return handleBudget(env);
   if (path === '/api/revenue' && method === 'GET') return handleRevenue(env, actor, url);
   if (path === '/api/devices' && method === 'GET') return handleDevices(env, actor);
   if (path === '/api/photos' && method === 'POST') return handlePhotoUpload(request, env);
   if (path === '/api/sync' && method === 'POST') return handleSync(request, env, actor);
-  if (path === '/api/bootstrap' && method === 'GET') return handleBootstrap(env, actor);
-  if (path === '/api/password' && method === 'POST') return handleChangePassword(request, env, actor);
-  if (path === '/api/users/password' && method === 'POST') return handleResetPassword(request, env, actor);
-  if (path === '/api/users' && method === 'POST') return handleCreateUser(request, env, actor);
-  if (path === '/api/users/update' && method === 'POST') return handleUpdateUser(request, env, actor);
+  if (path === '/api/bootstrap' && method === 'GET') return handleBootstrap(env, actor, url);
+  if (path === '/api/password' && method === 'POST') return afterCatalogWrite(await handleChangePassword(request, env, actor), env);
+  if (path === '/api/users/password' && method === 'POST') return afterCatalogWrite(await handleResetPassword(request, env, actor), env);
+  if (path === '/api/users' && method === 'POST') return afterCatalogWrite(await handleCreateUser(request, env, actor), env);
+  if (path === '/api/users/update' && method === 'POST') return afterCatalogWrite(await handleUpdateUser(request, env, actor), env);
 
   return json({ error: 'Метод не найден: ' + method + ' ' + path }, 404);
 }
@@ -1539,7 +1774,36 @@ export default {
         return withCors(json({ error: 'Слишком большой запрос' }, 413), request);
       }
 
+      // Пинг — самый частый запрос. Правки редкие, поэтому ответ на 15 секунд
+      // кладём в кэш Cloudflare: десятки устройств получают его без чтения D1.
+      // ?fresh=1 — принудительно мимо кэша (кнопка «Обновить данные»).
+      const pingUrl = new URL(request.url);
+      const canCachePing = path === '/api/ping' && request.method === 'GET' &&
+        !pingUrl.searchParams.get('d') && !pingUrl.searchParams.get('fresh');
+      if (canCachePing) {
+        try {
+          const cache = caches.default;
+          const key = new Request('https://ping-cache.internal/ping?v=1', { method: 'GET' });
+          const hit = await cache.match(key);
+          if (hit) return withCors(hit, request);
+          const fresh = await route(request, env);
+          if (fresh.status === 200) {
+            const body = await fresh.text();
+            const headers = {
+              'content-type': 'application/json; charset=utf-8',
+              'cache-control': 'public, max-age=15'
+            };
+            await cache.put(key, new Response(body, { status: 200, headers: headers }));
+            return withCors(new Response(body, { status: 200, headers: headers }), request);
+          }
+          return withCors(fresh, request);
+        } catch (e) {
+          // кэша нет (локальный запуск) — обычный путь
+        }
+      }
+
       const response = await route(request, env);
+      flushUsage(env);
       return withCors(response, request);
     } catch (err) {
       const details = err && err.message ? String(err.message) : String(err);
@@ -1548,9 +1812,9 @@ export default {
         return withCors(json({
           ok: false,
           code: 'db-quota',
-          error: 'Дневной лимит базы исчерпан — данные обновятся после 05:00 (полночь UTC)',
+          error: 'Дневной лимит базы исчерпан — данные обновятся после 05:00 по Актобе (полночь UTC)',
           details: details,
-          resetAt: Math.ceil(nowMs() / 86400000) * 86400000 - 5 * 3600 * 1000
+          resetAt: nextQuotaResetAt()
         }, 503), request);
       }
       return withCors(json({

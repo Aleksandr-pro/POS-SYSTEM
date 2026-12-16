@@ -3382,7 +3382,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.39',
+  version: '3.6.40',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -9114,8 +9114,10 @@ if (typeof module !== 'undefined' && module.exports) {
         try {
           var reportDevice = Date.now() - (cfg.lastDeviceReport || 0) > 30 * 60 * 1000;
           var pingUrl = '/api/ping';
+          // ручное обновление — всегда свежие данные, мимо кэша на 15 секунд
+          if (manualPull) pingUrl += '?fresh=1';
           if (reportDevice) {
-            pingUrl += '?d=' + encodeURIComponent(cfg.deviceId || '') +
+            pingUrl += (pingUrl.indexOf('?') === -1 ? '?' : '&') + 'd=' + encodeURIComponent(cfg.deviceId || '') +
               '&v=' + encodeURIComponent(appVersion()) +
               '&p=' + encodeURIComponent(platformName());
           }
@@ -9577,8 +9579,8 @@ if (typeof module !== 'undefined' && module.exports) {
     var needle = String(username || '').trim().toLowerCase();
     if (!needle) return null;
     try {
-      var data = await apiRequest('/api/bootstrap');
-      var users = (data && data.changes && data.changes.users) || [];
+      var snapshot = await serverSnapshot();
+      var users = (snapshot && snapshot.collections && snapshot.collections.users) || [];
       for (var i = 0; i < users.length; i++) {
         if (String(users[i] && users[i].username || '').trim().toLowerCase() === needle) return users[i];
       }
@@ -9785,16 +9787,66 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
-   * Полный снимок сервера для аудита: все записи, которые видит
-   * текущая учётная запись (bootstrap отдаёт до 20 000 записей).
+   * Приблизительный расход лимита базы за сегодня (по данным сервера).
+   * Нужен, чтобы в «Проверке» было видно «сегодня 2% лимита», а не сюрприз вечером.
    */
-  async function serverSnapshot() {
-    var data = await apiRequest('/api/bootstrap');
-    var changes = (data && data.changes) || {};
+  async function budget() {
+    return apiRequest('/api/budget', { timeout: 15000 });
+  }
+
+  /**
+   * Полный снимок сервера — постранично, по коллекциям.
+   *
+   * Раньше сервер отдавал всё разом с LIMIT 20000: когда записей стало больше,
+   * клиент получал обрезанный снимок и терял старые продажи. Теперь идём
+   * страницами до конца. Если хотя бы одна страница не пришла — бросаем ошибку,
+   * и вызывающий код ничего не меняет (лучше без обновления, чем с половиной).
+   */
+  async function serverSnapshot(onProgress) {
+    var head = await apiRequest('/api/bootstrap', { timeout: 20000 });
+    if (!head || !head.paged) {
+      // старый сервер — отдаёт всё разом
+      var legacyChanges = (head && head.changes) || {};
+      return {
+        users: legacyChanges.users || [],
+        collections: legacyChanges,
+        serverTime: (head && head.serverTime) || Date.now(),
+        legacy: true,
+        pages: 1
+      };
+    }
+    var names = head.collections || [];
+    var limit = Number(head.limit) || 500;
+    var collections = {};
+    var pages = 0;
+
+    for (var i = 0; i < names.length; i++) {
+      var name = names[i];
+      var out = [];
+      var after = 0;
+      var afterId = '';
+      for (var guard = 0; guard < 500; guard++) {
+        var query = '/api/bootstrap?collection=' + encodeURIComponent(name) +
+          '&limit=' + limit +
+          (after ? '&after=' + after + '&afterId=' + encodeURIComponent(afterId) : '');
+        var page = await apiRequest(query, { timeout: 30000 });
+        if (!page || !page.ok) throw new Error('Не удалось получить «' + name + '» с сервера');
+        var chunk = (page.changes && page.changes[name]) || [];
+        out = out.concat(chunk);
+        pages++;
+        if (onProgress) onProgress(name, out.length);
+        if (!page.hasMore) break;
+        if (!page.next) throw new Error('Сервер не отдал продолжение для «' + name + '»');
+        after = page.next.after;
+        afterId = page.next.afterId;
+      }
+      collections[name] = out;
+    }
     return {
-      users: changes.users || [],
-      collections: changes,
-      serverTime: (data && data.serverTime) || Date.now()
+      users: collections.users || [],
+      collections: collections,
+      serverTime: head.serverTime || Date.now(),
+      pages: pages
     };
   }
 
@@ -9804,12 +9856,23 @@ if (typeof module !== 'undefined' && module.exports) {
    * На сервер при этом ничего не отправляется: все записи помечаются как уже
    * синхронизированные, поэтому дописывать в базу сервера нечего.
    */
+  /**
+   * Приводит локальные данные к серверным — СЛИЯНИЕМ, а не заменой.
+   *
+   * Правила:
+   *   • записей на сервере больше нет в снимке → локальную всё равно оставляем
+   *     (сервер ничего не удаляет этим путём; удаления приходят надгробиями);
+   *   • локальная запись новее серверной → остаётся локальная и уйдёт отправкой;
+   *   • полученное с сервера помечаем как синхронизированное, чтобы не гонять обратно.
+   * Поэтому даже неполный снимок не может «стереть» старые продажи.
+   */
   async function applyServerSnapshot() {
     var snapshot = await serverSnapshot();
     var collections = snapshot.collections || {};
     var state = ensureSyncState();
     var report = {};
     var empty = [];
+    var added = 0, updated = 0, kept = 0;
 
     SYNC_COLLECTIONS.forEach(function (collection) {
       var incoming = collections[collection];
@@ -9827,31 +9890,66 @@ if (typeof module !== 'undefined' && module.exports) {
         return;
       }
 
-      if (collection === 'users') {
-        // пароли на сервере не отдаются: свои локальные сохраняем, чтобы вход не слетел
-        var localPass = {};
-        (DB.users || []).forEach(function (u) { if (u && u.id && u.pass) localPass[u.id] = u.pass; });
-        DB.users = incoming.map(function (u) {
-          var row = Object.assign({}, u);
-          if (localPass[row.id]) row.pass = localPass[row.id];
-          return row;
-        });
-      } else {
-        DB[collection] = incoming.map(function (row) { return Object.assign({}, row); });
-      }
+      var local = Array.isArray(DB[collection]) ? DB[collection] : [];
+      var byId = {};
+      local.forEach(function (row) { if (row && row.id) byId[row.id] = row; });
 
-      markVersions(collection, DB[collection]);
-      report[collection] = DB[collection].length;
+      var serverIds = {};
+      var merged = [];
+
+      incoming.forEach(function (serverRow) {
+        if (!serverRow || !serverRow.id) return;
+        serverIds[serverRow.id] = true;
+        var mine = byId[serverRow.id];
+        var serverStamp = serverRow.updatedAt || serverRow.createdAt || 0;
+        if (mine) {
+          var myStamp = mine.updatedAt || mine.createdAt || 0;
+          if (myStamp > serverStamp) {
+            // наше новее — оставляем и отправим следующим проходом
+            merged.push(mine);
+            kept++;
+            return;
+          }
+          var row = Object.assign({}, serverRow);
+          if (collection === 'users' && mine.pass && !row.pass) row.pass = mine.pass;
+          merged.push(row);
+          markVersions(collection, [row]);
+          updated++;
+          return;
+        }
+        merged.push(serverRow);
+        markVersions(collection, [serverRow]);
+        added++;
+      });
+
+      // записи, которых не было в снимке, сохраняем как есть
+      local.forEach(function (row) {
+        if (!row || !row.id) return;
+        if (serverIds[row.id]) return;
+        merged.push(row);
+        kept++;
+      });
+
+      DB[collection] = merged;
+      report[collection] = merged.length;
     });
 
-    // серверные удаления уже учтены снимком — старые метки отправлять не нужно
-    state.deleted = {};
+    // Метки удалений НЕ стираем: если запись удалили локально, сервер должен
+    // узнать об этом. Повторная отправка безопасна — она идемпотентна.
     if (DB.session && Array.isArray(DB.users) && DB.users.length) {
       var stillThere = DB.users.some(function (u) { return u.id === DB.session.userId; });
       if (!stillThere) DB.session = null;
     }
     saveDB();
-    return { report: report, empty: empty, serverTime: snapshot.serverTime };
+    return {
+      report: report,
+      empty: empty,
+      added: added,
+      updated: updated,
+      kept: kept,
+      pages: snapshot.pages || 1,
+      serverTime: snapshot.serverTime
+    };
   }
 
   /**
@@ -9985,6 +10083,7 @@ if (typeof module !== 'undefined' && module.exports) {
     remapUserId: remapUserId,
     serverSnapshot: serverSnapshot,
     revenueRange: revenueRange,
+    budget: budget,
     ensureServerData: ensureServerData,
     restoreProductPhotos: restoreProductPhotos,
     applyServerSnapshot: applyServerSnapshot,
@@ -10498,6 +10597,116 @@ if (typeof module !== 'undefined' && module.exports) {
    * Сверка выручки за сегодня по каждой точке: что видит устройство и что
    * посчитал сервер. Ответ на «касса показывает одно, панель другое».
    */
+  /**
+   * «Вечернее окно»: главный вопрос админа в 18:00–03:00 — вижу ли я ВСЁ.
+   *
+   * Отвечаем тремя строками, каждая проверяемая:
+   *   • копия дня: сколько чеков за сегодня на устройстве и сколько на сервере;
+   *   • расход лимита базы (приблизительный, по данным воркера);
+   *   • очередь отправки и время последней синхронизации.
+   * Ничего не меняет и не чинит — только показывает состояние.
+   */
+  async function checkEvening(user) {
+    var out = [];
+    var api = window.POS_API;
+    var dayFrom = startOfDay(new Date());
+    var dayTo = dayFrom + 86400000;
+
+    var mine = (DB.sales || []).filter(function (sale) {
+      return sale && sale.createdAt >= dayFrom && sale.createdAt < dayTo;
+    });
+    var localCount = mine.length;
+    var localSum = mine.reduce(function (sum, sale) { return sum + (Number(sale.total) || 0); }, 0);
+
+    if (!api || !api.isServerConfigured || !api.isServerConfigured()) {
+      out.push(warn('Вечернее окно', 'Копия дня только на этом устройстве',
+        'Чеков за сегодня: ' + localCount + ' · ' + money(localSum),
+        'Сервер не подключён — данные других точек не подтягиваются.'));
+      return out;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      out.push(warn('Вечернее окно', 'Нет интернета — показываю локальную копию',
+        'Чеков за сегодня: ' + localCount + ' · ' + money(localSum),
+        'Проверьте связь: после подключения копия дня обновится сама.'));
+      return out;
+    }
+
+    // 1. Полнота копии дня: сервер против устройства
+    try {
+      var data = await api.revenueRange(dayFrom, dayTo);
+      var points = (data && data.points) || {};
+      var allowed = allowedPoints(user);
+      var serverCount = 0;
+      var serverSum = 0;
+      Object.keys(points).forEach(function (key) {
+        var bucket = points[key] || {};
+        var pointId = bucket.pointId || (key === 'none' ? null : key);
+        if (allowed && pointId && allowed.indexOf(pointId) === -1) return;
+        serverCount += Number(bucket.count) || 0;
+        serverSum += Number(bucket.total) || 0;
+      });
+      var sameCount = serverCount === localCount;
+      var sameMoney = Math.abs(serverSum - localSum) < 0.01;
+      if (sameCount && sameMoney) {
+        out.push(ok('Вечернее окно', 'Копия дня полная',
+          'Чеков: ' + localCount + ' · ' + money(localSum) + ' — совпадает с сервером'));
+      } else {
+        var hint = serverCount > localCount
+          ? 'На сервере больше — нажмите «Обновить данные», чтобы догрузить сегодняшние чеки.'
+          : 'На устройстве больше — нажмите «Отправить сейчас», чтобы сервер получил всё.';
+        out.push(warn('Вечернее окно', 'Копия дня неполная',
+          'На устройстве: ' + localCount + ' чеков на ' + money(localSum) +
+          '. На сервере: ' + serverCount + ' чеков на ' + money(serverSum) + '.', hint));
+      }
+    } catch (e) {
+      out.push(warn('Вечернее окно', 'Полноту копии дня проверить не удалось',
+        String((e && e.message) || e), 'Данные на устройстве целы — попробуйте позже.'));
+    }
+
+    // 2. Расход лимита базы
+    try {
+      if (typeof api.budget === 'function') {
+        var b = await api.budget();
+        var reads = Number(b && b.reads) || 0;
+        var limits = (b && b.limits) || {};
+        var dayLimit = Number(limits.freeDailyReads) || 5000000;
+        var percent = dayLimit ? Math.round((reads / dayLimit) * 1000) / 10 : 0;
+        var detail = 'Прочитано строк: ' + reads.toLocaleString('ru-RU') +
+          ' · записано: ' + (Number(b && b.writes) || 0).toLocaleString('ru-RU') +
+          ' · ' + percent + '% дневного лимита';
+        if (percent >= 80) {
+          out.push(bad('Вечернее окно', 'Лимит базы почти исчерпан', detail,
+            'До сброса (05:00) работа идёт без облака: продажи пишутся на устройстве и уйдут сами.'));
+        } else if (percent >= 50) {
+          out.push(warn('Вечернее окно', 'Лимит базы израсходован наполовину', detail,
+            'Всё работает. Если к вечеру дойдёт до 80% — облако само перейдёт в экономный режим.'));
+        } else {
+          out.push(ok('Вечернее окно', 'Лимит базы', detail + ' — запас есть'));
+        }
+      }
+    } catch (e) {
+      out.push(warn('Вечернее окно', 'Расход лимита узнать не удалось',
+        String((e && e.message) || e), 'На работу это не влияет.'));
+    }
+
+    // 3. Очередь отправки и свежесть
+    var st = api.syncStatus ? api.syncStatus() : {};
+    var pending = Number(st.pending) || 0;
+    if (pending > 0) {
+      out.push(warn('Вечернее окно', 'Не отправлено записей: ' + pending,
+        'Они лежат на устройстве и уйдут автоматически',
+        'Нажмите «Отправить сейчас», если нужно, чтобы сервер получил их немедленно.'));
+    } else {
+      out.push(ok('Вечернее окно', 'Очередь отправки пуста', 'Все записи уже на сервере'));
+    }
+    var lastSync = Number(st.lastSyncAt) || 0;
+    out.push(lastSync
+      ? ok('Вечернее окно', 'Последняя синхронизация', fmtDateTime(lastSync))
+      : warn('Вечернее окно', 'Синхронизации ещё не было', 'Данные только на этом устройстве'));
+
+    return out;
+  }
+
   function checkRevenue(user) {
     var api = window.POS_API;
     if (!api || typeof api.revenueRange !== 'function') {
@@ -10669,6 +10878,7 @@ if (typeof module !== 'undefined' && module.exports) {
     run: run,
     checkServer: checkServer,
     checkRevenue: checkRevenue,
+    checkEvening: checkEvening,
     localRevenue: localRevenue,
     summarize: summarize,
     reportText: reportText
@@ -19497,7 +19707,7 @@ window.addEventListener('pos:storage-error', function () {
             '<div class="page-actions flex gap-8 wrap">' + actions + '</div>' +
           '</div>' +
           summaryCard(result.summary, result.at) +
-          groupsHtml(result.items, (state.serverItems || []).concat(state.revenueItems || [])) +
+          groupsHtml(result.items, (state.serverItems || []).concat(state.revenueItems || []).concat(state.eveningItems || [])) +
           '<div class="form-note info" style="margin-top:6px">' + icon('info', 15) +
             '<span>Здесь ничего не удаляется и не исправляется автоматически. Если проверка показывает ошибку — нажмите «Отчёт для поддержки» и отправьте текст разработчику: в нём версия, устройство, очередь отправки и последние сбои.</span>' +
           '</div>' +
@@ -19519,6 +19729,18 @@ window.addEventListener('pos:storage-error', function () {
         });
       }
 
+      // «Вечернее окно»: копия дня, расход лимита, очередь отправки.
+      if (window.PosSelfCheck && typeof window.PosSelfCheck.checkEvening === 'function' &&
+          !state.eveningBusy && Date.now() - (state.eveningAt || 0) > REVENUE_EVERY) {
+        state.eveningBusy = true;
+        state.eveningAt = Date.now();
+        window.PosSelfCheck.checkEvening(user).then(function (items) {
+          state.eveningBusy = false;
+          state.eveningItems = items;
+          if (document.body.contains(root) && activePageIsCheck()) ctx.rerender();
+        }).catch(function () { state.eveningBusy = false; });
+      }
+
       function activePageIsCheck() {
         return (location.hash || '').indexOf('check') !== -1;
       }
@@ -19530,7 +19752,9 @@ window.addEventListener('pos:storage-error', function () {
       root.querySelector('#ckAgain').addEventListener('click', function () {
         state.serverItems = null;
         state.revenueItems = null;
+        state.eveningItems = null;
         state.revenueAt = 0;
+        state.eveningAt = 0;
         rebuild();
         toast('Проверено заново', 'success');
       });
@@ -19567,13 +19791,16 @@ window.addEventListener('pos:storage-error', function () {
         state.revenueAt = Date.now();
         Promise.all([
           window.PosSelfCheck.checkServer(),
-          window.PosSelfCheck.checkRevenue(user)
+          window.PosSelfCheck.checkRevenue(user),
+          window.PosSelfCheck.checkEvening(user)
         ]).then(function (results) {
           setButtonBusy(serverBtn, false);
           state.serverItems = results[0];
           state.revenueItems = results[1];
+          state.eveningItems = results[2] || [];
+          state.eveningAt = Date.now();
           rebuild();
-          var all = results[0].concat(results[1]);
+          var all = results[0].concat(results[1]).concat(results[2] || []);
           var problems = all.filter(function (it) { return it.level !== 'ok'; }).length;
           toast(problems ? 'Есть расхождения — смотрите разделы «Выручка» и «Сервер»' : 'Записи и выручка совпадают с сервером',
             problems ? 'warn' : 'success', 6000);

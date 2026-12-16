@@ -479,6 +479,116 @@
    * Сверка выручки за сегодня по каждой точке: что видит устройство и что
    * посчитал сервер. Ответ на «касса показывает одно, панель другое».
    */
+  /**
+   * «Вечернее окно»: главный вопрос админа в 18:00–03:00 — вижу ли я ВСЁ.
+   *
+   * Отвечаем тремя строками, каждая проверяемая:
+   *   • копия дня: сколько чеков за сегодня на устройстве и сколько на сервере;
+   *   • расход лимита базы (приблизительный, по данным воркера);
+   *   • очередь отправки и время последней синхронизации.
+   * Ничего не меняет и не чинит — только показывает состояние.
+   */
+  async function checkEvening(user) {
+    var out = [];
+    var api = window.POS_API;
+    var dayFrom = startOfDay(new Date());
+    var dayTo = dayFrom + 86400000;
+
+    var mine = (DB.sales || []).filter(function (sale) {
+      return sale && sale.createdAt >= dayFrom && sale.createdAt < dayTo;
+    });
+    var localCount = mine.length;
+    var localSum = mine.reduce(function (sum, sale) { return sum + (Number(sale.total) || 0); }, 0);
+
+    if (!api || !api.isServerConfigured || !api.isServerConfigured()) {
+      out.push(warn('Вечернее окно', 'Копия дня только на этом устройстве',
+        'Чеков за сегодня: ' + localCount + ' · ' + money(localSum),
+        'Сервер не подключён — данные других точек не подтягиваются.'));
+      return out;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      out.push(warn('Вечернее окно', 'Нет интернета — показываю локальную копию',
+        'Чеков за сегодня: ' + localCount + ' · ' + money(localSum),
+        'Проверьте связь: после подключения копия дня обновится сама.'));
+      return out;
+    }
+
+    // 1. Полнота копии дня: сервер против устройства
+    try {
+      var data = await api.revenueRange(dayFrom, dayTo);
+      var points = (data && data.points) || {};
+      var allowed = allowedPoints(user);
+      var serverCount = 0;
+      var serverSum = 0;
+      Object.keys(points).forEach(function (key) {
+        var bucket = points[key] || {};
+        var pointId = bucket.pointId || (key === 'none' ? null : key);
+        if (allowed && pointId && allowed.indexOf(pointId) === -1) return;
+        serverCount += Number(bucket.count) || 0;
+        serverSum += Number(bucket.total) || 0;
+      });
+      var sameCount = serverCount === localCount;
+      var sameMoney = Math.abs(serverSum - localSum) < 0.01;
+      if (sameCount && sameMoney) {
+        out.push(ok('Вечернее окно', 'Копия дня полная',
+          'Чеков: ' + localCount + ' · ' + money(localSum) + ' — совпадает с сервером'));
+      } else {
+        var hint = serverCount > localCount
+          ? 'На сервере больше — нажмите «Обновить данные», чтобы догрузить сегодняшние чеки.'
+          : 'На устройстве больше — нажмите «Отправить сейчас», чтобы сервер получил всё.';
+        out.push(warn('Вечернее окно', 'Копия дня неполная',
+          'На устройстве: ' + localCount + ' чеков на ' + money(localSum) +
+          '. На сервере: ' + serverCount + ' чеков на ' + money(serverSum) + '.', hint));
+      }
+    } catch (e) {
+      out.push(warn('Вечернее окно', 'Полноту копии дня проверить не удалось',
+        String((e && e.message) || e), 'Данные на устройстве целы — попробуйте позже.'));
+    }
+
+    // 2. Расход лимита базы
+    try {
+      if (typeof api.budget === 'function') {
+        var b = await api.budget();
+        var reads = Number(b && b.reads) || 0;
+        var limits = (b && b.limits) || {};
+        var dayLimit = Number(limits.freeDailyReads) || 5000000;
+        var percent = dayLimit ? Math.round((reads / dayLimit) * 1000) / 10 : 0;
+        var detail = 'Прочитано строк: ' + reads.toLocaleString('ru-RU') +
+          ' · записано: ' + (Number(b && b.writes) || 0).toLocaleString('ru-RU') +
+          ' · ' + percent + '% дневного лимита';
+        if (percent >= 80) {
+          out.push(bad('Вечернее окно', 'Лимит базы почти исчерпан', detail,
+            'До сброса (05:00) работа идёт без облака: продажи пишутся на устройстве и уйдут сами.'));
+        } else if (percent >= 50) {
+          out.push(warn('Вечернее окно', 'Лимит базы израсходован наполовину', detail,
+            'Всё работает. Если к вечеру дойдёт до 80% — облако само перейдёт в экономный режим.'));
+        } else {
+          out.push(ok('Вечернее окно', 'Лимит базы', detail + ' — запас есть'));
+        }
+      }
+    } catch (e) {
+      out.push(warn('Вечернее окно', 'Расход лимита узнать не удалось',
+        String((e && e.message) || e), 'На работу это не влияет.'));
+    }
+
+    // 3. Очередь отправки и свежесть
+    var st = api.syncStatus ? api.syncStatus() : {};
+    var pending = Number(st.pending) || 0;
+    if (pending > 0) {
+      out.push(warn('Вечернее окно', 'Не отправлено записей: ' + pending,
+        'Они лежат на устройстве и уйдут автоматически',
+        'Нажмите «Отправить сейчас», если нужно, чтобы сервер получил их немедленно.'));
+    } else {
+      out.push(ok('Вечернее окно', 'Очередь отправки пуста', 'Все записи уже на сервере'));
+    }
+    var lastSync = Number(st.lastSyncAt) || 0;
+    out.push(lastSync
+      ? ok('Вечернее окно', 'Последняя синхронизация', fmtDateTime(lastSync))
+      : warn('Вечернее окно', 'Синхронизации ещё не было', 'Данные только на этом устройстве'));
+
+    return out;
+  }
+
   function checkRevenue(user) {
     var api = window.POS_API;
     if (!api || typeof api.revenueRange !== 'function') {
@@ -650,6 +760,7 @@
     run: run,
     checkServer: checkServer,
     checkRevenue: checkRevenue,
+    checkEvening: checkEvening,
     localRevenue: localRevenue,
     summarize: summarize,
     reportText: reportText

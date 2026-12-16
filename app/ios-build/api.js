@@ -961,8 +961,10 @@
         try {
           var reportDevice = Date.now() - (cfg.lastDeviceReport || 0) > 30 * 60 * 1000;
           var pingUrl = '/api/ping';
+          // ручное обновление — всегда свежие данные, мимо кэша на 15 секунд
+          if (manualPull) pingUrl += '?fresh=1';
           if (reportDevice) {
-            pingUrl += '?d=' + encodeURIComponent(cfg.deviceId || '') +
+            pingUrl += (pingUrl.indexOf('?') === -1 ? '?' : '&') + 'd=' + encodeURIComponent(cfg.deviceId || '') +
               '&v=' + encodeURIComponent(appVersion()) +
               '&p=' + encodeURIComponent(platformName());
           }
@@ -1424,8 +1426,8 @@
     var needle = String(username || '').trim().toLowerCase();
     if (!needle) return null;
     try {
-      var data = await apiRequest('/api/bootstrap');
-      var users = (data && data.changes && data.changes.users) || [];
+      var snapshot = await serverSnapshot();
+      var users = (snapshot && snapshot.collections && snapshot.collections.users) || [];
       for (var i = 0; i < users.length; i++) {
         if (String(users[i] && users[i].username || '').trim().toLowerCase() === needle) return users[i];
       }
@@ -1632,16 +1634,66 @@
   }
 
   /**
-   * Полный снимок сервера для аудита: все записи, которые видит
-   * текущая учётная запись (bootstrap отдаёт до 20 000 записей).
+   * Приблизительный расход лимита базы за сегодня (по данным сервера).
+   * Нужен, чтобы в «Проверке» было видно «сегодня 2% лимита», а не сюрприз вечером.
    */
-  async function serverSnapshot() {
-    var data = await apiRequest('/api/bootstrap');
-    var changes = (data && data.changes) || {};
+  async function budget() {
+    return apiRequest('/api/budget', { timeout: 15000 });
+  }
+
+  /**
+   * Полный снимок сервера — постранично, по коллекциям.
+   *
+   * Раньше сервер отдавал всё разом с LIMIT 20000: когда записей стало больше,
+   * клиент получал обрезанный снимок и терял старые продажи. Теперь идём
+   * страницами до конца. Если хотя бы одна страница не пришла — бросаем ошибку,
+   * и вызывающий код ничего не меняет (лучше без обновления, чем с половиной).
+   */
+  async function serverSnapshot(onProgress) {
+    var head = await apiRequest('/api/bootstrap', { timeout: 20000 });
+    if (!head || !head.paged) {
+      // старый сервер — отдаёт всё разом
+      var legacyChanges = (head && head.changes) || {};
+      return {
+        users: legacyChanges.users || [],
+        collections: legacyChanges,
+        serverTime: (head && head.serverTime) || Date.now(),
+        legacy: true,
+        pages: 1
+      };
+    }
+    var names = head.collections || [];
+    var limit = Number(head.limit) || 500;
+    var collections = {};
+    var pages = 0;
+
+    for (var i = 0; i < names.length; i++) {
+      var name = names[i];
+      var out = [];
+      var after = 0;
+      var afterId = '';
+      for (var guard = 0; guard < 500; guard++) {
+        var query = '/api/bootstrap?collection=' + encodeURIComponent(name) +
+          '&limit=' + limit +
+          (after ? '&after=' + after + '&afterId=' + encodeURIComponent(afterId) : '');
+        var page = await apiRequest(query, { timeout: 30000 });
+        if (!page || !page.ok) throw new Error('Не удалось получить «' + name + '» с сервера');
+        var chunk = (page.changes && page.changes[name]) || [];
+        out = out.concat(chunk);
+        pages++;
+        if (onProgress) onProgress(name, out.length);
+        if (!page.hasMore) break;
+        if (!page.next) throw new Error('Сервер не отдал продолжение для «' + name + '»');
+        after = page.next.after;
+        afterId = page.next.afterId;
+      }
+      collections[name] = out;
+    }
     return {
-      users: changes.users || [],
-      collections: changes,
-      serverTime: (data && data.serverTime) || Date.now()
+      users: collections.users || [],
+      collections: collections,
+      serverTime: head.serverTime || Date.now(),
+      pages: pages
     };
   }
 
@@ -1651,12 +1703,23 @@
    * На сервер при этом ничего не отправляется: все записи помечаются как уже
    * синхронизированные, поэтому дописывать в базу сервера нечего.
    */
+  /**
+   * Приводит локальные данные к серверным — СЛИЯНИЕМ, а не заменой.
+   *
+   * Правила:
+   *   • записей на сервере больше нет в снимке → локальную всё равно оставляем
+   *     (сервер ничего не удаляет этим путём; удаления приходят надгробиями);
+   *   • локальная запись новее серверной → остаётся локальная и уйдёт отправкой;
+   *   • полученное с сервера помечаем как синхронизированное, чтобы не гонять обратно.
+   * Поэтому даже неполный снимок не может «стереть» старые продажи.
+   */
   async function applyServerSnapshot() {
     var snapshot = await serverSnapshot();
     var collections = snapshot.collections || {};
     var state = ensureSyncState();
     var report = {};
     var empty = [];
+    var added = 0, updated = 0, kept = 0;
 
     SYNC_COLLECTIONS.forEach(function (collection) {
       var incoming = collections[collection];
@@ -1674,31 +1737,66 @@
         return;
       }
 
-      if (collection === 'users') {
-        // пароли на сервере не отдаются: свои локальные сохраняем, чтобы вход не слетел
-        var localPass = {};
-        (DB.users || []).forEach(function (u) { if (u && u.id && u.pass) localPass[u.id] = u.pass; });
-        DB.users = incoming.map(function (u) {
-          var row = Object.assign({}, u);
-          if (localPass[row.id]) row.pass = localPass[row.id];
-          return row;
-        });
-      } else {
-        DB[collection] = incoming.map(function (row) { return Object.assign({}, row); });
-      }
+      var local = Array.isArray(DB[collection]) ? DB[collection] : [];
+      var byId = {};
+      local.forEach(function (row) { if (row && row.id) byId[row.id] = row; });
 
-      markVersions(collection, DB[collection]);
-      report[collection] = DB[collection].length;
+      var serverIds = {};
+      var merged = [];
+
+      incoming.forEach(function (serverRow) {
+        if (!serverRow || !serverRow.id) return;
+        serverIds[serverRow.id] = true;
+        var mine = byId[serverRow.id];
+        var serverStamp = serverRow.updatedAt || serverRow.createdAt || 0;
+        if (mine) {
+          var myStamp = mine.updatedAt || mine.createdAt || 0;
+          if (myStamp > serverStamp) {
+            // наше новее — оставляем и отправим следующим проходом
+            merged.push(mine);
+            kept++;
+            return;
+          }
+          var row = Object.assign({}, serverRow);
+          if (collection === 'users' && mine.pass && !row.pass) row.pass = mine.pass;
+          merged.push(row);
+          markVersions(collection, [row]);
+          updated++;
+          return;
+        }
+        merged.push(serverRow);
+        markVersions(collection, [serverRow]);
+        added++;
+      });
+
+      // записи, которых не было в снимке, сохраняем как есть
+      local.forEach(function (row) {
+        if (!row || !row.id) return;
+        if (serverIds[row.id]) return;
+        merged.push(row);
+        kept++;
+      });
+
+      DB[collection] = merged;
+      report[collection] = merged.length;
     });
 
-    // серверные удаления уже учтены снимком — старые метки отправлять не нужно
-    state.deleted = {};
+    // Метки удалений НЕ стираем: если запись удалили локально, сервер должен
+    // узнать об этом. Повторная отправка безопасна — она идемпотентна.
     if (DB.session && Array.isArray(DB.users) && DB.users.length) {
       var stillThere = DB.users.some(function (u) { return u.id === DB.session.userId; });
       if (!stillThere) DB.session = null;
     }
     saveDB();
-    return { report: report, empty: empty, serverTime: snapshot.serverTime };
+    return {
+      report: report,
+      empty: empty,
+      added: added,
+      updated: updated,
+      kept: kept,
+      pages: snapshot.pages || 1,
+      serverTime: snapshot.serverTime
+    };
   }
 
   /**
@@ -1832,6 +1930,7 @@
     remapUserId: remapUserId,
     serverSnapshot: serverSnapshot,
     revenueRange: revenueRange,
+    budget: budget,
     ensureServerData: ensureServerData,
     restoreProductPhotos: restoreProductPhotos,
     applyServerSnapshot: applyServerSnapshot,

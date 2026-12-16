@@ -1,6 +1,6 @@
 {
   "name": "pos-kontrol",
-  "version": "3.6.39",
+  "version": "3.6.40",
   "private": true,
   "description": "POS Контроль — система контроля продаж, расходов, склада и рабочего времени продавцов (PWA + APK)",
   "license": "UNLICENSED",
@@ -12,6 +12,9 @@
     "test:stock": "node test/stock-ledger.js",
     "test:pages": "node test/pages-smoke.js",
     "test:guards": "node test/pages-guards.js",
+    "test:limits": "node test/limits-budget.js",
+    "test:snapshot": "node test/snapshot-safety.js",
+    "test:evening": "node test/evening-window.js",
     "test:server": "node test/server-default.js",
     "test:adopt": "node test/server-adopt.js",
     "test:audit": "node test/server-dedupe.js",
