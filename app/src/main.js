@@ -838,6 +838,12 @@
     autoCloseOpenShifts();
     startShiftWatcher();
 
+    // «Копия дня»: слепки в 17:30, 21:00 и 23:30 — чтобы вечером было
+    // с чем сверить. Пропущенный слот снимается при первом открытии.
+    try {
+      if (window.PosDayCopy && window.PosDayCopy.start) window.PosDayCopy.start();
+    } catch (e) { /* слепок не должен мешать работе кассы */ }
+
     route();
   }
 

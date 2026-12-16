@@ -13,7 +13,7 @@
 
   var state = { serverItems: null, revenueItems: null, revenueAt: 0, revenueBusy: false, busy: false, result: null, lastAt: 0 };
 
-  var GROUPS = ['Данные', 'Сохранение', 'Отправка', 'Выручка', 'Сервер', 'Приложение'];
+  var GROUPS = ['Данные', 'Сохранение', 'Отправка', 'Выручка', 'Вечернее окно', 'Сервер', 'Приложение'];
   var REVENUE_EVERY = 5 * 60 * 1000;   // сверка выручки — не чаще раза в 5 минут
 
   var GROUP_ICON = {
@@ -21,9 +21,14 @@
     'Сохранение': 'download',
     'Отправка': 'cloud',
     'Выручка': 'wallet',
+    'Вечернее окно': 'clock',
     'Сервер': 'globe',
     'Приложение': 'shield'
   };
+
+  function money(n) {
+    try { return fmtMoney(Math.round((Number(n) || 0) * 100) / 100); } catch (e) { return String(n); }
+  }
 
   function levelBadge(level) {
     if (level === 'error') return '<span class="badge danger">' + icon('alert', 12) + ' Ошибка</span>';
@@ -137,6 +142,81 @@
     return handle;
   }
 
+  /**
+   * «Копии дня»: что устройство запомнило в 17:30 / 21:00 / 23:30.
+   * Это снимок цифр на момент времени — тот же расчёт, что в разделе продаж.
+   */
+  function copiesModal() {
+    var mod = window.PosDayCopy;
+    var days = [];
+    var now = Date.now();
+    for (var i = 0; i < 7; i++) {
+      var ms = now - i * 86400000;
+      var key = mod && mod.dateKeyOf ? mod.dateKeyOf(ms) : '';
+      var list = mod && mod.list ? (mod.list(key) || []) : [];
+      if (list.length) days.push({ key: key, items: list });
+    }
+
+    var body;
+    if (!days.length) {
+      body = '<div class="empty">' +
+        '<div class="empty-title">Копий пока нет</div>' +
+        '<div class="sub">Первая копия снимется сама в 17:30. Можно снять прямо сейчас — цифры берутся из продаж этого устройства.</div>' +
+      '</div>';
+    } else {
+      body = days.map(function (day) {
+        var rows = day.items.map(function (c) {
+          return '<div class="ck-row" style="display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--border)">' +
+            '<div style="flex:none;min-width:64px;font-weight:600">' + esc(c.slot) + '</div>' +
+            '<div style="min-width:0;flex:1">' +
+              '<div class="cell-main">Чеков: ' + (Number(c.count) || 0) + ' · ' + money(Number(c.total) || 0) + '</div>' +
+              '<div class="sub">' + (c.late ? 'снята позже, в ' + fmtTime(c.at) : 'снята в ' + fmtTime(c.at)) +
+                (c.points && c.points.length ? ' · точек: ' + c.points.length : '') + '</div>' +
+            '</div>' +
+            '<div style="flex:none;text-align:right" class="sub">' + money(Number(c.cash) || 0) + ' нал.<br>' + money(Number(c.qr) || 0) + ' QR</div>' +
+          '</div>';
+        }).join('');
+        var lastCopy = day.items[day.items.length - 1];
+        var perPoint = (lastCopy && lastCopy.points && lastCopy.points.length)
+          ? '<div class="sub" style="margin-top:6px">По точкам (последняя копия): ' +
+              lastCopy.points.map(function (pt) {
+                return esc(pt.name) + ' — ' + (Number(pt.count) || 0) + ' чек. на ' + money(Number(pt.total) || 0);
+              }).join(' · ') + '</div>'
+          : '';
+        return '<div class="card" style="margin-bottom:12px">' +
+          '<div class="card-head" style="padding-bottom:6px"><h3 style="margin:0">' + esc(day.key) + '</h3>' +
+            '<div class="sub">' + day.items.length + ' ' + plural(day.items.length, 'копия', 'копии', 'копий') + '</div></div>' +
+          '<div class="card-body" style="padding-top:0">' + rows + perPoint + '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    openModal({
+      title: 'Копии дня',
+      subtitle: 'Слепок цифр в 17:30, 21:00 и 23:30. Считается по тем же чекам, что в разделе «Продажи»',
+      size: 'lg',
+      body: body,
+      footer: '<button type="button" class="btn btn-secondary" id="ckCopyNow">' + icon('camera', 15) + ' Снять копию сейчас</button>' +
+        '<button type="button" class="btn btn-primary" data-close>Готово</button>',
+      onMount: function (modal) {
+        var btn = modal.querySelector('#ckCopyNow');
+        if (!btn) return;
+        btn.addEventListener('click', function () {
+          try {
+            var copy = mod.capture();
+            toast('Копия снята: ' + copy.count + ' чеков на ' + money(copy.total), 'success');
+            state.eveningAt = 0;
+            state.eveningItems = null;
+            modal.querySelector('[data-close]').click();
+            if (typeof renderPageOnly === 'function') renderPageOnly();
+          } catch (e) {
+            toast('Копию снять не удалось: ' + ((e && e.message) || e), 'error', 6000);
+          }
+        });
+      }
+    });
+  }
+
   PAGES.check = {
     render: function (root, ctx) {
       var user = ctx.user;
@@ -154,6 +234,7 @@
         (pending > 0 ? '<button type="button" class="btn btn-primary" id="ckPush">' + icon('upload', 15) + ' Отправить сейчас</button>' : '') +
         (canManage ? '<button type="button" class="btn btn-secondary" id="ckPull">' + icon('download', 15) + ' Обновить данные</button>' : '') +
         '<button type="button" class="btn btn-secondary" id="ckServer">' + icon('globe', 15) + ' Сверить с сервером</button>' +
+        '<button type="button" class="btn btn-secondary" id="ckCopies">' + icon('clock', 15) + ' Копии дня</button>' +
         '<button type="button" class="btn btn-secondary" id="ckReport">' + icon('receipt', 15) + ' Отчёт для поддержки</button>';
 
       root.innerHTML =
@@ -216,6 +297,9 @@
       });
 
       root.querySelector('#ckReport').addEventListener('click', function () { reportModal(user); });
+
+      var copiesBtn = root.querySelector('#ckCopies');
+      if (copiesBtn) copiesBtn.addEventListener('click', function () { copiesModal(); });
 
       var pushBtn = root.querySelector('#ckPush');
       if (pushBtn) pushBtn.addEventListener('click', function () {

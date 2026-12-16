@@ -320,6 +320,7 @@ function defaultDB() {
     expenses: [],
     time: [],
     stockChecks: [],
+    dayCopies: [],
     settings: {
       companyName: '',
       supportPhone: '',
@@ -459,7 +460,7 @@ function safeScheduleMirror() {
 function normalizeDB(data) {
   var base = defaultDB();
   if (!data || typeof data !== 'object') return base;
-  ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks'].forEach(function (key) {
+  ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'dayCopies'].forEach(function (key) {
     if (!Array.isArray(data[key])) data[key] = base[key];
     else {
       // В массиве может оказаться null или строка — такое прилетает при обрыве

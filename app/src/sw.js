@@ -11,6 +11,7 @@ var ASSETS = [
   './core.js',
   './api.js',
   './selfcheck.js',
+  './day-copy.js',
   './ui.js',
   './pages-auth.js',
   './pages-dashboard.js',
