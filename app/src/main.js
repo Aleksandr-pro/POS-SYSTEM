@@ -844,6 +844,12 @@
       if (window.PosDayCopy && window.PosDayCopy.start) window.PosDayCopy.start();
     } catch (e) { /* слепок не должен мешать работе кассы */ }
 
+    // «Ночная копия»: раз в сутки в 03:10 полная копия базы в IndexedDB.
+    // Если приложение в это время закрыто — снимется при первом открытии.
+    try {
+      if (window.PosBackup && window.PosBackup.start) window.PosBackup.start();
+    } catch (e) { /* копия не должна мешать работе кассы */ }
+
     route();
   }
 

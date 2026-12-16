@@ -647,6 +647,41 @@
     return out;
   }
 
+  /**
+   * «Ночная копия»: есть ли свежая точка возврата.
+   * Ничего не восстанавливает и не удаляет — только показывает.
+   */
+  function checkBackups() {
+    var mod = window.PosBackup;
+    if (!mod || typeof mod.list !== 'function') return [];
+    if (typeof mod.supported === 'function' && !mod.supported()) {
+      return [warn('Ночная копия', 'Копии недоступны на этом устройстве',
+        'Хранилище устройства не поддерживается',
+        'Данные сохраняются в браузере — держите открытой вкладку и скачивайте копию из «Настроек».')];
+    }
+    var items = mod.list() || [];
+    if (!items.length) {
+      return [warn('Ночная копия', 'Ночной копии ещё нет',
+        'Первая копия снимется в 03:10',
+        'Можно снять прямо сейчас — кнопка «Ночные копии» на этой странице.')];
+    }
+    var last = items[0];
+    var size = Number(last.bytes) || 0;
+    var sizeText = size >= 1024 * 1024 ? (size / (1024 * 1024)).toFixed(1) + ' МБ' : Math.max(1, Math.round(size / 1024)) + ' КБ';
+    var detail = (last.id || '') + ' в ' + fmtTime(last.at) +
+      ' · чеков: ' + (Number(last.sales) || 0) +
+      ' · точек: ' + (Number(last.points) || 0) +
+      ' · ' + sizeText;
+    var ageDays = Math.floor((Date.now() - (Number(last.at) || 0)) / 86400000);
+    if (ageDays >= 3) {
+      return [warn('Ночная копия', 'Ночная копия устарела',
+        detail + ' · последняя ' + ageDays + ' дн. назад',
+        'Откройте приложение после 03:10 или снимите копию вручную — кнопка «Ночные копии».')];
+    }
+    return [ok('Ночная копия', 'Ночная копия на месте', detail +
+      (last.late ? ' · снята позже' : '') + ' · всего: ' + items.length)];
+  }
+
   function checkRevenue(user) {
     var api = window.POS_API;
     if (!api || typeof api.revenueRange !== 'function') {
@@ -819,6 +854,7 @@
     checkServer: checkServer,
     checkRevenue: checkRevenue,
     checkEvening: checkEvening,
+    checkBackups: checkBackups,
     localRevenue: localRevenue,
     summarize: summarize,
     reportText: reportText
