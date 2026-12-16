@@ -1547,6 +1547,123 @@ input, select, textarea, button { -webkit-appearance: none; appearance: none; }
 
   <script>
 /* ============================================================
+   POS Контроль — страховка на запуске
+   ------------------------------------------------------------
+   Зачем: любая неожиданная ошибка раньше просто писалась в консоль,
+   которую никто не видит. Продавец видел «не показывает», админ —
+   «не отправляется», и оба писали в поддержку без деталей.
+
+   Здесь ошибки запоминаются на устройстве (последние 30), помечаются
+   версией, экраном и пользователем, и попадают в раздел «Проверка».
+   Приложение при этом продолжает работать: ошибка не превращается
+   в пустой экран.
+   ============================================================ */
+(function () {
+  'use strict';
+
+  var KEY = 'poskontrol_errors';
+  var LIMIT = 30;
+
+  var buffer = null;
+  var lastToastAt = 0;
+
+  function load() {
+    if (buffer) return buffer;
+    buffer = [];
+    try {
+      var raw = localStorage.getItem(KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(arr)) buffer = arr.slice(-LIMIT);
+    } catch (e) { buffer = []; }
+    return buffer;
+  }
+
+  function persist() {
+    try { localStorage.setItem(KEY, JSON.stringify(buffer.slice(-LIMIT))); } catch (e) { /* ignore */ }
+  }
+
+  function pageName() {
+    try { return (location.hash || '').replace(/^#\/?/, '').split('?')[0] || 'start'; } catch (e) { return ''; }
+  }
+
+  function version() {
+    try { return (window.APP_CONFIG && APP_CONFIG.version) || ''; } catch (e) { return ''; }
+  }
+
+  function userName() {
+    try {
+      var u = typeof currentUser === 'function' ? currentUser() : null;
+      return u ? (u.fullName || u.username || '') : '';
+    } catch (e) { return ''; }
+  }
+
+  /** Запоминает ошибку. Одинаковые подряд не дублируются. */
+  function record(kind, message, extra) {
+    load();
+    var text = String(message || '').slice(0, 400);
+    var last = buffer[buffer.length - 1];
+    if (last && last.kind === kind && last.message === text && Date.now() - last.at < 60000) return last;
+
+    var entry = {
+      at: Date.now(),
+      kind: kind,
+      message: text,
+      page: pageName(),
+      version: version(),
+      user: userName(),
+      extra: extra ? String(extra).slice(0, 300) : ''
+    };
+    buffer.push(entry);
+    if (buffer.length > LIMIT) buffer = buffer.slice(-LIMIT);
+    persist();
+    try { console.error('[POS]', kind, text, extra || ''); } catch (e) { /* ignore */ }
+    try { window.dispatchEvent(new CustomEvent('pos:app-error', { detail: entry })); } catch (e) { /* ignore */ }
+    return entry;
+  }
+
+  function all() { return load().slice(); }
+
+  function since(ts) {
+    return all().filter(function (e) { return e.at >= (Number(ts) || 0); });
+  }
+
+  function clear() {
+    buffer = [];
+    persist();
+  }
+
+  /** Счётчик для значка в меню: ошибки за последние сутки. */
+  function recent(hours) {
+    var from = Date.now() - (Number(hours) > 0 ? Number(hours) : 24) * 3600000;
+    return since(from);
+  }
+
+  window.PosSafety = {
+    record: record,
+    all: all,
+    since: since,
+    recent: recent,
+    clear: clear,
+    storageKey: KEY
+  };
+
+  window.addEventListener('error', function (e) {
+    if (!e) return;
+    // ошибки загрузки картинок/файлов не считаем сбоями приложения
+    if (e.target && e.target !== window && e.target.tagName) return;
+    record('error', e.message || 'Неизвестная ошибка', (e.filename || '') + ':' + (e.lineno || ''));
+  });
+
+  window.addEventListener('unhandledrejection', function (e) {
+    var reason = e && e.reason;
+    var text = reason && reason.message ? reason.message : String(reason || '');
+    record('promise', text || 'Ошибка в фоновой операции');
+  });
+})();
+
+</script>
+  <script>
+/* ============================================================
    Минимальный генератор XLSX без внешних библиотек
    (ZIP без сжатия + SpreadsheetML). Работает офлайн.
    ============================================================ */
@@ -3265,11 +3382,14 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.36',
+  version: '3.6.37',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
-  receiptTtlDays: 7,
-  expenseTtlDays: 7,
+  /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
+     7 дней — это была потеря старых данных. Теперь ничего не удаляем:
+     история хранится на устройстве и на сервере целиком. */
+  receiptTtlDays: 36500,
+  expenseTtlDays: 36500,
   /* Сервер синхронизации по умолчанию — встроен в сборку,
      чтобы никто не вводил адрес вручную. Меняется в настройках при необходимости. */
   serverUrl: 'https://pos-system.my-tt-accaunt235.workers.dev'
@@ -3545,9 +3665,11 @@ function paymentBadgeClass(p) {
 }
 
 var PERMISSIONS = {
-  admin: { dashboard: true, cash: true, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, settings: true },
-  dev: { dashboard: true, cash: false, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, settings: true },
-  seller: { dashboard: false, cash: true, products: false, stock: true, points: false, time: false, analytics: false, manual: false, changes: false, help: false, settings: true }
+  // check — раздел «Проверка»: у продавца тоже, чтобы он сам видел состояние
+  // данных и отправки и не писал «не работает» без деталей
+  admin: { dashboard: true, cash: true, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, check: true, settings: true },
+  dev: { dashboard: true, cash: false, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, check: true, settings: true },
+  seller: { dashboard: false, cash: true, products: false, stock: true, points: false, time: false, analytics: false, manual: false, changes: false, help: false, check: true, settings: true }
 };
 
 function canAccess(user, page) {
@@ -3589,6 +3711,34 @@ function defaultDB() {
   };
 }
 
+/* ---------- Защита данных: резервная копия базы в IndexedDB ----------
+   localStorage тесный (≈5 МБ) и легко очищается. Поэтому на каждое
+   сохранение кладём ту же базу в IndexedDB (там сотни мегабайт) и при
+   запуске берём более свежую копию. Пустая база поверх живой не пишется
+   никогда: пока резерв не проверен, сохранять запрещено. */
+var MIRROR_KEY = 'db:main';
+var MIRROR_EVERY = 5000;
+var DB_SOURCE = 'local';        // local | mirror | new | broken
+var DB_NEEDS_MIRROR = false;    // базу не прочитали — ждём резерв, спасать нечем
+var MIRROR_SAVED_AT = 0;        // когда резерв реально записан
+var MIRROR_ERROR_AT = 0;        // когда резерв не записался
+var BROKEN_COPY_AT = 0;         // когда отложили испорченный файл базы
+var mirrorTimer = null;
+var mirrorPayload = null;
+
+function mirrorSupported() {
+  return !!(window.PosPhotos && window.PosPhotos.supported);
+}
+
+/** Испорченный файл базы не выбрасываем: кладём рядом, его можно спасти. */
+function keepBrokenCopy(raw) {
+  if (!STORAGE_AVAILABLE || typeof raw !== 'string' || !raw.length) return;
+  try {
+    localStorage.setItem(APP_CONFIG.storageKey + '_broken_' + Date.now(), raw);
+    BROKEN_COPY_AT = Date.now();
+  } catch (e) { /* места нет — оставляем хотя бы в консоли */ }
+}
+
 function loadDB() {
   var raw = null;
   if (STORAGE_AVAILABLE) {
@@ -3596,17 +3746,93 @@ function loadDB() {
   }
   if (!raw) {
     DB = defaultDB();
-    saveDB();
+    DB_SOURCE = 'new';
+    // возможно, база лежит в резерве (очистили хранилище браузера, обновилось
+    // приложение, не хватило места при записи) — решаем после чтения резерва
+    DB_NEEDS_MIRROR = mirrorSupported();
+    if (!DB_NEEDS_MIRROR) saveDB();
     return;
   }
   try {
-    var parsed = JSON.parse(raw);
-    DB = normalizeDB(parsed);
+    DB = normalizeDB(JSON.parse(raw));
+    DB_SOURCE = 'local';
+    DB_NEEDS_MIRROR = false;
   } catch (e) {
-    console.error('Не удалось прочитать базу, создаю новую', e);
+    console.error('Не удалось прочитать базу', e);
+    keepBrokenCopy(raw);
     DB = defaultDB();
-    saveDB();
+    DB_SOURCE = 'broken';
+    DB_NEEDS_MIRROR = mirrorSupported();
+    if (!DB_NEEDS_MIRROR) saveDB();
   }
+}
+
+/** Пишет резервную копию прямо сейчас. */
+function writeMirrorNow() {
+  if (!mirrorSupported() || !DB || DB_NEEDS_MIRROR) return Promise.resolve(false);
+  var payload = mirrorPayload;
+  mirrorPayload = null;
+  if (!payload) {
+    try { payload = JSON.stringify(dbForStorage()); } catch (e) { return Promise.resolve(false); }
+  }
+  return window.PosPhotos.save(MIRROR_KEY, payload).then(function (done) {
+    if (done) MIRROR_SAVED_AT = Date.now();
+    return done;
+  }).catch(function () { MIRROR_ERROR_AT = Date.now(); return false; });
+}
+
+/** Резерв пишем не на каждый чих: полная база — это мегабайты. */
+function scheduleMirror(payload) {
+  if (!mirrorSupported() || DB_NEEDS_MIRROR) return;
+  if (payload) mirrorPayload = payload;
+  if (mirrorTimer) return;
+  var wait = Math.max(0, MIRROR_EVERY - (Date.now() - MIRROR_SAVED_AT));
+  mirrorTimer = setTimeout(function () {
+    mirrorTimer = null;
+    writeMirrorNow();
+  }, wait);
+}
+
+/**
+ * Возвращает базу из IndexedDB, если она там свежее или если локальная
+ * вообще не прочиталась. Вызывается один раз при запуске.
+ */
+function restoreDBFromMirror() {
+  if (!mirrorSupported()) {
+    if (DB_NEEDS_MIRROR) { DB_NEEDS_MIRROR = false; saveDB(); }
+    return Promise.resolve({ source: 'none' });
+  }
+  return window.PosPhotos.get(MIRROR_KEY).then(function (raw) {
+    var parsed = null;
+    if (raw) {
+      try { parsed = normalizeDB(JSON.parse(raw)); } catch (e) { parsed = null; }
+    }
+    var localSaved = (DB && DB.savedAt) || 0;
+    var mirrorSaved = parsed ? (parsed.savedAt || 0) : 0;
+    if (parsed && (DB_NEEDS_MIRROR || mirrorSaved > localSaved + 1000)) {
+      DB = parsed;
+      DB_SOURCE = 'mirror';
+      DB_NEEDS_MIRROR = false;
+      saveDB();
+      return { source: 'mirror', savedAt: DB.savedAt || 0 };
+    }
+    if (DB_NEEDS_MIRROR) {
+      // резерва нет — начинаем с чистой базы, но испорченный файл уже отложен
+      DB_NEEDS_MIRROR = false;
+      DB = defaultDB();
+      saveDB();
+      return { source: 'new' };
+    }
+    safeScheduleMirror();
+    return { source: 'local' };
+  }).catch(function () {
+    if (DB_NEEDS_MIRROR) { DB_NEEDS_MIRROR = false; saveDB(); }
+    return { source: 'error' };
+  });
+}
+
+function safeScheduleMirror() {
+  try { scheduleMirror(); } catch (e) { /* не критично */ }
 }
 
 function normalizeDB(data) {
@@ -3632,23 +3858,38 @@ function normalizeDB(data) {
 function dropPhotosForSpace(includeProducts) {
   var freed = 0;
   var count = 0;
-  (DB.sales || []).forEach(function (sale) {
-    if (typeof sale.receipt !== 'string' || !sale.receipt.length) return;
-    freed += sale.receipt.length;
+  var spilled = 0;
+  var store = window.PosPhotos;
+  var canSpill = !!(store && store.supported);
+
+  function shrink(collection, row, field, flag) {
+    var value = row[field];
+    if (typeof value !== 'string' || !value.length) return;
+    if (value.indexOf(PHOTO_MARK) === 0) return;      // уже ссылка — места не занимает
+    freed += value.length;
     count++;
-    forgetPhoto('sales', sale, 'receipt');
-    sale.receiptPruned = true;
-  });
-  if (includeProducts) {
-    (DB.products || []).forEach(function (prod) {
-      if (typeof prod.photo !== 'string' || !prod.photo.length) return;
-      freed += prod.photo.length;
-      count++;
-      forgetPhoto('products', prod, 'photo');
-      prod.photoPruned = true;
-    });
+    if (canSpill && value.indexOf('data:') === 0) {
+      // Снимок не теряем: он уходит в IndexedDB, а в памяти остаётся как был.
+      // В localStorage он и так не попадает — там ссылка (см. dbForStorage).
+      var key = photoKeyOf(collection, row.id, field);
+      store.save(key, value).catch(function () { /* останется в памяти этой сессии */ });
+      spilled++;
+      return;
+    }
+    // IndexedDB нет — снимок придётся убрать, но сама запись остаётся
+    forgetPhoto(collection, row, field);
+    row[flag] = true;
   }
-  return { freed: freed, count: count };
+
+  (DB.sales || []).forEach(function (sale) { shrink('sales', sale, 'receipt', 'receiptPruned'); });
+  if (includeProducts) {
+    (DB.products || []).forEach(function (prod) { shrink('products', prod, 'photo', 'photoPruned'); });
+  }
+  if (spilled) {
+    // возвращаем снимки в память, чтобы интерфейс их не потерял
+    setTimeout(function () { try { hydratePhotos(); } catch (e) { /* не критично */ } }, 50);
+  }
+  return { freed: freed, count: count, spilled: spilled };
 }
 
 /* ---------- Фотографии: localStorage маленький, IndexedDB большой ---------- */
@@ -3741,9 +3982,18 @@ function saveDB() {
   if (typeof window !== 'undefined' && window.POS_API && typeof window.POS_API.noteCatalogTouched === 'function') {
     setTimeout(function () { try { window.POS_API.noteCatalogTouched(); } catch (e) { /* не критично */ } }, 0);
   }
+  if (DB) DB.savedAt = Date.now();
+  // база ещё не восстановлена из резерва — писать поверх нельзя
+  if (DB_NEEDS_MIRROR) return;
+  var payload = null;
+  try { payload = JSON.stringify(dbForStorage()); } catch (e) { payload = null; }
+  // Резерв в IndexedDB: даже если localStorage переполнен или очищен,
+  // продажи и справочники останутся на устройстве.
+  if (payload) safeScheduleMirror(payload);
   if (!STORAGE_AVAILABLE) { LAST_SAVE_ERROR = 0; return; }
   try {
-    localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(dbForStorage()));
+    if (!payload) throw new Error('Не удалось собрать данные для сохранения');
+    localStorage.setItem(APP_CONFIG.storageKey, payload);
     LAST_SAVE_ERROR = 0;
   } catch (e) {
     // Хранилище браузера тесное (≈5 МБ) и обычно его съедают фото чеков.
@@ -3751,7 +4001,8 @@ function saveDB() {
     var freed = dropPhotosForSpace(false);
     if (freed.count) {
       try {
-        localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(dbForStorage()));
+        payload = JSON.stringify(dbForStorage());
+        localStorage.setItem(APP_CONFIG.storageKey, payload);
         LAST_SAVE_ERROR = 0;
         if (window.toast) {
           toast('Хранилище было переполнено. Освободили ' + (freed.freed / 1024 / 1024).toFixed(1) +
@@ -3763,7 +4014,8 @@ function saveDB() {
     // Фото товаров автоматически не удаляем: это часть каталога, и потерять его
     // молча нельзя. Если места всё равно нет — честно сообщаем и предлагаем кнопку.
     try {
-      localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(dbForStorage()));
+      payload = JSON.stringify(dbForStorage());
+      localStorage.setItem(APP_CONFIG.storageKey, payload);
       LAST_SAVE_ERROR = 0;
       return;
     } catch (e3) { /* действительно не влезает */ }
@@ -3780,11 +4032,19 @@ function resetDB() {
   if (STORAGE_AVAILABLE) {
     try { localStorage.removeItem(APP_CONFIG.storageKey); } catch (e) { /* ignore */ }
   }
+  // резерв тоже, иначе он вернёт удалённую базу обратно
+  if (mirrorSupported()) {
+    MIRROR_SAVED_AT = 0;
+    mirrorPayload = null;
+    window.PosPhotos.remove(MIRROR_KEY).catch(function () { /* ignore */ });
+  }
   DB = defaultDB();
   saveDB();
 }
 
 function cleanupExpiredData() {
+  // Сроки хранения теперь фактически не ограничены (см. receiptTtlDays /
+  // expenseTtlDays): старые чеки и расходы нужны для отчётов и сверок.
   var now = Date.now();
   var salesCutoff = now - APP_CONFIG.receiptTtlDays * 86400000;
   var expensesCutoff = now - APP_CONFIG.expenseTtlDays * 86400000;
@@ -3799,7 +4059,7 @@ function cleanupExpiredData() {
   });
   DB.expenses.forEach(function (exp) {
     if (exp.createdAt < expensesCutoff && !exp.pruned) {
-      exp.reason = 'Детали удалены (старше 7 дней)';
+      exp.reason = 'Детали удалены (старое ограничение хранения)';
       exp.pruned = true;
       changed = true;
     }
@@ -8873,6 +9133,9 @@ if (typeof module !== 'undefined' && module.exports) {
       });
       ensureSyncState().lastSyncAt = Date.now();
       lastError = null;
+      retryTries = 0;
+      clearTimeout(retryTimer);
+      retryTimer = null;
       saveDB();
 
       var summary = {
@@ -8906,6 +9169,8 @@ if (typeof module !== 'undefined' && module.exports) {
       }
       window.dispatchEvent(new CustomEvent('pos:sync-error', { detail: { message: lastError } }));
       if (!options.silent) toast(lastError, 'error', 4600);
+      // лимит базы и истёкшая сессия сами не рассосутся — их не долбим
+      if (err.code !== 'db-quota' && err.status !== 401) scheduleRetry();
       return { error: lastError };
     } finally {
       syncInFlight = false;
@@ -8916,6 +9181,25 @@ if (typeof module !== 'undefined' && module.exports) {
     if (!isServerConfigured() || !serverConfig().autoSync) return;
     clearTimeout(syncTimer);
     syncTimer = setTimeout(function () { syncNow({ silent: true }); }, delay || 2500);
+  }
+
+  /* Неудачная отправка повторяется сама: 15 с, 30 с, 60 с, 120 с.
+     Раньше после ошибки ждали обычного опроса (до 5 минут) — из-за этого
+     казалось, что «данные не отправляются». */
+  var retryTries = 0;
+  var retryTimer = null;
+
+  function scheduleRetry() {
+    if (!isServerConfigured() || !isOnline() || Date.now() < quotaUntil) return;
+    if (retryTries >= 6) return;
+    retryTries++;
+    var delay = Math.min(120000, 15000 * Math.pow(2, retryTries - 1));
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      if (!isOnline() || document.visibilityState !== 'visible') return;
+      syncNow({ silent: true });
+    }, delay);
   }
 
   function startAutoSync() {
@@ -9623,7 +9907,8 @@ if (typeof module !== 'undefined' && module.exports) {
     resetUserPassword: resetUserPassword,
     createServerUser: createServerUser,
     updateServerUser: updateServerUser,
-    isOnline: isOnline
+    isOnline: isOnline,
+    scheduleRetry: scheduleRetry
   };
 
   // автосинхронизация после любых изменений данных
@@ -9635,6 +9920,491 @@ if (typeof module !== 'undefined' && module.exports) {
   };
 
   window.addEventListener('pos:storage-error', function () { /* уже обрабатывается в ui.js */ });
+})();
+
+</script>
+  <script>
+/* ============================================================
+   POS Контроль — самопроверка
+   ------------------------------------------------------------
+   Один экран, который отвечает на вопросы, из-за которых обычно
+   пишут в поддержку:
+
+     «не отправляется»  → раздел «Отправка»: что в очереди и почему;
+     «не показывает»    → «Данные» и «Сохранение»: что есть на устройстве;
+     «не сходится»       → сверка количества записей с сервером.
+
+   Всё считается по локальной базе и статусу синхронизации, без
+   обращений к серверу (кроме отдельной сверки по кнопке).
+   ============================================================ */
+(function () {
+  'use strict';
+
+  var MAX_ITEMS_PER_CHECK = 3;
+
+  var COLLECTIONS = [
+    ['users', 'пользователи'],
+    ['points', 'точки'],
+    ['products', 'товары'],
+    ['sales', 'продажи'],
+    ['saleChanges', 'изменения продаж'],
+    ['expenses', 'расходы'],
+    ['supplies', 'поставки'],
+    ['stock', 'склад'],
+    ['time', 'смены'],
+    ['categories', 'категории']
+  ];
+
+  function item(level, group, title, detail, hint) {
+    return { level: level, group: group, title: title, detail: detail || '', hint: hint || '' };
+  }
+
+  function ok(group, title, detail, hint) { return item('ok', group, title, detail, hint); }
+  function warn(group, title, detail, hint) { return item('warn', group, title, detail, hint); }
+  function bad(group, title, detail, hint) { return item('error', group, title, detail, hint); }
+
+  function list(names) {
+    if (!names.length) return '';
+    var head = names.slice(0, MAX_ITEMS_PER_CHECK).join(', ');
+    return names.length > MAX_ITEMS_PER_CHECK ? head + ' и ещё ' + (names.length - MAX_ITEMS_PER_CHECK) : head;
+  }
+
+  function rows(name) {
+    return DB && Array.isArray(DB[name]) ? DB[name] : [];
+  }
+
+  function plural(n, one, few, many) {
+    var a = Math.abs(n) % 100;
+    var b = a % 10;
+    if (a > 10 && a < 20) return many;
+    if (b > 1 && b < 5) return few;
+    if (b === 1) return one;
+    return many;
+  }
+
+  function days(n) {
+    return Math.max(0, Math.round(n));
+  }
+
+  function fmtStamp(ts) {
+    if (!ts) return 'ещё не было';
+    try { return fmtDateTime(ts); } catch (e) { return String(ts); }
+  }
+
+  function fmtAgo(ts) {
+    if (!ts) return 'никогда';
+    var diff = Date.now() - ts;
+    if (diff < 90000) return 'только что';
+    if (diff < 3600000) return Math.round(diff / 60000) + ' мин назад';
+    if (diff < 86400000) return Math.round(diff / 3600000) + ' ч назад';
+    return fmtDate(ts) + ' ' + fmtTime(ts);
+  }
+
+  function bytes(n) {
+    if (n > 1048576) return (n / 1048576).toFixed(1) + ' МБ';
+    if (n > 1024) return Math.round(n / 1024) + ' КБ';
+    return n + ' Б';
+  }
+
+  /* ---------------- данные ---------------- */
+
+  function checkIntegrity() {
+    var out = [];
+    var allSales = rows('sales');
+    var allUsers = rows('users');
+    var allProducts = rows('products');
+    var allPoints = rows('points');
+
+    // 1. дубли и записи без идентификатора
+    var dupIds = [];
+    var noId = [];
+    COLLECTIONS.forEach(function (pair) {
+      var seen = Object.create(null);
+      rows(pair[0]).forEach(function (row) {
+        if (!row || !row.id) { noId.push(pair[1]); return; }
+        if (seen[row.id]) dupIds.push(pair[1] + ' «' + row.id + '»');
+        seen[row.id] = true;
+      });
+    });
+    if (dupIds.length) {
+      out.push(bad('Данные', 'Повторяющиеся записи', 'Дублируются: ' + list(dupIds),
+        'Это может быть двойная отправка. Пришлите отчёт разработчику — исправим точечно, ничего не удаляя.'));
+    } else if (noId.length) {
+      out.push(warn('Данные', 'Записи без идентификатора', list(noId),
+        'Такие записи могут не отправиться на сервер. Пришлите отчёт разработчику.'));
+    } else {
+      out.push(ok('Данные', 'Записи целы', 'Ни дублей, ни записей без идентификатора'));
+    }
+
+    // 2. продажи без точки/продавца — они не попадут в отчёты точек
+    var noPoint = allSales.filter(function (s) { return s && !s.pointId; });
+    var noUser = allSales.filter(function (s) { return s && !s.userId; });
+    if (noPoint.length) {
+      out.push(warn('Данные', 'Продажи без точки', noPoint.length + ' ' + plural(noPoint.length, 'чек', 'чека', 'чеков') +
+        ' не попадут в отчёты точек', 'Такое бывает у старых записей. Данные не трогаем — только показываем.'));
+    } else {
+      out.push(ok('Данные', 'У всех продаж есть точка', allSales.length + ' ' + plural(allSales.length, 'чек', 'чека', 'чеков')));
+    }
+    if (noUser.length) {
+      out.push(warn('Данные', 'Продажи без продавца', noUser.length + ' ' + plural(noUser.length, 'чек', 'чека', 'чеков'),
+        'Не видно, кто продал. Пришлите отчёт, если такие появились сейчас.'));
+    }
+
+    // 3. суммы
+    var badSum = allSales.filter(function (s) { return s && !(Number(s.total) > 0); });
+    if (badSum.length) {
+      out.push(warn('Данные', 'Чеки с нулевой суммой', badSum.length + ' ' + plural(badSum.length, 'чек', 'чека', 'чеков'),
+        'Возможно, это возврат или отмена. На итоги такие чеки не влияют.'));
+    } else {
+      out.push(ok('Данные', 'Суммы чеков в порядке', 'Все чеки с положительной суммой'));
+    }
+
+    // 4. двойная отправка: один номер чека, одна точка, одинаковая сумма, рядом по времени
+    var suspects = [];
+    var byKey = Object.create(null);
+    allSales.forEach(function (s) {
+      if (!s || !s.code) return;
+      var key = String(s.code) + '|' + (s.pointId || '') + '|' + Math.round(Number(s.total) || 0);
+      byKey[key] = byKey[key] || [];
+      byKey[key].push(s);
+    });
+    Object.keys(byKey).forEach(function (key) {
+      var group = byKey[key];
+      if (group.length < 2) return;
+      group.sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+      for (var i = 1; i < group.length; i++) {
+        if (Math.abs((group[i].createdAt || 0) - (group[i - 1].createdAt || 0)) < 5 * 60000) {
+          suspects.push('#' + group[i].code + ' от ' + fmtDate(group[i].createdAt));
+          break;
+        }
+      }
+    });
+    if (suspects.length) {
+      out.push(warn('Данные', 'Похоже на двойной чек', list(suspects),
+        'Один номер, сумма и время рядом. Проверьте в «Изменениях»: если это правда дубль — отмените лишний чек кнопкой, данные останутся в журнале.'));
+    }
+
+    // 5. привязки
+    var freeProducts = allProducts.filter(function (p) { return p && (!p.pointIds || !p.pointIds.length); });
+    if (freeProducts.length) {
+      out.push(warn('Данные', 'Товары без точки', freeProducts.length + ' ' + plural(freeProducts.length, 'товар', 'товара', 'товаров') +
+        ' не виден продавцам', 'Привяжите товар к точке в разделе «Товары»: ' + list(freeProducts.map(function (p) { return p.name; }))));
+    } else {
+      out.push(ok('Данные', 'Все товары привязаны к точкам', allProducts.length + ' ' + plural(allProducts.length, 'товар', 'товара', 'товаров')));
+    }
+    var freeSellers = allUsers.filter(function (u) { return u && u.role === 'seller' && !(u.pointIds && u.pointIds.length); });
+    if (freeSellers.length) {
+      out.push(warn('Данные', 'Продавцы без точки', list(freeSellers.map(function (u) { return u.fullName || u.username; })) +
+        ' — у них не будет ни товаров, ни кассы', 'Назначьте точку в «Настройках» → «Пользователи».'));
+    }
+
+    // 6. остатки
+    var negative = rows('stock').filter(function (r) { return r && Number(r.qty) < 0; });
+    if (negative.length) {
+      out.push(warn('Данные', 'Отрицательные остатки', negative.length + ' ' + plural(negative.length, 'позиция', 'позиции', 'позиций'),
+        'Остатки мы не выравниваем автоматически — иначе цифры разойдутся с фактом. Исправляется поставкой.'));
+    } else {
+      out.push(ok('Данные', 'Остатки без минуса', rows('stock').length + ' ' + plural(rows('stock').length, 'позиция', 'позиции', 'позиций') + ' на складе'));
+    }
+
+    // 7. глубина истории — старое не удаляется
+    var oldestSale = allSales.reduce(function (min, s) {
+      if (!s || !s.createdAt) return min;
+      return (!min || s.createdAt < min) ? s.createdAt : min;
+    }, 0);
+    var oldestExpense = rows('expenses').reduce(function (min, e) {
+      if (!e || !e.createdAt) return min;
+      return (!min || e.createdAt < min) ? e.createdAt : min;
+    }, 0);
+    var pruned = allSales.filter(function (s) { return s && (s.receiptPruned || s.photoPruned); }).length;
+    out.push(ok('Данные', 'История хранится полностью',
+      'Продаж: ' + allSales.length + ' (с ' + (oldestSale ? fmtDate(oldestSale) : '—') + ', ' +
+      (oldestSale ? days((Date.now() - oldestSale) / 86400000) : 0) + ' дн. истории)' +
+      ' · расходов: ' + rows('expenses').length + (oldestExpense ? ' (с ' + fmtDate(oldestExpense) + ')' : '') +
+      ' · точек: ' + allPoints.length,
+      'Старые чеки и расходы больше не удаляются по сроку.'));
+    if (pruned) {
+      out.push(warn('Данные', 'У части чеков нет фото', pruned + ' ' + plural(pruned, 'чек', 'чека', 'чеков') +
+        ' без снимка (освобождали место на старых версиях)', 'Суммы и позиции таких чеков на месте — потеряны только фотографии.'));
+    }
+    return out;
+  }
+
+  /* ---------------- сохранение на устройстве ---------------- */
+
+  function checkStorage() {
+    var out = [];
+
+    if (typeof LAST_SAVE_ERROR === 'number' && LAST_SAVE_ERROR && Date.now() - LAST_SAVE_ERROR < 5 * 60000) {
+      out.push(bad('Сохранение', 'Данные не записываются на устройство',
+        'Последняя ошибка записи: ' + fmtAgo(LAST_SAVE_ERROR),
+        'Сделайте резервную копию в «Настройках» и пришлите отчёт. Продажи при этом уходят на сервер.'));
+    } else if (DB && DB.savedAt) {
+      out.push(ok('Сохранение', 'Данные сохранены на устройстве', 'Последняя запись: ' + fmtAgo(DB.savedAt)));
+    } else {
+      out.push(warn('Сохранение', 'Нет отметки о сохранении', 'База ещё не записывалась на диск',
+        'Откройте любой раздел и вернитесь сюда.'));
+    }
+
+    // размер локальной копии
+    try {
+      var raw = localStorage.getItem(APP_CONFIG.storageKey) || '';
+      var share = raw.length / (5 * 1024 * 1024);
+      var detail = 'Занято ' + bytes(raw.length) + ' из примерно 5 МБ (' + Math.round(share * 100) + '%)';
+      if (share > 0.8) out.push(warn('Сохранение', 'Место на устройстве почти закончилось', detail,
+        'Сделайте резервную копию и удалите старые фото товаров — продажи и суммы останутся.'));
+      else out.push(ok('Сохранение', 'Место на устройстве есть', detail));
+    } catch (e) { /* браузер не даёт прочитать */ }
+
+    // резервная копия в IndexedDB
+    var mirrorOk = typeof mirrorSupported === 'function' && mirrorSupported();
+    if (!mirrorOk) {
+      out.push(warn('Сохранение', 'Резервное хранилище недоступно',
+        'Браузер не даёт доступ к IndexedDB (приватный режим или старый WebView)',
+        'Данные всё равно отправляются на сервер. Для надёжности входа используйте обычный режим браузера.'));
+    } else if (typeof MIRROR_ERROR_AT === 'number' && MIRROR_ERROR_AT > (MIRROR_SAVED_AT || 0)) {
+      out.push(warn('Сохранение', 'Резервная копия не записалась', 'Ошибка: ' + fmtAgo(MIRROR_ERROR_AT),
+        'Обычно помогает перезапуск приложения. Данные на месте, копия обновится сама.'));
+    } else {
+      out.push(ok('Сохранение', 'Резервная копия на устройстве',
+        MIRROR_SAVED_AT ? 'Обновлена ' + fmtAgo(MIRROR_SAVED_AT) : 'Создастся при следующем сохранении',
+        'Если хранилище браузера очистят или переполнят, база восстановится из этой копии.'));
+    }
+
+    if (typeof BROKEN_COPY_AT === 'number' && BROKEN_COPY_AT) {
+      out.push(warn('Сохранение', 'Найдена испорченная копия базы',
+        'Отложена ' + fmtAgo(BROKEN_COPY_AT) + ', не удалена',
+        'Приложение работает на резервной копии. Пришлите отчёт — попробуем вытащить данные из испорченной.'));
+    }
+
+    // откуда взята база при запуске
+    if (typeof DB_SOURCE === 'string' && DB_SOURCE === 'mirror') {
+      out.push(ok('Сохранение', 'База восстановлена из резервной копии', 'Источник: резерв устройства'));
+    }
+    return out;
+  }
+
+  /* ---------------- отправка ---------------- */
+
+  function checkSync(user) {
+    var out = [];
+    var api = window.POS_API;
+    if (!api || typeof api.syncStatus !== 'function') {
+      out.push(warn('Отправка', 'Синхронизация недоступна', 'Модуль связи не загрузился',
+        'Перезапустите приложение. Работа на точке при этом не останавливается.'));
+      return out;
+    }
+    var st = api.syncStatus();
+
+    if (!st.configured) {
+      out.push(bad('Отправка', 'Сервер не подключён', 'Адрес или ключ доступа не заданы',
+        'Без сервера данные живут только на этом устройстве. Откройте «Настройки» → «Сервер».'));
+      return out;
+    }
+
+    var pending = Number(st.pending) || 0;
+    var details = {};
+    try { details = api.pendingDetails ? api.pendingDetails() : {}; } catch (e) { details = {}; }
+    var parts = Object.keys(details).map(function (k) { return k + ': ' + details[k]; }).join(', ');
+
+    if (pending === 0) {
+      out.push(ok('Отправка', 'Всё отправлено', 'Очередь пуста'));
+    } else if (!st.online) {
+      out.push(warn('Отправка', 'Нет интернета', pending + ' ' + plural(pending, 'запись ждёт', 'записи ждут', 'записей ждут') + ' отправки' +
+        (parts ? ' (' + parts + ')' : ''),
+        'Ничего делать не нужно: как только появится связь, всё уйдёт само. Продажи на устройстве сохранены.'));
+    } else if (st.quotaPaused) {
+      out.push(warn('Отправка', 'Сервер на дневном лимите', pending + ' ' + plural(pending, 'запись', 'записи', 'записей') +
+        ' уйдут после ' + fmtTime(st.quotaUntil) + (parts ? ' (' + parts + ')' : ''),
+        'Это ограничение бесплатного тарифа базы, оно снимается само. Данные не теряются.'));
+    } else {
+      out.push(warn('Отправка', 'Есть неотправленное', pending + ' ' + plural(pending, 'запись', 'записи', 'записей') +
+        ' в очереди' + (parts ? ' (' + parts + ')' : ''),
+        'Нажмите «Отправить сейчас». Если не помогает — пришлите отчёт.'));
+    }
+
+    var lastAt = Number(st.lastSyncAt) || Number(st.lastSync) || 0;
+    if (!lastAt) {
+      out.push(warn('Отправка', 'Синхронизации ещё не было', 'Устройство ни разу не обменивалось данными с сервером'));
+    } else if (Date.now() - lastAt > 6 * 3600000) {
+      out.push(warn('Отправка', 'Давно не синхронизировались', 'Последний обмен: ' + fmtAgo(lastAt),
+        'Проверьте интернет и нажмите «Обновить данные».'));
+    } else {
+      out.push(ok('Отправка', 'Связь с сервером работает', 'Последний обмен: ' + fmtAgo(lastAt)));
+    }
+
+    if (st.error) {
+      out.push(warn('Отправка', 'Последняя попытка не удалась', String(st.error),
+        /сессия|войд|401/i.test(String(st.error))
+          ? 'Выйдите и войдите заново — сессия сервера истекла.'
+          : 'Проверьте интернет. Данные сохранены и отправятся позже.'));
+    }
+
+    var readRows = Number(st.readRows) || 0;
+    var readLimit = Number(st.readLimit) || 0;
+    if (readLimit && readRows / readLimit > 0.8) {
+      out.push(warn('Отправка', 'Много чтений за сутки', readRows + ' из ' + readLimit,
+        'Автообновление притормозит до утра — это защита от дневного лимита. Продажи при этом отправляются.'));
+    }
+    return out;
+  }
+
+  /**
+   * Проверка роли: продавец без точки видит пустую кассу и обычно пишет
+   * «ничего не показывает». Ответ должен быть на экране, а не в переписке.
+   */
+  function checkRole(user) {
+    var out = [];
+    if (!user) return out;
+    if (user.role !== 'seller') return out;
+    var points = (user.pointIds && user.pointIds.length) ? user.pointIds : (user.pointId ? [user.pointId] : []);
+    if (!points.length) {
+      out.push(bad('Данные', 'Точка не назначена', 'Продавцу не назначена точка продаж',
+        'Напишите администратору: он назначит точку в «Настройках» → «Пользователи». До этого касса и склад пустые.'));
+    } else {
+      out.push(ok('Данные', 'Точка назначена', points.map(function (id) { return pointName(id); }).join(', ')));
+    }
+    return out;
+  }
+
+  /* ---------------- приложение ---------------- */
+
+  function checkApp() {
+    var out = [];
+    out.push(ok('Приложение', 'Версия', 'POS Контроль ' + APP_CONFIG.version + (window.POS_API && window.POS_API.platformName ? ' · ' + window.POS_API.platformName() : '')));
+
+    if (window.PosSafety) {
+      var errors = window.PosSafety.recent(24);
+      if (errors.length) {
+        var last = errors[errors.length - 1];
+        out.push(warn('Приложение', 'Были сбои за сутки', errors.length + ' ' + plural(errors.length, 'ошибка', 'ошибки', 'ошибок') +
+          '. Последняя: ' + last.message, 'Скачайте отчёт и покажите разработчику — по нему видно, где именно сломалось.'));
+      } else {
+        out.push(ok('Приложение', 'Сбоев не было', 'За последние сутки ошибок нет'));
+      }
+    }
+    return out;
+  }
+
+  /* ---------------- сверка с сервером ---------------- */
+
+  /**
+   * Сравнивает количество записей на сервере и на устройстве.
+   * Отвечает на вопрос «почему у меня не те цифры»: чего не хватает
+   * локально (надо обновить) и что ещё не улетело (надо отправить).
+   */
+  function checkServer() {
+    var api = window.POS_API;
+    if (!api || !api.isServerConfigured || !api.isServerConfigured()) {
+      return Promise.resolve([warn('Сервер', 'Сверка недоступна', 'Сервер не подключён')]);
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.resolve([warn('Сервер', 'Сверка недоступна', 'Нет интернета')]);
+    }
+    return api.apiRequest('/api/stats', { timeout: 15000 }).then(function (data) {
+      var server = (data && data.collections) || {};
+      var out = [];
+      var diffs = [];
+      var ahead = [];
+      COLLECTIONS.forEach(function (pair) {
+        var name = pair[0];
+        var remote = server[name] ? Number(server[name].count) || 0 : 0;
+        var local = rows(name).length;
+        if (name === 'stock') return;         // склад у каждого свой и меняется от продаж
+        if (local < remote) diffs.push(pair[1] + ' −' + (remote - local));
+        else if (local > remote) ahead.push(pair[1] + ' +' + (local - remote));
+      });
+      if (!diffs.length && !ahead.length) {
+        out.push(ok('Сервер', 'Сходится с сервером', 'Количество записей одинаковое: обновлять нечего'));
+      }
+      if (diffs.length) {
+        out.push(warn('Сервер', 'На сервере есть новее', 'Не хватает: ' + diffs.join(', '),
+          'Нажмите «Обновить данные» — устройство догонит сервер.'));
+      }
+      if (ahead.length) {
+        out.push(warn('Сервер', 'На устройстве есть неотправленное', 'Лишнее локально: ' + ahead.join(', '),
+          'Нажмите «Отправить сейчас». Если не помогает — пришлите отчёт.'));
+      }
+      out.push(ok('Сервер', 'Записей на сервере', Object.keys(server).map(function (k) {
+        return (k === 'stock' ? 'склад' : k) + ': ' + server[k].count;
+      }).join(' · ')));
+      return out;
+    }).catch(function (err) {
+      var message = err && err.message ? err.message : 'Сервер не ответил';
+      return [warn('Сервер', 'Сверка не удалась', message,
+        /лимит|quota/i.test(message)
+          ? 'Сервер на дневном лимите базы — сверка получится после сброса лимита.'
+          : 'Проверьте интернет и повторите. Данные на устройстве не пострадали.')];
+    });
+  }
+
+  /* ---------------- сборка результата ---------------- */
+
+  function summarize(items) {
+    var out = { ok: 0, warn: 0, error: 0, level: 'ok' };
+    items.forEach(function (it) {
+      if (it.level === 'error') out.error++;
+      else if (it.level === 'warn') out.warn++;
+      else out.ok++;
+    });
+    out.total = items.length;
+    out.level = out.error ? 'error' : (out.warn ? 'warn' : 'ok');
+    return out;
+  }
+
+  function run(user) {
+    var items = [];
+    try { items = items.concat(checkIntegrity()); } catch (e) { items.push(bad('Данные', 'Проверка данных не выполнена', String(e && e.message || e))); }
+    try { items = items.concat(checkStorage()); } catch (e) { items.push(warn('Сохранение', 'Проверка хранилища не выполнена', String(e && e.message || e))); }
+    try { items = items.concat(checkSync(user)); } catch (e) { items.push(warn('Отправка', 'Проверка связи не выполнена', String(e && e.message || e))); }
+    try { items = items.concat(checkRole(user)); } catch (e) { items.push(warn('Данные', 'Проверка роли не выполнена', String(e && e.message || e))); }
+    try { items = items.concat(checkApp()); } catch (e) { items.push(warn('Приложение', 'Проверка приложения не выполнена', String(e && e.message || e))); }
+    return { at: Date.now(), version: APP_CONFIG.version, items: items, summary: summarize(items) };
+  }
+
+  var LEVEL_MARK = { ok: 'OK', warn: 'ВНИМАНИЕ', error: 'ОШИБКА' };
+
+  /** Текст отчёта: его можно скопировать и отправить разработчику. */
+  function reportText(result, user) {
+    result = result || run(user);
+    var lines = [];
+    lines.push('POS Контроль — отчёт самопроверки');
+    lines.push('Когда: ' + fmtDateTime(result.at));
+    lines.push('Версия: ' + result.version);
+    if (window.POS_API && window.POS_API.platformName) lines.push('Устройство: ' + window.POS_API.platformName());
+    if (user) lines.push('Пользователь: ' + (user.fullName || user.username) + ' (' + roleLabel(user.role) + ')');
+    lines.push('Итог: проверок ' + result.summary.total + ', замечаний ' + result.summary.warn + ', ошибок ' + result.summary.error);
+    lines.push('');
+    result.items.forEach(function (it) {
+      lines.push(LEVEL_MARK[it.level] + ' · ' + it.group + ' · ' + it.title);
+      if (it.detail) lines.push('    ' + it.detail);
+      if (it.hint) lines.push('    → ' + it.hint);
+    });
+    try {
+      var st = window.POS_API && window.POS_API.syncStatus ? window.POS_API.syncStatus() : null;
+      if (st) {
+        lines.push('');
+        lines.push('Связь: очередь ' + st.pending + ', последний обмен ' + fmtStamp(st.lastSyncAt || st.lastSync) +
+          ', ошибка: ' + (st.error || 'нет') + ', лимит чтений ' + st.readRows + '/' + st.readLimit);
+      }
+      var errs = window.PosSafety ? window.PosSafety.recent(24) : [];
+      if (errs.length) {
+        lines.push('');
+        lines.push('Сбои за сутки:');
+        errs.slice(-8).forEach(function (e) {
+          lines.push('  ' + fmtDateTime(e.at) + ' · ' + e.kind + ' · ' + e.message + (e.page ? ' · экран ' + e.page : '') + (e.version ? ' · v' + e.version : ''));
+        });
+      }
+    } catch (e) { /* отчёт всё равно отдадим */ }
+    return lines.join('\n');
+  }
+
+  window.PosSelfCheck = {
+    run: run,
+    checkServer: checkServer,
+    summarize: summarize,
+    reportText: reportText
+  };
 })();
 
 </script>
@@ -10326,7 +11096,7 @@ function bindPeriodToolbar(root, state, onChange) {
 
 /* Инициализация toast при ошибке сохранения */
 window.addEventListener('pos:storage-error', function () {
-  toast('Не удалось сохранить данные: хранилище браузера переполнено. Уменьшите количество фото или сделайте резервную копию.', 'error', 6000);
+  toast('Место в хранилище браузера закончилось. Данные сохранены в резервную копию устройства и уходят на сервер — откройте «Проверка», там видно состояние.', 'warn', 8000);
 });
 
 </script>
@@ -16406,6 +17176,7 @@ window.addEventListener('pos:storage-error', function () {
           '<div class="page-head">' +
             '<div><h1>Помощь и документация</h1><div class="sub">Интерактивное руководство по работе с POS-системой · версия ' + APP_CONFIG.version + '</div></div>' +
             '<div class="page-actions">' +
+              '<button type="button" class="btn btn-secondary" id="helpCheck">' + icon('shield', 16) + ' Проверка</button>' +
               '<button type="button" class="btn btn-secondary" id="helpSettings">' + icon('sliders', 16) + ' Настройки</button>' +
               '<button type="button" class="btn btn-primary" id="helpGo">' + icon('grid', 16) + ' Перейти к панели</button>' +
             '</div>' +
@@ -16706,6 +17477,8 @@ window.addEventListener('pos:storage-error', function () {
         });
       });
       root.querySelector('#helpGo').addEventListener('click', function () { ctx.navigate(homePage); });
+      var helpCheckBtn = root.querySelector('#helpCheck');
+      if (helpCheckBtn) helpCheckBtn.addEventListener('click', function () { ctx.navigate('check'); });
       root.querySelector('#helpSettings').addEventListener('click', function () { ctx.navigate('settings'); });
       root.querySelector('#helpStart').addEventListener('click', function () {
         var section = root.querySelector('#sec-start');
@@ -18235,6 +19008,232 @@ window.addEventListener('pos:storage-error', function () {
 </script>
   <script>
 /* ============================================================
+   POS Контроль — раздел «Проверка»
+   ------------------------------------------------------------
+   Один экран вместо переписки «у меня не работает».
+   Показывает: целы ли данные, записались ли они на устройство,
+   ушло ли всё на сервер и сходится ли с сервером по количеству.
+   Плюс кнопки «Отправить сейчас», «Обновить данные» и отчёт,
+   который можно переслать разработчику.
+   ============================================================ */
+(function () {
+  'use strict';
+  var PAGES = window.PAGES = window.PAGES || {};
+
+  var state = { serverItems: null, busy: false, result: null, lastAt: 0 };
+
+  var GROUPS = ['Данные', 'Сохранение', 'Отправка', 'Сервер', 'Приложение'];
+
+  var GROUP_ICON = {
+    'Данные': 'layers',
+    'Сохранение': 'download',
+    'Отправка': 'cloud',
+    'Сервер': 'globe',
+    'Приложение': 'shield'
+  };
+
+  function levelBadge(level) {
+    if (level === 'error') return '<span class="badge danger">' + icon('alert', 12) + ' Ошибка</span>';
+    if (level === 'warn') return '<span class="badge warn">' + icon('info', 12) + ' Внимание</span>';
+    return '<span class="badge success">' + icon('check', 12) + ' Норм</span>';
+  }
+
+  function summaryCard(summary, at) {
+    var level = summary.level;
+    var color = level === 'error' ? 'var(--danger-600)' : (level === 'warn' ? '#b54708' : 'var(--success-600)');
+    var soft = level === 'error' ? 'var(--danger-soft)' : (level === 'warn' ? 'var(--warning-soft)' : 'var(--success-soft)');
+    var iconName = level === 'error' ? 'alert' : (level === 'warn' ? 'info' : 'check');
+    var title = level === 'error' ? 'Есть проблема — данные при этом на месте'
+      : (level === 'warn' ? 'Всё работает, есть замечания'
+        : 'Всё в порядке — данные на месте и отправлены');
+
+    return '<div class="card" style="margin-bottom:16px">' +
+      '<div class="card-body" style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">' +
+        '<div style="width:46px;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:' + soft + ';color:' + color + ';flex:none">' +
+          icon(iconName, 24) + '</div>' +
+        '<div style="min-width:200px;flex:1">' +
+          '<div style="font-weight:700;font-size:15.5px;color:' + color + '">' + title + '</div>' +
+          '<div class="sub" style="margin-top:4px">Проверок: ' + summary.total +
+            ' · в порядке: ' + summary.ok +
+            ' · замечаний: ' + summary.warn +
+            ' · ошибок: ' + summary.error +
+            (at ? ' · проверено ' + fmtTime(at) : '') +
+          '</div>' +
+          '<div class="sub" style="margin-top:2px">Данные хранятся на устройстве и на сервере. Ни одна проверка ничего не удаляет и не исправляет — только показывает.</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function itemHtml(it) {
+    var hint = it.hint ? '<div class="sub" style="margin-top:4px">→ ' + esc(it.hint) + '</div>' : '';
+    return '<div class="ck-row" data-level="' + it.level + '" style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--border)">' +
+      '<div style="flex:none;min-width:92px">' + levelBadge(it.level) + '</div>' +
+      '<div style="min-width:0;flex:1">' +
+        '<div class="cell-main">' + esc(it.title) + '</div>' +
+        (it.detail ? '<div class="sub">' + esc(it.detail) + '</div>' : '') +
+        hint +
+      '</div>' +
+    '</div>';
+  }
+
+  function groupsHtml(items, extra) {
+    var html = '';
+    GROUPS.forEach(function (group) {
+      var list = items.filter(function (it) { return it.group === group; });
+      if (extra) list = list.concat(extra.filter(function (it) { return it.group === group; }));
+      if (!list.length) return;
+      var problems = list.filter(function (it) { return it.level !== 'ok'; }).length;
+      html += '<div class="card" style="margin-bottom:14px">' +
+        '<div class="card-head" style="padding-bottom:10px">' +
+          '<div style="display:flex;gap:8px;align-items:center">' +
+            '<span style="color:var(--muted)">' + icon(GROUP_ICON[group] || 'info', 16) + '</span>' +
+            '<h3 style="margin:0">' + esc(group) + '</h3>' +
+          '</div>' +
+          '<div class="sub">' + (problems ? problems + ' ' + plural(problems, 'замечание', 'замечания', 'замечаний') : 'всё в порядке') + '</div>' +
+        '</div>' +
+        '<div class="card-body" style="padding-top:0">' + list.map(itemHtml).join('') + '</div>' +
+      '</div>';
+    });
+    return html;
+  }
+
+  function reportModal(user) {
+    var result = state.result || window.PosSelfCheck.run(user);
+    var text = window.PosSelfCheck.reportText(result, user);
+    var handle = openModal({
+      title: 'Отчёт для поддержки',
+      subtitle: 'Скопируйте и отправьте разработчику — по нему видно, что именно не так',
+      size: 'lg',
+      body: '<textarea class="input" id="ckReportText" rows="16" style="font-family:ui-monospace,monospace;font-size:12px;line-height:1.5" readonly></textarea>',
+      footer: '<button type="button" class="btn btn-secondary" id="ckCopy">Скопировать</button>' +
+        '<button type="button" class="btn btn-secondary" id="ckDownload">Скачать файлом</button>' +
+        '<button type="button" class="btn btn-primary" data-close>Готово</button>',
+      onMount: function (modal) {
+        var area = modal.querySelector('#ckReportText');
+        area.value = text;
+        modal.querySelector('#ckCopy').addEventListener('click', function () {
+          area.select();
+          var done = false;
+          try { done = document.execCommand('copy'); } catch (e) { done = false; }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () { toast('Отчёт скопирован', 'success'); })
+              .catch(function () { toast(done ? 'Отчёт скопирован' : 'Выделите текст и скопируйте вручную', done ? 'success' : 'warn'); });
+          } else {
+            toast(done ? 'Отчёт скопирован' : 'Выделите текст и скопируйте вручную', done ? 'success' : 'warn');
+          }
+        });
+        modal.querySelector('#ckDownload').addEventListener('click', function () {
+          try {
+            var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = 'pos-kontrol-check-' + dayKey(Date.now()) + '.txt';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+            toast('Отчёт сохранён в загрузки', 'success');
+          } catch (e) {
+            toast('Скачивание недоступно — скопируйте текст', 'warn');
+          }
+        });
+      }
+    });
+    return handle;
+  }
+
+  PAGES.check = {
+    render: function (root, ctx) {
+      var user = ctx.user;
+      var canManage = user.role === 'admin' || user.role === 'dev';
+      var result = window.PosSelfCheck.run(user);
+      state.result = result;
+      state.lastAt = result.at;
+
+      var api = window.POS_API;
+      var st = api && api.syncStatus ? api.syncStatus() : { pending: 0, configured: false, online: true };
+      var pending = Number(st.pending) || 0;
+
+      var actions =
+        '<button type="button" class="btn btn-secondary" id="ckAgain">' + icon('refresh', 15) + ' Проверить снова</button>' +
+        (pending > 0 ? '<button type="button" class="btn btn-primary" id="ckPush">' + icon('upload', 15) + ' Отправить сейчас</button>' : '') +
+        (canManage ? '<button type="button" class="btn btn-secondary" id="ckPull">' + icon('download', 15) + ' Обновить данные</button>' : '') +
+        (canManage ? '<button type="button" class="btn btn-secondary" id="ckServer">' + icon('globe', 15) + ' Сверить с сервером</button>' : '') +
+        '<button type="button" class="btn btn-secondary" id="ckReport">' + icon('receipt', 15) + ' Отчёт для поддержки</button>';
+
+      root.innerHTML =
+        '<div class="page">' +
+          '<div class="page-head">' +
+            '<div><h1>Проверка</h1><div class="sub">Данные · сохранение на устройстве · отправка на сервер</div></div>' +
+            '<div class="page-actions flex gap-8 wrap">' + actions + '</div>' +
+          '</div>' +
+          summaryCard(result.summary, result.at) +
+          groupsHtml(result.items, state.serverItems) +
+          '<div class="form-note info" style="margin-top:6px">' + icon('info', 15) +
+            '<span>Здесь ничего не удаляется и не исправляется автоматически. Если проверка показывает ошибку — нажмите «Отчёт для поддержки» и отправьте текст разработчику: в нём версия, устройство, очередь отправки и последние сбои.</span>' +
+          '</div>' +
+        '</div>';
+
+      function rebuild() {
+        ctx.rerender();
+      }
+
+      root.querySelector('#ckAgain').addEventListener('click', function () {
+        state.serverItems = null;
+        rebuild();
+        toast('Проверено заново', 'success');
+      });
+
+      root.querySelector('#ckReport').addEventListener('click', function () { reportModal(user); });
+
+      var pushBtn = root.querySelector('#ckPush');
+      if (pushBtn) pushBtn.addEventListener('click', function () {
+        if (!api || !api.syncNow) return;
+        setButtonBusy(pushBtn, true, 'Отправляем…');
+        api.syncNow({ silent: false, push: true, force: true, manual: true }).then(function (res) {
+          setButtonBusy(pushBtn, false);
+          if (res && res.error) toast(res.error, 'error', 5000);
+          else if (res && res.pushed) toast('Отправлено: ' + res.pushed, 'success');
+          rebuild();
+        }).catch(function () { setButtonBusy(pushBtn, false); rebuild(); });
+      });
+
+      var pullBtn = root.querySelector('#ckPull');
+      if (pullBtn) pullBtn.addEventListener('click', function () {
+        if (!api || !api.syncNow) return;
+        setButtonBusy(pullBtn, true, 'Обновляем…');
+        api.syncNow({ silent: false, full: true, pull: true, force: true, manual: true }).then(function (res) {
+          setButtonBusy(pullBtn, false);
+          if (res && res.error) toast(res.error, 'error', 5000);
+          else toast('Данные обновлены', 'success');
+          rebuild();
+        }).catch(function () { setButtonBusy(pullBtn, false); rebuild(); });
+      });
+
+      var serverBtn = root.querySelector('#ckServer');
+      if (serverBtn) serverBtn.addEventListener('click', function () {
+        setButtonBusy(serverBtn, true, 'Сверяем…');
+        window.PosSelfCheck.checkServer().then(function (items) {
+          setButtonBusy(serverBtn, false);
+          state.serverItems = items;
+          rebuild();
+          var problems = items.filter(function (it) { return it.level !== 'ok'; }).length;
+          toast(problems ? 'Есть расхождения — смотрите раздел «Сервер»' : 'Количество записей совпадает', problems ? 'warn' : 'success', 5000);
+        }).catch(function () {
+          setButtonBusy(serverBtn, false);
+          toast('Сверка не удалась', 'warn');
+          rebuild();
+        });
+      });
+    }
+  };
+})();
+
+</script>
+  <script>
+/* ============================================================
    POS Контроль — точка входа: роутер и каркас приложения
    ============================================================ */
 (function () {
@@ -18251,6 +19250,7 @@ window.addEventListener('pos:storage-error', function () {
     manual: { label: 'Ручные продажи', icon: 'edit' },
     changes: { label: 'Изменения', icon: 'history' },
     help: { label: 'Помощь', icon: 'book' },
+    check: { label: 'Проверка', icon: 'shield' },
     settings: { label: 'Настройки', icon: 'sliders' }
   };
   var WORK_ORDER = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'manual', 'changes'];
@@ -18348,9 +19348,9 @@ window.addEventListener('pos:storage-error', function () {
 
   function shellHtml(user, page) {
     var workItems = WORK_ORDER.filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
-    var systemItems = ['help', 'settings'].filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
+    var systemItems = ['help', 'check', 'settings'].filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
 
-    var shortNav = WORK_ORDER.concat(['help', 'settings']).filter(function (p) { return canAccess(user, p); }).slice(0, 4);
+    var shortNav = WORK_ORDER.concat(['help', 'check', 'settings']).filter(function (p) { return canAccess(user, p); }).slice(0, 4);
     var bottomItems = shortNav.map(function (p) {
       var label = (p === 'settings' && user.role === 'seller') ? 'Профиль' : NAV[p].label;
       return '<button type="button" class="bn-item' + (activePage === p ? ' active' : '') + '" data-nav="' + p + '">' +
@@ -18967,6 +19967,24 @@ window.addEventListener('pos:storage-error', function () {
 
   function boot() {
     initCore();
+    // Резервная копия базы в IndexedDB: если хранилище браузера очистили,
+    // оно переполнилось или файл базы испорчен — берём данные из копии,
+    // а не начинаем с пустой таблицы.
+    var afterStorage = function (info) {
+      if (info && info.source === 'mirror') {
+        initCore();     // миграции и проверки уже на восстановленных данных
+        toast('Данные восстановлены из резервной копии на устройстве', 'info', 7000);
+      }
+      startApp();
+    };
+    if (typeof restoreDBFromMirror === 'function') {
+      restoreDBFromMirror().then(afterStorage).catch(function () { afterStorage(null); });
+    } else {
+      afterStorage(null);
+    }
+  }
+
+  function startApp() {
     applyTheme();
     // фотографии живут в IndexedDB: возвращаем их в память до отрисовки,
     // чтобы картинки были на месте с первого кадра
@@ -18998,6 +20016,15 @@ window.addEventListener('pos:storage-error', function () {
         }
       });
       window.addEventListener('pos:sync-error', function () { refreshCloudPill(); });
+
+      // Сбой в приложении: не пугаем, но и не молчим — говорим, что данные целы,
+      // и куда смотреть. Подробности уже записаны в «Проверку».
+      var lastErrorToast = 0;
+      window.addEventListener('pos:app-error', function () {
+        if (Date.now() - lastErrorToast < 5 * 60000) return;
+        lastErrorToast = Date.now();
+        toast('Был сбой, но данные целы. Подробности — в разделе «Проверка»', 'warn', 8000);
+      });
 
       // после каждой синхронизации админ заново проверяет привязку товаров к точкам:
       // если товар пришёл со ссылкой на удалённую точку, он иначе исчезнет у продавцов

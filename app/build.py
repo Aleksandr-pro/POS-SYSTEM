@@ -9,7 +9,7 @@ import re
 import shutil
 import sys
 
-VERSION = '3.6.36'
+VERSION = '3.6.37'
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, 'src')
@@ -18,9 +18,11 @@ WEB = os.path.join(ROOT, 'web')
 IOS = os.path.join(ROOT, 'ios-build')
 
 SCRIPTS = [
-    'xlsx.js', 'import-data.js', 'photo-store.js', 'core.js', 'api.js', 'ui.js', 'pages-auth.js', 'pages-dashboard.js', 'pages-cash.js',
+    'safety.js', 'xlsx.js', 'import-data.js', 'photo-store.js', 'core.js', 'api.js', 'selfcheck.js', 'ui.js',
+    'pages-auth.js', 'pages-dashboard.js', 'pages-cash.js',
     'pages-products.js', 'pages-stock.js', 'pages-points.js', 'pages-time.js',
-    'pages-analytics.js', 'pages-manual.js', 'pages-changes.js', 'pages-help.js', 'server-audit.js', 'pages-settings.js', 'main.js'
+    'pages-analytics.js', 'pages-manual.js', 'pages-changes.js', 'pages-help.js', 'server-audit.js',
+    'pages-settings.js', 'pages-check.js', 'main.js'
 ]
 
 

@@ -118,12 +118,14 @@ const photo = 'data:image/jpeg;base64,' + 'A'.repeat(60000);   // ~60 КБ, ка
   check('фото товара снова доступно интерфейсу', typeof loaded.products[0].photo === 'string' && loaded.products[0].photo.indexOf('data:image') === 0);
   check('фото чека снова доступно интерфейсу', typeof loaded.sales[0].receipt === 'string' && loaded.sales[0].receipt.indexOf('data:image') === 0);
 
-  // освобождение места чистит и IndexedDB
+  // освобождение места больше НЕ удаляет снимки: они остаются в IndexedDB,
+  // а в базе вместо них — ссылка idb: (иначе фото терялись навсегда)
   const before = photos.size;
   const freed = vm.runInContext('dropPhotosForSpace(false)', second.sandbox);
-  check('очистка убрала фото чеков из базы', freed.count === 2, 'записей: ' + freed.count);
-  check('и удалила их из IndexedDB', photos.size < before, before + ' → ' + photos.size);
-  check('фото товаров остались', typeof loaded.products[0].photo === 'string' && loaded.products[0].photo.indexOf('data:image') === 0);
+  check('очистка убрала снимки из самой базы', freed.count === 2, 'записей: ' + freed.count);
+  check('очистка сохранила снимки в IndexedDB', photos.size >= before, before + ' → ' + photos.size);
+  check('снимок остался в памяти (интерфейс его видит)', typeof loaded.sales[0].receipt === 'string' && loaded.sales[0].receipt.indexOf('data:image') === 0);
+  check('фото товаров не тронуты', typeof loaded.products[0].photo === 'string' && loaded.products[0].photo.indexOf('data:image') === 0);
 
   // без IndexedDB (приватный режим) снимки остаются в базе — терять нельзя
   const third = makeSandbox();
