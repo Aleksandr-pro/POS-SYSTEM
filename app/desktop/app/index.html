@@ -3382,7 +3382,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.41',
+  version: '3.6.42',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -3700,6 +3700,7 @@ function defaultDB() {
     time: [],
     stockChecks: [],
     dayCopies: [],
+    backups: [],
     settings: {
       companyName: '',
       supportPhone: '',
@@ -3839,7 +3840,7 @@ function safeScheduleMirror() {
 function normalizeDB(data) {
   var base = defaultDB();
   if (!data || typeof data !== 'object') return base;
-  ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'dayCopies'].forEach(function (key) {
+  ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'dayCopies', 'backups'].forEach(function (key) {
     if (!Array.isArray(data[key])) data[key] = base[key];
     else {
       // В массиве может оказаться null или строка — такое прилетает при обрыве
@@ -10766,6 +10767,41 @@ if (typeof module !== 'undefined' && module.exports) {
     return out;
   }
 
+  /**
+   * «Ночная копия»: есть ли свежая точка возврата.
+   * Ничего не восстанавливает и не удаляет — только показывает.
+   */
+  function checkBackups() {
+    var mod = window.PosBackup;
+    if (!mod || typeof mod.list !== 'function') return [];
+    if (typeof mod.supported === 'function' && !mod.supported()) {
+      return [warn('Ночная копия', 'Копии недоступны на этом устройстве',
+        'Хранилище устройства не поддерживается',
+        'Данные сохраняются в браузере — держите открытой вкладку и скачивайте копию из «Настроек».')];
+    }
+    var items = mod.list() || [];
+    if (!items.length) {
+      return [warn('Ночная копия', 'Ночной копии ещё нет',
+        'Первая копия снимется в 03:10',
+        'Можно снять прямо сейчас — кнопка «Ночные копии» на этой странице.')];
+    }
+    var last = items[0];
+    var size = Number(last.bytes) || 0;
+    var sizeText = size >= 1024 * 1024 ? (size / (1024 * 1024)).toFixed(1) + ' МБ' : Math.max(1, Math.round(size / 1024)) + ' КБ';
+    var detail = (last.id || '') + ' в ' + fmtTime(last.at) +
+      ' · чеков: ' + (Number(last.sales) || 0) +
+      ' · точек: ' + (Number(last.points) || 0) +
+      ' · ' + sizeText;
+    var ageDays = Math.floor((Date.now() - (Number(last.at) || 0)) / 86400000);
+    if (ageDays >= 3) {
+      return [warn('Ночная копия', 'Ночная копия устарела',
+        detail + ' · последняя ' + ageDays + ' дн. назад',
+        'Откройте приложение после 03:10 или снимите копию вручную — кнопка «Ночные копии».')];
+    }
+    return [ok('Ночная копия', 'Ночная копия на месте', detail +
+      (last.late ? ' · снята позже' : '') + ' · всего: ' + items.length)];
+  }
+
   function checkRevenue(user) {
     var api = window.POS_API;
     if (!api || typeof api.revenueRange !== 'function') {
@@ -10938,6 +10974,7 @@ if (typeof module !== 'undefined' && module.exports) {
     checkServer: checkServer,
     checkRevenue: checkRevenue,
     checkEvening: checkEvening,
+    checkBackups: checkBackups,
     localRevenue: localRevenue,
     summarize: summarize,
     reportText: reportText
@@ -11232,6 +11269,241 @@ if (typeof module !== 'undefined' && module.exports) {
     stop: stop,
     slotTime: slotTime,
     dateKeyOf: dateKeyOf
+  };
+})();
+
+</script>
+  <script>
+/* ============================================================
+   POS Контроль — «Ночная копия»
+   ------------------------------------------------------------
+   Раз в сутки, в 03:10 (когда касса точно не работает), устройство
+   сохраняет полную копию базы в IndexedDB — рядом с фотографиями,
+   где места на два порядка больше, чем в localStorage.
+
+   Зачем: локальная база может пострадать не только от «стёрли
+   хранилище браузера». Бывает кривая синхронизация, ошибка импорта,
+   испорченный файл. Ночная копия — это точка возврата: её можно
+   скачать файлом или восстановить прямо в приложении.
+
+   Копия никогда не трогает живые данные: только читает и складывает.
+   Хранятся последние пять ночей.
+   ============================================================ */
+(function () {
+  'use strict';
+
+  var HOUR = 3;
+  var MINUTE = 10;
+  var KEEP = 5;
+  var TICK_EVERY = 10 * 60 * 1000;
+  var MAX_BYTES = 50 * 1024 * 1024;   // больше — не тянем в память
+  var timer = null;
+
+  function dateKeyOf(ms) {
+    if (typeof dayKey === 'function') return dayKey(ms);
+    var d = new Date(ms);
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+
+  function keyOf(dateKey) { return 'night:' + dateKey; }
+
+  function scheduledAt(ms) {
+    var d = new Date(ms);
+    d.setHours(HOUR, MINUTE, 0, 0);
+    return d.getTime();
+  }
+
+  function store() {
+    var api = window.PosPhotos;
+    return api && api.supported ? api : null;
+  }
+
+  function metaList() {
+    if (typeof DB === 'undefined' || !DB) return [];
+    if (!Array.isArray(DB.backups)) DB.backups = [];
+    return DB.backups.filter(function (row) {
+      return row && typeof row === 'object' && row.id;
+    });
+  }
+
+  function saveMeta(row) {
+    var list = metaList().filter(function (item) { return item.id !== row.id; });
+    list.push(row);
+    list.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    DB.backups = list;      // подрезка — в prune(): там же чистим и хранилище
+  }
+
+  /** Что именно кладём в копию: база без фотографий (они и так в IndexedDB). */
+  function payload(now) {
+    var ts = now || Date.now();
+    var data;
+    try {
+      data = typeof dbForStorage === 'function' ? dbForStorage() : DB;
+    } catch (e) {
+      data = DB;
+    }
+    return {
+      app: (typeof APP_CONFIG !== 'undefined' && APP_CONFIG.name) || 'POS Контроль',
+      version: (typeof APP_CONFIG !== 'undefined' && APP_CONFIG.version) || '',
+      kind: 'night',
+      date: dateKeyOf(ts),
+      at: ts,
+      data: data
+    };
+  }
+
+  function prune() {
+    var api = store();
+    var list = metaList().sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    var extra = list.slice(KEEP);
+    DB.backups = list.slice(0, KEEP);
+    if (typeof saveDB === 'function') {
+      try { saveDB(); } catch (e) { /* база сохранится следующим действием */ }
+    }
+    if (!api) return;
+    extra.forEach(function (row) {
+      api.remove(keyOf(row.id)).catch(function () { /* не критично */ });
+    });
+  }
+
+  /**
+   * Снимает ночную копию прямо сейчас.
+   * Ничего не удаляет и не меняет в данных — только читает базу.
+   */
+  function saveNow(opts) {
+    var options = opts || {};
+    var api = store();
+    if (!api) {
+      return Promise.resolve({ ok: false, reason: 'unsupported' });
+    }
+    var now = options.at || Date.now();
+    var box = payload(now);
+    var json;
+    try {
+      json = JSON.stringify(box);
+    } catch (e) {
+      return Promise.resolve({ ok: false, reason: 'serialize' });
+    }
+    if (json.length > MAX_BYTES) {
+      return Promise.resolve({ ok: false, reason: 'too-big', bytes: json.length });
+    }
+    var dateKey = box.date;
+    return api.save(keyOf(dateKey), json).then(function (done) {
+      if (!done) return { ok: false, reason: 'write' };
+      var row = {
+        id: dateKey,
+        at: now,
+        bytes: json.length,
+        sales: (box.data.sales || []).length,
+        users: (box.data.users || []).length,
+        points: (box.data.points || []).length,
+        late: !!options.late
+      };
+      saveMeta(row);
+      prune();
+      return { ok: true, meta: row };
+    }).catch(function (e) {
+      return { ok: false, reason: (e && e.message) || 'error' };
+    });
+  }
+
+  /** Пора снимать копию? Одна копия за календарный день, после 03:10. */
+  function isDue(now) {
+    var ts = now || Date.now();
+    if (ts < scheduledAt(ts)) return false;
+    return !metaList().some(function (row) { return row.id === dateKeyOf(ts); });
+  }
+
+  function tick(now) {
+    var ts = now || Date.now();
+    if (!isDue(ts)) return Promise.resolve(null);
+    var late = ts - scheduledAt(ts) > 60 * 60 * 1000;
+    return saveNow({ at: ts, late: late });
+  }
+
+  function list() {
+    return metaList().slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+  }
+
+  function latest()  {
+    var items = list();
+    return items.length ? items[0] : null;
+  }
+
+  function get(dateKey) {
+    var api = store();
+    if (!api || !dateKey) return Promise.resolve(null);
+    return api.get(keyOf(dateKey)).then(function (raw) {
+      if (!raw) return null;
+      try { return JSON.parse(raw); } catch (e) { return null; }
+    }).catch(function () { return null; });
+  }
+
+  function download(dateKey) {
+    return get(dateKey).then(function (box) {
+      if (!box) throw new Error('Копия не найдена');
+      var text = JSON.stringify(box, null, 2);
+      var blob = new Blob([text], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'pos-kontrol-noch-' + (dateKey || dateKeyOf(Date.now())) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () {
+        try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
+      }, 2000);
+      return true;
+    });
+  }
+
+  /**
+   * Возвращает данные из ночной копии. Вызывать только после
+   * подтверждения пользователя: текущие данные будут заменены.
+   */
+  function restore(dateKey) {
+    return get(dateKey).then(function (box) {
+      if (!box || !box.data) throw new Error('Копия не найдена или повреждена');
+      if (typeof importBackup !== 'function') throw new Error('Восстановление недоступно');
+      importBackup(box);
+      return true;
+    });
+  }
+
+  function start() {
+    if (timer) return;
+    tick().catch(function () { /* копия не должна мешать кассе */ });
+    timer = setInterval(function () {
+      tick().catch(function () { /* ignore */ });
+    }, TICK_EVERY);
+  }
+
+  function stop() {
+    if (!timer) return;
+    clearInterval(timer);
+    timer = null;
+  }
+
+  window.PosBackup = {
+    TIME: { hour: HOUR, minute: MINUTE },
+    KEEP: KEEP,
+    supported: function () { return !!store(); },
+    scheduledAt: scheduledAt,
+    isDue: isDue,
+    tick: tick,
+    saveNow: saveNow,
+    list: list,
+    latest: latest,
+    get: get,
+    download: download,
+    restore: restore,
+    start: start,
+    stop: stop,
+    dateKeyOf: dateKeyOf,
+    keyOf: keyOf,
+    payload: payload
   };
 })();
 
@@ -13180,7 +13452,9 @@ window.addEventListener('pos:storage-error', function () {
             var file = input.files && input.files[0];
             if (!file) return;
             try {
-              receipt = await compressImage(file, 1280, 0.72);
+              // чек должен читаться, но не весить как оригинал: 1024 px и q0.6 —
+              // это ~90 КБ вместо ~200 КБ, разница в дневном объёме фото — втрое
+              receipt = await compressImage(file, 1024, 0.6);
             } catch (e) {
               toast('Не удалось обработать фото', 'error');
             }
@@ -19905,9 +20179,9 @@ window.addEventListener('pos:storage-error', function () {
   'use strict';
   var PAGES = window.PAGES = window.PAGES || {};
 
-  var state = { serverItems: null, revenueItems: null, revenueAt: 0, revenueBusy: false, busy: false, result: null, lastAt: 0 };
+  var state = { serverItems: null, revenueItems: null, revenueAt: 0, revenueBusy: false, busy: false, result: null, lastAt: 0, backupItems: null };
 
-  var GROUPS = ['Данные', 'Сохранение', 'Отправка', 'Выручка', 'Вечернее окно', 'Сервер', 'Приложение'];
+  var GROUPS = ['Данные', 'Сохранение', 'Отправка', 'Выручка', 'Вечернее окно', 'Ночная копия', 'Сервер', 'Приложение'];
   var REVENUE_EVERY = 5 * 60 * 1000;   // сверка выручки — не чаще раза в 5 минут
 
   var GROUP_ICON = {
@@ -19916,6 +20190,7 @@ window.addEventListener('pos:storage-error', function () {
     'Отправка': 'cloud',
     'Выручка': 'wallet',
     'Вечернее окно': 'clock',
+    'Ночная копия': 'download',
     'Сервер': 'globe',
     'Приложение': 'shield'
   };
@@ -20036,6 +20311,116 @@ window.addEventListener('pos:storage-error', function () {
     return handle;
   }
 
+  function sizeText(bytes) {
+    var n = Number(bytes) || 0;
+    return n >= 1024 * 1024 ? (n / (1024 * 1024)).toFixed(1) + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
+  }
+
+  /**
+   * «Ночные копии»: точка возврата на каждый вечер.
+   * Скачать можно всегда; восстановление — только с двойным подтверждением,
+   * потому что оно заменяет текущие данные.
+   */
+  function backupsModal() {
+    var mod = window.PosBackup;
+    if (!mod) { toast('Модуль копий не загрузился', 'error'); return; }
+    if (mod.supported && !mod.supported()) {
+      toast('На этом устройстве ночные копии недоступны — скачайте копию в «Настройках»', 'warn', 7000);
+      return;
+    }
+    var items = mod.list() || [];
+    var body;
+    if (!items.length) {
+      body = '<div class="empty"><div class="empty-title">Ночных копий пока нет</div>' +
+        '<div class="sub">Первая снимется сама в 03:10. Можно снять прямо сейчас — цифры берутся из этой базы.</div></div>';
+    } else {
+      body = '<div class="card" style="margin-bottom:12px"><div class="card-body" style="padding-top:12px">' +
+        items.map(function (row) {
+          return '<div class="ck-row" data-copy="' + esc(row.id) + '" style="display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--border)">' +
+            '<div style="flex:none;min-width:96px;font-weight:600">' + esc(row.id) + '</div>' +
+            '<div style="min-width:0;flex:1">' +
+              '<div class="cell-main">Чеков: ' + (Number(row.sales) || 0) + ' · точек: ' + (Number(row.points) || 0) + '</div>' +
+              '<div class="sub">снята в ' + fmtTime(row.at) + (row.late ? ' (позже)' : '') + ' · ' + sizeText(row.bytes) + '</div>' +
+            '</div>' +
+            '<div style="flex:none;display:flex;gap:6px">' +
+              '<button type="button" class="btn btn-secondary btn-sm" data-download="' + esc(row.id) + '">Скачать</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" data-restore="' + esc(row.id) + '">Вернуть</button>' +
+            '</div>' +
+          '</div>';
+        }).join('') +
+        '</div></div>' +
+        '<div class="form-note info" style="margin-top:4px">' + icon('info', 15) +
+          '<span>Копия — это состояние базы на утро. «Вернуть» заменит текущие данные этой копией: сначала скачайте текущую копию, чтобы был путь назад.</span></div>';
+    }
+
+    openModal({
+      title: 'Ночные копии',
+      subtitle: 'Полная копия базы каждую ночь в 03:10. Хранятся последние ' + (mod.KEEP || 5) + ' ночей',
+      size: 'lg',
+      body: body,
+      footer: '<button type="button" class="btn btn-secondary" id="ckBackupNow">' + icon('download', 15) + ' Сделать копию сейчас</button>' +
+        '<button type="button" class="btn btn-primary" data-close>Готово</button>',
+      onMount: function (modal) {
+        var nowBtn = modal.querySelector('#ckBackupNow');
+        if (nowBtn) nowBtn.addEventListener('click', function () {
+          setButtonBusy(nowBtn, true, 'Сохраняем…');
+          mod.saveNow().then(function (res) {
+            setButtonBusy(nowBtn, false);
+            if (!res || !res.ok) {
+              toast('Копию сделать не удалось: ' + ((res && res.reason) || 'неизвестно'), 'error', 6000);
+              return;
+            }
+            toast('Копия сохранена: ' + (res.meta.sales || 0) + ' чеков, ' + sizeText(res.meta.bytes), 'success');
+            state.backupItems = null;
+            modal.querySelector('[data-close]').click();
+            if (typeof renderPageOnly === 'function') renderPageOnly();
+          }).catch(function () {
+            setButtonBusy(nowBtn, false);
+            toast('Копию сделать не удалось', 'error');
+          });
+        });
+
+        modal.querySelectorAll('[data-download]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var id = btn.getAttribute('data-download');
+            mod.download(id).then(function () {
+              toast('Копия скачана', 'success');
+            }).catch(function (e) {
+              toast('Скачать не удалось: ' + ((e && e.message) || e), 'error', 6000);
+            });
+          });
+        });
+
+        modal.querySelectorAll('[data-restore]').forEach(function (btn) {
+          btn.addEventListener('click', async function () {
+            var id = btn.getAttribute('data-restore');
+            var first = await confirmDialog({
+              title: 'Вернуть данные за ' + id + '?',
+              message: 'Текущие данные будут <b>заменены</b> ночной копией. Всё, что записано после неё, исчезнет с этого устройства.',
+              confirmText: 'Продолжить',
+              danger: true
+            });
+            if (!first) return;
+            var second = await confirmDialog({
+              title: 'Точно вернуть?',
+              message: 'Сначала лучше скачать текущую копию кнопкой «Скачать» — иначе пути назад не будет. Вернуть данные за ' + id + '?',
+              confirmText: 'Вернуть',
+              danger: true
+            });
+            if (!second) return;
+            try {
+              await mod.restore(id);
+              toast('Данные восстановлены. Приложение перезапустится', 'success', 5000);
+              setTimeout(function () { location.reload(); }, 700);
+            } catch (e) {
+              toast('Восстановить не удалось: ' + ((e && e.message) || e), 'error', 7000);
+            }
+          });
+        });
+      }
+    });
+  }
+
   /**
    * «Копии дня»: что устройство запомнило в 17:30 / 21:00 / 23:30.
    * Это снимок цифр на момент времени — тот же расчёт, что в разделе продаж.
@@ -20129,6 +20514,7 @@ window.addEventListener('pos:storage-error', function () {
         (canManage ? '<button type="button" class="btn btn-secondary" id="ckPull">' + icon('download', 15) + ' Обновить данные</button>' : '') +
         '<button type="button" class="btn btn-secondary" id="ckServer">' + icon('globe', 15) + ' Сверить с сервером</button>' +
         '<button type="button" class="btn btn-secondary" id="ckCopies">' + icon('clock', 15) + ' Копии дня</button>' +
+        (canManage ? '<button type="button" class="btn btn-secondary" id="ckBackups">' + icon('download', 15) + ' Ночные копии</button>' : '') +
         '<button type="button" class="btn btn-secondary" id="ckReport">' + icon('receipt', 15) + ' Отчёт для поддержки</button>';
 
       root.innerHTML =
@@ -20138,7 +20524,7 @@ window.addEventListener('pos:storage-error', function () {
             '<div class="page-actions flex gap-8 wrap">' + actions + '</div>' +
           '</div>' +
           summaryCard(result.summary, result.at) +
-          groupsHtml(result.items, (state.serverItems || []).concat(state.revenueItems || []).concat(state.eveningItems || [])) +
+          groupsHtml(result.items, (state.serverItems || []).concat(state.revenueItems || []).concat(state.eveningItems || []).concat(backupItems())) +
           '<div class="form-note info" style="margin-top:6px">' + icon('info', 15) +
             '<span>Здесь ничего не удаляется и не исправляется автоматически. Если проверка показывает ошибку — нажмите «Отчёт для поддержки» и отправьте текст разработчику: в нём версия, устройство, очередь отправки и последние сбои.</span>' +
           '</div>' +
@@ -20160,6 +20546,11 @@ window.addEventListener('pos:storage-error', function () {
         });
       }
 
+      // «Ночная копия» считается мгновенно по локальным метаданным — без сети.
+      if (!state.backupItems && window.PosSelfCheck && typeof window.PosSelfCheck.checkBackups === 'function') {
+        state.backupItems = window.PosSelfCheck.checkBackups() || [];
+      }
+
       // «Вечернее окно»: копия дня, расход лимита, очередь отправки.
       if (window.PosSelfCheck && typeof window.PosSelfCheck.checkEvening === 'function' &&
           !state.eveningBusy && Date.now() - (state.eveningAt || 0) > REVENUE_EVERY) {
@@ -20170,6 +20561,10 @@ window.addEventListener('pos:storage-error', function () {
           state.eveningItems = items;
           if (document.body.contains(root) && activePageIsCheck()) ctx.rerender();
         }).catch(function () { state.eveningBusy = false; });
+      }
+
+      function backupItems() {
+        return state.backupItems || [];
       }
 
       function activePageIsCheck() {
@@ -20184,6 +20579,7 @@ window.addEventListener('pos:storage-error', function () {
         state.serverItems = null;
         state.revenueItems = null;
         state.eveningItems = null;
+        state.backupItems = null;
         state.revenueAt = 0;
         state.eveningAt = 0;
         rebuild();
@@ -20194,6 +20590,9 @@ window.addEventListener('pos:storage-error', function () {
 
       var copiesBtn = root.querySelector('#ckCopies');
       if (copiesBtn) copiesBtn.addEventListener('click', function () { copiesModal(); });
+
+      var backupsBtn = root.querySelector('#ckBackups');
+      if (backupsBtn) backupsBtn.addEventListener('click', function () { backupsModal(); });
 
       var pushBtn = root.querySelector('#ckPush');
       if (pushBtn) pushBtn.addEventListener('click', function () {
@@ -21095,6 +21494,12 @@ window.addEventListener('pos:storage-error', function () {
     try {
       if (window.PosDayCopy && window.PosDayCopy.start) window.PosDayCopy.start();
     } catch (e) { /* слепок не должен мешать работе кассы */ }
+
+    // «Ночная копия»: раз в сутки в 03:10 полная копия базы в IndexedDB.
+    // Если приложение в это время закрыто — снимется при первом открытии.
+    try {
+      if (window.PosBackup && window.PosBackup.start) window.PosBackup.start();
+    } catch (e) { /* копия не должна мешать работе кассы */ }
 
     route();
   }

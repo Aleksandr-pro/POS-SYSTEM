@@ -3,7 +3,7 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.41',
+  version: '3.6.42',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -321,6 +321,7 @@ function defaultDB() {
     time: [],
     stockChecks: [],
     dayCopies: [],
+    backups: [],
     settings: {
       companyName: '',
       supportPhone: '',
@@ -460,7 +461,7 @@ function safeScheduleMirror() {
 function normalizeDB(data) {
   var base = defaultDB();
   if (!data || typeof data !== 'object') return base;
-  ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'dayCopies'].forEach(function (key) {
+  ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks', 'dayCopies', 'backups'].forEach(function (key) {
     if (!Array.isArray(data[key])) data[key] = base[key];
     else {
       // В массиве может оказаться null или строка — такое прилетает при обрыве

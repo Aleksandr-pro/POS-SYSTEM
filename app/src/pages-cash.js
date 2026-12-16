@@ -186,7 +186,9 @@
             var file = input.files && input.files[0];
             if (!file) return;
             try {
-              receipt = await compressImage(file, 1280, 0.72);
+              // чек должен читаться, но не весить как оригинал: 1024 px и q0.6 —
+              // это ~90 КБ вместо ~200 КБ, разница в дневном объёме фото — втрое
+              receipt = await compressImage(file, 1024, 0.6);
             } catch (e) {
               toast('Не удалось обработать фото', 'error');
             }
