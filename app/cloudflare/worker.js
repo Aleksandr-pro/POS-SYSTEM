@@ -9,7 +9,7 @@
  *   APP_VERSION — необязательно
  */
 
-const API_VERSION = '1.0.0';
+const API_VERSION = '1.1.0';
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;      // 30 дней
 const MAX_BODY_BYTES = 2 * 1024 * 1024;           // 2 МБ на запрос синхронизации
 const SYNC_OVERLAP_MS = 10 * 60 * 1000;           // перекрытие по времени при выборке
@@ -215,6 +215,75 @@ async function handleStats(env) {
     deleted = row ? Number(row.n) : 0;
   } catch (e) { /* ignore */ }
   return json({ ok: true, time: nowMs(), collections: out, deleted: deleted });
+}
+
+/**
+ * Выручка по точкам за промежуток — для сверки «устройство против сервера»
+ * в разделе «Проверка».
+ *
+ * Считается по самим чекам (gross), без правок и отмен, ровно так же, как это
+ * делает приложение на устройстве. Поэтому числа сравнимы, а любая разница
+ * означает только одно: часть чеков ещё не доехала в одну из сторон.
+ *
+ * Продавец видит только свои точки, администратор и разработчик — все.
+ * Период ограничен 8 днями: это защита от тяжёлого запроса на бесплатном тарифе.
+ */
+async function handleRevenue(env, actor, url) {
+  const from = Number(url.searchParams.get('from'));
+  const to = Number(url.searchParams.get('to'));
+  if (!from || !to || !(to > from)) {
+    return json({ error: 'Нужны from и to в миллисекундах' }, 400);
+  }
+  if (to - from > 8 * 86400000) {
+    return json({ error: 'Период больше 8 дней не считаем' }, 400);
+  }
+  const amount = "COALESCE(json_extract(data,'$.total'),0)";
+  const created = "CAST(json_extract(data,'$.createdAt') AS INTEGER)";
+  try {
+    const rows = await env.DB.prepare(
+      "SELECT json_extract(data,'$.pointId') AS pointId," +
+      " COUNT(*) AS n," +
+      " SUM(" + amount + ") AS total," +
+      " SUM(CASE WHEN json_extract(data,'$.payment')='cash' THEN " + amount + " ELSE 0 END) AS cash," +
+      " SUM(CASE WHEN json_extract(data,'$.payment')='qr' THEN " + amount + " ELSE 0 END) AS qr," +
+      " SUM(CASE WHEN json_extract(data,'$.payment')='mixed' THEN " + amount + " ELSE 0 END) AS mixed," +
+      " MAX(updated_at) AS last," +
+      " MAX(" + created + ") AS newest" +
+      " FROM records WHERE collection='sales' AND deleted_at IS NULL" +
+      " AND " + created + " >= ? AND " + created + " < ?" +
+      " GROUP BY pointId"
+    ).bind(from, to).all();
+
+    const allowed = (actor && (actor.role === 'admin' || actor.role === 'dev')) ? null : userPointIdList(actor);
+    const points = {};
+    const round = function (value) { return Math.round((Number(value) || 0) * 100) / 100; };
+    for (const row of (rows.results || [])) {
+      const pointId = row.pointId || '';
+      if (allowed && allowed.indexOf(pointId) === -1) continue;
+      const key = pointId || 'none';
+      points[key] = {
+        pointId: pointId || null,
+        count: Number(row.n) || 0,
+        total: round(row.total),
+        cash: round(row.cash),
+        qr: round(row.qr),
+        mixed: round(row.mixed),
+        last: Number(row.last) || 0,
+        newest: Number(row.newest) || 0
+      };
+    }
+    return json({ ok: true, from: from, to: to, points: points, serverTime: nowMs() });
+  } catch (err) {
+    if (isQuotaError(err)) {
+      return json({
+        ok: false,
+        code: 'db-quota',
+        error: 'Дневной лимит базы исчерпан — сверка получится после сброса лимита',
+        resetAt: Math.ceil(nowMs() / 86400000) * 86400000 - 5 * 3600 * 1000
+      }, 503);
+    }
+    return json({ ok: false, error: 'Не удалось посчитать выручку: ' + String((err && err.message) || err) }, 500);
+  }
 }
 
 async function countUsers(env) {
@@ -1382,7 +1451,7 @@ async function route(request, env) {
       db: !!env.DB,
       dbBinding: env.DB ? (env._boundAs || 'DB') : null,
       dbError: dbError,
-      features: ['init', 'db-alias', 'health'],
+      features: ['init', 'db-alias', 'health', 'revenue'],
       photos: !!env.PHOTOS,
       bindings: Object.keys(env).filter(function (k) { return k === k.toUpperCase() && k.length <= 12; })
     });
@@ -1402,6 +1471,7 @@ async function route(request, env) {
     return json({ ok: true, user: publicUser(actor) });
   }
   if (path === '/api/ping' && method === 'GET') return handlePing(env, actor, url);
+  if (path === '/api/revenue' && method === 'GET') return handleRevenue(env, actor, url);
   if (path === '/api/devices' && method === 'GET') return handleDevices(env, actor);
   if (path === '/api/photos' && method === 'POST') return handlePhotoUpload(request, env);
   if (path === '/api/sync' && method === 'POST') return handleSync(request, env, actor);
