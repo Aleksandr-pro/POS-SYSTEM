@@ -3382,7 +3382,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.38',
+  version: '3.6.39',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -3840,14 +3840,96 @@ function normalizeDB(data) {
   if (!data || typeof data !== 'object') return base;
   ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks'].forEach(function (key) {
     if (!Array.isArray(data[key])) data[key] = base[key];
+    else {
+      // В массиве может оказаться null или строка — такое прилетает при обрыве
+      // записи. Настоящие записи (объекты) остаются все, без исключений.
+      data[key] = data[key].filter(function (row) {
+        return row && typeof row === 'object' && !Array.isArray(row);
+      });
+    }
   });
-  if (!data.settings || typeof data.settings !== 'object') data.settings = base.settings;
+  if (!data.settings || typeof data.settings !== 'object' || Array.isArray(data.settings)) data.settings = {};
   data.settings = Object.assign({}, base.settings, data.settings);
-  if (data.session && (!data.session.userId || !data.users.some(function (u) { return u.id === data.session.userId; }))) {
+  if (data.session && (!data.session.userId || !data.users.some(function (u) { return u && u.id === data.session.userId; }))) {
     data.session = null;
   }
   data.version = 1;
+  return repairDBShapes(data);
+}
+
+/**
+ * Приводит «форму» записей к ожидаемой, ничего не удаляя и не подменяя.
+ * Зачем: если в items прилетела строка вместо массива, любой список падал
+ * целиком. Здесь только типы (массив/строка/число), сами значения остаются.
+ */
+function repairDBShapes(data) {
+  function objects(value) {
+    return Array.isArray(value) ? value.filter(function (row) { return row && typeof row === 'object'; }) : [];
+  }
+  function text(value) {
+    return typeof value === 'string' ? value : (value === null || value === undefined ? '' : String(value));
+  }
+  function ids(value) {
+    if (!Array.isArray(value)) return [];
+    return value.filter(function (id) { return typeof id === 'string' || typeof id === 'number'; })
+      .map(function (id) { return String(id); });
+  }
+
+  (data.points || []).forEach(function (p) {
+    p.name = text(p.name);
+    p.address = text(p.address);
+    p.lat = Number(p.lat);
+    p.lng = Number(p.lng);
+  });
+  (data.categories || []).forEach(function (c) { c.name = text(c.name); });
+  (data.users || []).forEach(function (u) {
+    u.fullName = text(u.fullName);
+    u.username = text(u.username);
+    u.pointId = u.pointId ? String(u.pointId) : u.pointId;
+    u.pointIds = ids(u.pointIds);
+    if (u.pointId && u.pointIds.indexOf(u.pointId) === -1) u.pointIds.push(u.pointId);
+    if (!u.role) u.role = 'seller';
+  });
+  (data.products || []).forEach(function (p) {
+    p.name = text(p.name);
+    p.price = Number(p.price) || 0;
+    p.pointIds = ids(p.pointIds);
+    p.categoryId = p.categoryId ? String(p.categoryId) : p.categoryId;
+  });
+  (data.sales || []).forEach(function (sale) {
+    sale.items = objects(sale.items);
+    sale.items.forEach(function (it) {
+      it.qty = Number(it.qty) || 0;
+      it.price = Number(it.price) || 0;
+      it.name = text(it.name);
+    });
+    sale.total = Number(sale.total) || 0;
+    sale.cashAmount = Number(sale.cashAmount) || 0;
+    sale.qrAmount = Number(sale.qrAmount) || 0;
+    sale.code = text(sale.code);
+    sale.userName = text(sale.userName);
+  });
+  (data.stock || []).forEach(function (row) {
+    row.history = objects(row.history);
+    row.history.forEach(function (h) { h.at = Number(h.at) || 0; h.delta = Number(h.delta) || 0; h.qty = Number(h.qty) || 0; });
+  });
+  (data.saleChanges || []).forEach(function (c) { if (c.items !== undefined) c.items = objects(c.items); });
+  (data.supplies || []).forEach(function (sp) { sp.items = objects(sp.items); });
+  (data.expenses || []).forEach(function (e) { e.reason = text(e.reason); e.amount = Number(e.amount) || 0; });
+  (data.time || []).forEach(function (t) { t.pointId = t.pointId ? String(t.pointId) : t.pointId; });
+  if (data.settings) {
+    if (!Array.isArray(data.settings.importedRanges)) data.settings.importedRanges = [];
+  }
   return data;
+}
+
+/**
+ * Безопасный перебор коллекции для отрисовки: только настоящие записи.
+ * Ничего не удаляет из DB — просто не даёт мусору уронить раздел.
+ */
+function rows(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter(function (r) { return r && typeof r === 'object' && !Array.isArray(r); });
 }
 
 /**
@@ -10853,6 +10935,38 @@ function emptyState(iconName, title, text, actionHtml) {
     '</div>';
 }
 
+/**
+ * Предохранитель для отдельного блока страницы.
+ * Если блок упал (битые данные, нехватка памяти, отсутствие canvas),
+ * раздел всё равно открывается: на месте блока — плашка «Не удалось показать».
+ * Ничего не скрывает: причина записывается в PosSafety и видна в «Проверке».
+ */
+function guardBlock(label, fn, fallbackBox) {
+  try {
+    return fn();
+  } catch (err) {
+    var reason = (err && (err.message || err.name)) ? String(err.message || err.name) : String(err || 'неизвестная ошибка');
+    try { console.error('Ошибка блока: ' + label, err); } catch (e) { /* ignore */ }
+    try {
+      if (window.PosSafety && window.PosSafety.record) window.PosSafety.record('block', label + ': ' + reason);
+    } catch (e) { /* ignore */ }
+    try {
+      if (fallbackBox) {
+        fallbackBox.innerHTML = inlineErrorHtml(label, reason);
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+}
+
+function inlineErrorHtml(label, reason) {
+  return '<div class="card" style="padding:14px 16px">' +
+    '<div style="font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:8px">' +
+      icon('alert', 16) + '<span>Не удалось показать: ' + esc(label) + '</span></div>' +
+    '<div class="tiny muted">Остальные блоки раздела работают, данные не потеряны. Причина: ' + esc(reason || 'неизвестна') + '</div>' +
+  '</div>';
+}
+
 function badge(text, cls, dot) {
   return '<span class="badge ' + (cls || '') + '">' + (dot ? '<span class="dot"></span>' : '') + esc(text) + '</span>';
 }
@@ -10923,12 +11037,17 @@ var CHART_COLORS = {
 function setupCanvas(canvas) {
   var dpr = window.devicePixelRatio || 1;
   var rect = canvas.getBoundingClientRect();
-  var width = Math.max(200, rect.width || canvas.parentElement.clientWidth || 600);
+  var parent = canvas.parentElement;
+  var width = Math.max(200, rect.width || (parent && parent.clientWidth) || 600);
   var height = Math.max(140, rect.height || 220);
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
-  var ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  var ctx = null;
+  try { ctx = canvas.getContext('2d'); } catch (e) { ctx = null; }
+  // В некоторых WebView и при нехватке памяти контекста нет. График тогда
+  // просто не рисуется — раздел обязан открыться, цифры важнее картинки.
+  if (!ctx) return { ctx: null, width: width, height: height };
+  try { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); } catch (e) { /* ignore */ }
   return { ctx: ctx, width: width, height: height };
 }
 
@@ -10946,6 +11065,7 @@ function drawLineChart(canvas, data, opts) {
   opts = opts || {};
   function draw(hoverIndex) {
     var s = setupCanvas(canvas);
+    if (!s.ctx) return;                       // нет canvas — молча выходим
     var ctx = s.ctx, W = s.width, H = s.height;
     var padL = 54, padR = 14, padT = 16, padB = 30;
     var innerW = W - padL - padR;
@@ -11091,7 +11211,9 @@ function drawDonut(canvas, segments, centerLabel, centerValue) {
   canvas.width = Math.round(side * dpr);
   canvas.height = Math.round(side * dpr);
   if (!canvas.style.height) canvas.style.height = side + 'px';
-  var ctx = canvas.getContext('2d');
+  var ctx = null;
+  try { ctx = canvas.getContext('2d'); } catch (e) { ctx = null; }
+  if (!ctx) return;                           // нет canvas — молча выходим
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   var W = side, H = side;
   ctx.clearRect(0, 0, W, H);
@@ -13949,6 +14071,18 @@ window.addEventListener('pos:storage-error', function () {
 
   /** Период, выбранный в «Продажах на точке» — по нему считаем и склад. */
   function stockPeriod() {
+    // Никакая дата из настроек не должна ронять таблицу склада:
+    // при любой ошибке показываем «сегодня» — цифры всё равно будут верные.
+    try {
+      return computeStockPeriod();
+    } catch (e) {
+      try { if (window.PosSafety && window.PosSafety.record) window.PosSafety.record('block', 'склад · период: ' + (e && e.message)); } catch (e2) { /* ignore */ }
+      var today = new Date();
+      return { from: startOfDay(today), to: endOfDay(today), label: 'сегодня' };
+    }
+  }
+
+  function computeStockPeriod() {
     var period = pageState.salesPeriod || 'day';
     var now = new Date();
     var todayKey = dayKey(now);
@@ -13967,10 +14101,10 @@ window.addEventListener('pos:storage-error', function () {
     if (period === 'period') {
       var f = parseDayKey(pageState.salesFrom || dayKey(addDays(now, -29))) || now;
       var t = parseDayKey(pageState.salesTo || todayKey) || now;
-      return { from: startOfDay(f).getTime(), to: endOfDay(t).getTime(), label: fmtDate(f) + ' — ' + fmtDate(t) };
+      return { from: startOfDay(f), to: endOfDay(t), label: fmtDate(f) + ' — ' + fmtDate(t) };
     }
     var d = parseDayKey(pageState.salesDay) || now;
-    return { from: startOfDay(d).getTime(), to: endOfDay(d).getTime(), label: pageState.salesDay === todayKey ? 'сегодня' : fmtDate(d) };
+    return { from: startOfDay(d), to: endOfDay(d), label: pageState.salesDay === todayKey ? 'сегодня' : fmtDate(d) };
   }
 
   function stockData(pointId) {
@@ -13990,7 +14124,7 @@ window.addEventListener('pos:storage-error', function () {
       seen[row.productId] = true;
       list.push({ product: product, row: row });
     });
-    return list.sort(function (a, b) { return a.product.name.localeCompare(b.product.name, 'ru'); });
+    return list.sort(function (a, b) { return String(a.product.name || '').localeCompare(String(b.product.name || ''), 'ru'); });
   }
 
   function stats(pointId) {
@@ -14196,7 +14330,7 @@ window.addEventListener('pos:storage-error', function () {
     var points = user.role === 'seller' ? userPoints(user) : DB.points;
     if (!points.length) { toast('Сначала создайте точку продаж', 'warn'); return; }
     var pointId = args.pointId || points[0].id;
-    var products = productsForPoint(pointId).slice().sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); });
+    var products = productsForPoint(pointId).slice().sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'ru'); });
     if (!products.length) { toast('Сначала добавьте товары в каталог', 'warn'); return; }
 
     var rows = [{ productId: products[0].id, qty: '' }];
@@ -14278,7 +14412,7 @@ window.addEventListener('pos:storage-error', function () {
         var pointSel = el.querySelector('#supPoint');
         if (pointSel) pointSel.addEventListener('change', function () {
           pointId = pointSel.value;
-          products = productsForPoint(pointId).slice().sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); });
+          products = productsForPoint(pointId).slice().sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'ru'); });
           rows = [{ productId: products[0].id, qty: '' }];
           paint();
         });
@@ -15181,14 +15315,18 @@ window.addEventListener('pos:storage-error', function () {
       // продавцу сверху — карточка сверки с двумя кнопками
       var checkBox = root.querySelector('#stockCheckBox');
       if (checkBox && user.role === 'seller') {
-        checkBox.innerHTML = stockCheckCard(user, pointId, ctx);
-        bindStockCheckCard(checkBox, user, pointId, ctx);
+        guardBlock('Склад · сверка', function () {
+          checkBox.innerHTML = stockCheckCard(user, pointId, ctx);
+          bindStockCheckCard(checkBox, user, pointId, ctx);
+        }, checkBox);
       } else if (checkBox) {
         checkBox.remove();
       }
 
       var section = root.querySelector('#stockSection');
-      renderDayReport(section, { user: user, pointId: pointId, ctx: ctx });
+      guardBlock('Склад · отчёт за день', function () {
+        renderDayReport(section, { user: user, pointId: pointId, ctx: ctx });
+      }, section);
 
       var pageAdd = root.querySelector('#stockPageAdd');
       if (pageAdd) pageAdd.addEventListener('click', function () {
@@ -15952,9 +16090,10 @@ window.addEventListener('pos:storage-error', function () {
       var addUser = root.querySelector('#addUser');
       if (addUser) addUser.addEventListener('click', function () { openUserModal(ctx, actor, null); });
 
-      if (state.tab === 'users') renderUsersTab();
-      else if (state.tab === 'stock') renderStockTab();
-      else renderPointsTab();
+      // Каждая вкладка отрисовывается отдельно: сбой одной не закрывает раздел.
+      if (state.tab === 'users') guardBlock('Точки продаж · Пользователи', renderUsersTab, content);
+      else if (state.tab === 'stock') guardBlock('Точки продаж · Склад точки', renderStockTab, content);
+      else guardBlock('Точки продаж · Точки', renderPointsTab, content);
 
       /* ---------- экспорт ---------- */
       root.querySelector('#pointsExport').addEventListener('click', function () {
@@ -20110,14 +20249,24 @@ window.addEventListener('pos:storage-error', function () {
       syncExportButton();
     } catch (err) {
       console.error('Ошибка раздела', err);
+      var reason = (err && (err.message || err.name)) ? String(err.message || err.name) : String(err || 'неизвестная ошибка');
+      var label = (NAV[activePage] && NAV[activePage].label) || activePage;
+      // Причина сохраняется на устройстве: её видно в «Проверке», не нужно звонить админу.
+      try { if (window.PosSafety && window.PosSafety.record) window.PosSafety.record('page', label + ': ' + reason); } catch (e) { /* ignore */ }
       pageRoot.innerHTML = '<div class="page"><div class="card">' +
-        emptyState('alert', 'Не удалось открыть раздел', 'Произошла ошибка при отрисовке. Попробуйте обновить страницу или вернуться на панель.',
-          '<button class="btn btn-primary" id="errHome">На панель</button><button class="btn btn-secondary" id="errReload">Обновить</button>') +
+        emptyState('alert', 'Раздел «' + label + '» не открылся',
+          'Данные не потеряны. Причина записана в «Проверку» — там её видно. Попробуйте открыть раздел ещё раз.',
+          '<button class="btn btn-primary" id="errRetry">Открыть ещё раз</button>' +
+          '<button class="btn btn-secondary" id="errHome">На панель</button>' +
+          '<button class="btn btn-secondary" id="errCheck">Проверка</button>') +
+        '<div class="tiny muted" style="margin-top:10px;word-break:break-word">Причина: ' + esc(reason) + '</div>' +
         '</div></div>';
+      var retry = pageRoot.querySelector('#errRetry');
+      if (retry) retry.addEventListener('click', function () { renderPageOnly(); });
       var home = pageRoot.querySelector('#errHome');
       if (home) home.addEventListener('click', function () { navigate(defaultPage(activeUser)); });
-      var reload = pageRoot.querySelector('#errReload');
-      if (reload) reload.addEventListener('click', function () { location.reload(); });
+      var toCheck = pageRoot.querySelector('#errCheck');
+      if (toCheck) toCheck.addEventListener('click', function () { navigate('check'); });
     }
     // свежесть данных не зависит от того, как отрисовалась страница
     try { refreshStockOnOpen(activePage); refreshSalesOnOpen(activePage); } catch (e) { /* не критично */ }

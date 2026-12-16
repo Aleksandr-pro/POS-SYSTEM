@@ -658,14 +658,24 @@
       syncExportButton();
     } catch (err) {
       console.error('Ошибка раздела', err);
+      var reason = (err && (err.message || err.name)) ? String(err.message || err.name) : String(err || 'неизвестная ошибка');
+      var label = (NAV[activePage] && NAV[activePage].label) || activePage;
+      // Причина сохраняется на устройстве: её видно в «Проверке», не нужно звонить админу.
+      try { if (window.PosSafety && window.PosSafety.record) window.PosSafety.record('page', label + ': ' + reason); } catch (e) { /* ignore */ }
       pageRoot.innerHTML = '<div class="page"><div class="card">' +
-        emptyState('alert', 'Не удалось открыть раздел', 'Произошла ошибка при отрисовке. Попробуйте обновить страницу или вернуться на панель.',
-          '<button class="btn btn-primary" id="errHome">На панель</button><button class="btn btn-secondary" id="errReload">Обновить</button>') +
+        emptyState('alert', 'Раздел «' + label + '» не открылся',
+          'Данные не потеряны. Причина записана в «Проверку» — там её видно. Попробуйте открыть раздел ещё раз.',
+          '<button class="btn btn-primary" id="errRetry">Открыть ещё раз</button>' +
+          '<button class="btn btn-secondary" id="errHome">На панель</button>' +
+          '<button class="btn btn-secondary" id="errCheck">Проверка</button>') +
+        '<div class="tiny muted" style="margin-top:10px;word-break:break-word">Причина: ' + esc(reason) + '</div>' +
         '</div></div>';
+      var retry = pageRoot.querySelector('#errRetry');
+      if (retry) retry.addEventListener('click', function () { renderPageOnly(); });
       var home = pageRoot.querySelector('#errHome');
       if (home) home.addEventListener('click', function () { navigate(defaultPage(activeUser)); });
-      var reload = pageRoot.querySelector('#errReload');
-      if (reload) reload.addEventListener('click', function () { location.reload(); });
+      var toCheck = pageRoot.querySelector('#errCheck');
+      if (toCheck) toCheck.addEventListener('click', function () { navigate('check'); });
     }
     // свежесть данных не зависит от того, как отрисовалась страница
     try { refreshStockOnOpen(activePage); refreshSalesOnOpen(activePage); } catch (e) { /* не критично */ }
