@@ -586,6 +586,64 @@
       ? ok('Вечернее окно', 'Последняя синхронизация', fmtDateTime(lastSync))
       : warn('Вечернее окно', 'Синхронизации ещё не было', 'Данные только на этом устройстве'));
 
+    // 4. Слепки дня: 17:30 → 21:00 → 23:30. Вечером видно, что цифры только растут.
+    out = out.concat(dayCopyItems());
+
+    return out;
+  }
+
+  /**
+   * Слепки дня. Ничего не считает по-новому: берёт то, что устройство
+   * запомнило в 17:30 / 21:00 / 23:30, и сравнивает между собой.
+   * Уменьшение числа чеков — единственный тревожный признак: значит,
+   * чек исчез (удалили или потеряли).
+   */
+  function dayCopyItems() {
+    var copies = window.PosDayCopy;
+    if (!copies || typeof copies.list !== 'function') return [];
+    var out = [];
+    var today = copies.dateKeyOf ? copies.dateKeyOf(Date.now()) : '';
+    var items = copies.list(today) || [];
+    var now = Date.now();
+    var slots = (copies.SLOTS || []);
+
+    var shown = 0;
+    (slots.length ? slots : [{ key: '17:30', h: 17, m: 30 }, { key: '21:00', h: 21, m: 0 }, { key: '23:30', h: 23, m: 30 }])
+      .forEach(function (slot) {
+        var due = copies.slotTime(now, slot);
+        var copy = items.filter(function (c) { return c && c.slot === slot.key; })[0];
+        if (copy) {
+          shown++;
+          out.push(ok('Вечернее окно', 'Копия дня ' + slot.key,
+            'Чеков: ' + (Number(copy.count) || 0) + ' · ' + money(Number(copy.total) || 0) +
+            (copy.late ? ' · снята позже, в ' + fmtTime(copy.at) : '')));
+          return;
+        }
+        if (now < due) return;   // время ещё не пришло — не тревожим
+        out.push(warn('Вечернее окно', 'Копия дня ' + slot.key + ' не снята',
+          'Приложение было закрыто в это время',
+          'Слепок снимется при следующем открытии — данные на устройстве целы.'));
+      });
+
+    // Сравнение слепков: чеки не должны исчезать
+    var diffs = typeof copies.compare === 'function' ? copies.compare(today) : [];
+    if (items.length >= 2) {
+      var lost = diffs.filter(function (d) { return d.countDelta < 0; });
+      if (lost.length) {
+        var first = lost[0];
+        out.push(bad('Вечернее окно', 'Пропаж нет — не сходится',
+          'В ' + first.from + ' было ' + (Number(first.prev.count) || 0) + ' чеков, в ' + first.to +
+          ' стало ' + (Number(first.cur.count) || 0),
+          'Посмотрите «Изменения»: чек могли удалить. Если удаления не было — нажмите «Обновить данные».'));
+      } else {
+        var grow = diffs[diffs.length - 1];
+        out.push(ok('Вечернее окно', 'Пропаж нет — чеки только добавляются',
+          grow ? (grow.from + ' → ' + grow.to + ': +' + grow.countDelta + ' чеков' +
+            (grow.totalDelta ? ', +' + money(grow.totalDelta) : '')) : 'слепки совпадают'));
+      }
+    } else if (items.length === 1) {
+      out.push(ok('Вечернее окно', 'Копия дня снята', 'Сравнение появится после следующего слепка (' + shown + ' из ' + slots.length + ')'));
+    }
     return out;
   }
 
