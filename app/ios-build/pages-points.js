@@ -738,9 +738,10 @@
       var addUser = root.querySelector('#addUser');
       if (addUser) addUser.addEventListener('click', function () { openUserModal(ctx, actor, null); });
 
-      if (state.tab === 'users') renderUsersTab();
-      else if (state.tab === 'stock') renderStockTab();
-      else renderPointsTab();
+      // Каждая вкладка отрисовывается отдельно: сбой одной не закрывает раздел.
+      if (state.tab === 'users') guardBlock('Точки продаж · Пользователи', renderUsersTab, content);
+      else if (state.tab === 'stock') guardBlock('Точки продаж · Склад точки', renderStockTab, content);
+      else guardBlock('Точки продаж · Точки', renderPointsTab, content);
 
       /* ---------- экспорт ---------- */
       root.querySelector('#pointsExport').addEventListener('click', function () {

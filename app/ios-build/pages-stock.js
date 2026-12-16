@@ -31,6 +31,18 @@
 
   /** Период, выбранный в «Продажах на точке» — по нему считаем и склад. */
   function stockPeriod() {
+    // Никакая дата из настроек не должна ронять таблицу склада:
+    // при любой ошибке показываем «сегодня» — цифры всё равно будут верные.
+    try {
+      return computeStockPeriod();
+    } catch (e) {
+      try { if (window.PosSafety && window.PosSafety.record) window.PosSafety.record('block', 'склад · период: ' + (e && e.message)); } catch (e2) { /* ignore */ }
+      var today = new Date();
+      return { from: startOfDay(today), to: endOfDay(today), label: 'сегодня' };
+    }
+  }
+
+  function computeStockPeriod() {
     var period = pageState.salesPeriod || 'day';
     var now = new Date();
     var todayKey = dayKey(now);
@@ -49,10 +61,10 @@
     if (period === 'period') {
       var f = parseDayKey(pageState.salesFrom || dayKey(addDays(now, -29))) || now;
       var t = parseDayKey(pageState.salesTo || todayKey) || now;
-      return { from: startOfDay(f).getTime(), to: endOfDay(t).getTime(), label: fmtDate(f) + ' — ' + fmtDate(t) };
+      return { from: startOfDay(f), to: endOfDay(t), label: fmtDate(f) + ' — ' + fmtDate(t) };
     }
     var d = parseDayKey(pageState.salesDay) || now;
-    return { from: startOfDay(d).getTime(), to: endOfDay(d).getTime(), label: pageState.salesDay === todayKey ? 'сегодня' : fmtDate(d) };
+    return { from: startOfDay(d), to: endOfDay(d), label: pageState.salesDay === todayKey ? 'сегодня' : fmtDate(d) };
   }
 
   function stockData(pointId) {
@@ -72,7 +84,7 @@
       seen[row.productId] = true;
       list.push({ product: product, row: row });
     });
-    return list.sort(function (a, b) { return a.product.name.localeCompare(b.product.name, 'ru'); });
+    return list.sort(function (a, b) { return String(a.product.name || '').localeCompare(String(b.product.name || ''), 'ru'); });
   }
 
   function stats(pointId) {
@@ -278,7 +290,7 @@
     var points = user.role === 'seller' ? userPoints(user) : DB.points;
     if (!points.length) { toast('Сначала создайте точку продаж', 'warn'); return; }
     var pointId = args.pointId || points[0].id;
-    var products = productsForPoint(pointId).slice().sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); });
+    var products = productsForPoint(pointId).slice().sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'ru'); });
     if (!products.length) { toast('Сначала добавьте товары в каталог', 'warn'); return; }
 
     var rows = [{ productId: products[0].id, qty: '' }];
@@ -360,7 +372,7 @@
         var pointSel = el.querySelector('#supPoint');
         if (pointSel) pointSel.addEventListener('change', function () {
           pointId = pointSel.value;
-          products = productsForPoint(pointId).slice().sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); });
+          products = productsForPoint(pointId).slice().sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'ru'); });
           rows = [{ productId: products[0].id, qty: '' }];
           paint();
         });
@@ -1263,14 +1275,18 @@
       // продавцу сверху — карточка сверки с двумя кнопками
       var checkBox = root.querySelector('#stockCheckBox');
       if (checkBox && user.role === 'seller') {
-        checkBox.innerHTML = stockCheckCard(user, pointId, ctx);
-        bindStockCheckCard(checkBox, user, pointId, ctx);
+        guardBlock('Склад · сверка', function () {
+          checkBox.innerHTML = stockCheckCard(user, pointId, ctx);
+          bindStockCheckCard(checkBox, user, pointId, ctx);
+        }, checkBox);
       } else if (checkBox) {
         checkBox.remove();
       }
 
       var section = root.querySelector('#stockSection');
-      renderDayReport(section, { user: user, pointId: pointId, ctx: ctx });
+      guardBlock('Склад · отчёт за день', function () {
+        renderDayReport(section, { user: user, pointId: pointId, ctx: ctx });
+      }, section);
 
       var pageAdd = root.querySelector('#stockPageAdd');
       if (pageAdd) pageAdd.addEventListener('click', function () {

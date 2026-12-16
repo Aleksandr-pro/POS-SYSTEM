@@ -3,7 +3,7 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.38',
+  version: '3.6.39',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -461,14 +461,96 @@ function normalizeDB(data) {
   if (!data || typeof data !== 'object') return base;
   ['users', 'points', 'categories', 'products', 'stock', 'supplies', 'sales', 'saleChanges', 'expenses', 'time', 'stockChecks'].forEach(function (key) {
     if (!Array.isArray(data[key])) data[key] = base[key];
+    else {
+      // В массиве может оказаться null или строка — такое прилетает при обрыве
+      // записи. Настоящие записи (объекты) остаются все, без исключений.
+      data[key] = data[key].filter(function (row) {
+        return row && typeof row === 'object' && !Array.isArray(row);
+      });
+    }
   });
-  if (!data.settings || typeof data.settings !== 'object') data.settings = base.settings;
+  if (!data.settings || typeof data.settings !== 'object' || Array.isArray(data.settings)) data.settings = {};
   data.settings = Object.assign({}, base.settings, data.settings);
-  if (data.session && (!data.session.userId || !data.users.some(function (u) { return u.id === data.session.userId; }))) {
+  if (data.session && (!data.session.userId || !data.users.some(function (u) { return u && u.id === data.session.userId; }))) {
     data.session = null;
   }
   data.version = 1;
+  return repairDBShapes(data);
+}
+
+/**
+ * Приводит «форму» записей к ожидаемой, ничего не удаляя и не подменяя.
+ * Зачем: если в items прилетела строка вместо массива, любой список падал
+ * целиком. Здесь только типы (массив/строка/число), сами значения остаются.
+ */
+function repairDBShapes(data) {
+  function objects(value) {
+    return Array.isArray(value) ? value.filter(function (row) { return row && typeof row === 'object'; }) : [];
+  }
+  function text(value) {
+    return typeof value === 'string' ? value : (value === null || value === undefined ? '' : String(value));
+  }
+  function ids(value) {
+    if (!Array.isArray(value)) return [];
+    return value.filter(function (id) { return typeof id === 'string' || typeof id === 'number'; })
+      .map(function (id) { return String(id); });
+  }
+
+  (data.points || []).forEach(function (p) {
+    p.name = text(p.name);
+    p.address = text(p.address);
+    p.lat = Number(p.lat);
+    p.lng = Number(p.lng);
+  });
+  (data.categories || []).forEach(function (c) { c.name = text(c.name); });
+  (data.users || []).forEach(function (u) {
+    u.fullName = text(u.fullName);
+    u.username = text(u.username);
+    u.pointId = u.pointId ? String(u.pointId) : u.pointId;
+    u.pointIds = ids(u.pointIds);
+    if (u.pointId && u.pointIds.indexOf(u.pointId) === -1) u.pointIds.push(u.pointId);
+    if (!u.role) u.role = 'seller';
+  });
+  (data.products || []).forEach(function (p) {
+    p.name = text(p.name);
+    p.price = Number(p.price) || 0;
+    p.pointIds = ids(p.pointIds);
+    p.categoryId = p.categoryId ? String(p.categoryId) : p.categoryId;
+  });
+  (data.sales || []).forEach(function (sale) {
+    sale.items = objects(sale.items);
+    sale.items.forEach(function (it) {
+      it.qty = Number(it.qty) || 0;
+      it.price = Number(it.price) || 0;
+      it.name = text(it.name);
+    });
+    sale.total = Number(sale.total) || 0;
+    sale.cashAmount = Number(sale.cashAmount) || 0;
+    sale.qrAmount = Number(sale.qrAmount) || 0;
+    sale.code = text(sale.code);
+    sale.userName = text(sale.userName);
+  });
+  (data.stock || []).forEach(function (row) {
+    row.history = objects(row.history);
+    row.history.forEach(function (h) { h.at = Number(h.at) || 0; h.delta = Number(h.delta) || 0; h.qty = Number(h.qty) || 0; });
+  });
+  (data.saleChanges || []).forEach(function (c) { if (c.items !== undefined) c.items = objects(c.items); });
+  (data.supplies || []).forEach(function (sp) { sp.items = objects(sp.items); });
+  (data.expenses || []).forEach(function (e) { e.reason = text(e.reason); e.amount = Number(e.amount) || 0; });
+  (data.time || []).forEach(function (t) { t.pointId = t.pointId ? String(t.pointId) : t.pointId; });
+  if (data.settings) {
+    if (!Array.isArray(data.settings.importedRanges)) data.settings.importedRanges = [];
+  }
   return data;
+}
+
+/**
+ * Безопасный перебор коллекции для отрисовки: только настоящие записи.
+ * Ничего не удаляет из DB — просто не даёт мусору уронить раздел.
+ */
+function rows(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter(function (r) { return r && typeof r === 'object' && !Array.isArray(r); });
 }
 
 /**
