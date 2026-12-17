@@ -72,10 +72,13 @@ function baseDb(sales) {
 
 console.log('1. Цифры слепка совпадают с продажами');
 {
+  // ручной слепок берёт «как сейчас», поэтому продажи ставим в прошлое
+  const dayStart = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })();
+  const past = (minutesAgo) => Math.max(dayStart + 60000, Date.now() - minutesAgo * 60000);
   const sales = [
-    sale('a', 'p1', 1000, at(10, 0), 1000, 0),
-    sale('b', 'p1', 2000, at(12, 0), 0, 2000),
-    sale('c', 'p2', 500, at(15, 0), 500, 0),
+    sale('a', 'p1', 1000, past(180), 1000, 0),
+    sale('b', 'p1', 2000, past(120), 0, 2000),
+    sale('c', 'p2', 500, past(60), 500, 0),
     sale('d', 'p2', 9999, at(10, 0, -1), 9999, 0)   // вчерашняя — не должна попасть
   ];
   const ctx = sandbox(baseDb(sales));
