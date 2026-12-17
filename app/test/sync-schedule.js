@@ -10,6 +10,7 @@
  *  6. при исчерпанном дневном бюджете автоматические чтения встают.
  */
 const fs = require('fs');
+const path = require('path');
 const { VirtualConsole, JSDOM } = require('jsdom');
 const html = fs.readFileSync(__dirname + '/../dist/index.html', 'utf8');
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -120,7 +121,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   calls.length = 0;
   const today = new Date();
   const stamp = today.getFullYear() + '-' + (today.getMonth() + 1) + '-' + today.getDate();
-  w.POS_API.saveServerConfig({ readRows: { day: stamp, rows: 200000 }, lastPullAt: Date.now() - 5 * 60 * 60 * 1000 });
+  // порог берём из самого кода: на тарифе Paid он поднят, но тормоз обязан работать
+  const HARD = Number((fs.readFileSync(path.join(__dirname, '..', 'src', 'api.js'), 'utf8')
+    .match(/READ_HARD_LIMIT = (\d+)/) || [])[1]) || 120000;
+  w.POS_API.saveServerConfig({ readRows: { day: stamp, rows: HARD + 1000 }, lastPullAt: Date.now() - 5 * 60 * 60 * 1000 });
   await w.POS_API.syncNow({ silent: true });
   results.push(['исчерпан бюджет — автоматические чтения встали', syncCalls().filter(c => c.body.mode === undefined && !c.body.only).length === 0]);
 

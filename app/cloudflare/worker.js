@@ -1037,12 +1037,31 @@ function usageKey(ts) {
   return 'usage:' + d.toISOString().slice(0, 10);
 }
 
+// Тариф Workers Paid считает лимиты D1 за месяц, поэтому такой же счётчик
+// ведём помесячно: ключ «usage:m:ГГГГ-ММ».
+function monthUsageKey(ts) {
+  const d = new Date(ts || nowMs());
+  return 'usage:m:' + d.toISOString().slice(0, 7);
+}
+
+const PLAN_MONTHLY_READS = 25000000000;   // Workers Paid: 25 млрд строк чтения в месяц
+const PLAN_MONTHLY_WRITES = 50000000;     // 50 млн строк записи в месяц
+const PLAN_DB_BYTES = 5000000000;         // 5 ГБ на базу
+const FREE_DAILY_READS = 5000000;         // для сравнения: что было бы на Free
+const FREE_DAILY_WRITES = 100000;
+
+/** Начало следующего месяца по UTC — когда обнуляется месячный счётчик. */
+function nextMonthResetAt(ts) {
+  const d = new Date(ts || nowMs());
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1, 0, 0, 0, 0);
+}
+
 function noteRows(rowsRead, rowsWritten) {
   usageReads += Math.max(0, Number(rowsRead) || 0);
   usageWrites += Math.max(0, Number(rowsWritten) || 0);
 }
 
-function flushUsage(env) {
+function flushUsage(env, ctx) {
   if (!env || !env.DB) return;
   if (usageReads + usageWrites === 0) return;
   const now = nowMs();
@@ -1052,42 +1071,106 @@ function flushUsage(env) {
   usageReads = 0;
   usageWrites = 0;
   usageFlushedAt = now;
+  const keys = [usageKey(now), monthUsageKey(now)];
+  const inc =
+    'UPDATE meta SET value = json_set(value, ' +
+    "'$.r', COALESCE(json_extract(value, '$.r'), 0) + ?, " +
+    "'$.w', COALESCE(json_extract(value, '$.w'), 0) + ?) WHERE key = ?";
+  let job;
   try {
-    env.DB.batch([
-      env.DB.prepare(
-        'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING'
-      ).bind(usageKey(now), '{"r":0,"w":0}')
-    ]).catch(function () { /* not critical */ });
-    env.DB.prepare(
-      'UPDATE meta SET value = json_set(value, ' +
-      "'$.r', COALESCE(json_extract(value, '$.r'), 0) + ?, " +
-      "'$.w', COALESCE(json_extract(value, '$.w'), 0) + ?) WHERE key = ?"
-    ).bind(reads, writes, usageKey(now)).run().catch(function () { /* not critical */ });
-  } catch (e) { /* счётчик не должен мешать работе */ }
+    const statements = [];
+    keys.forEach(function (key) {
+      statements.push(
+        env.DB.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING')
+          .bind(key, '{"r":0,"w":0}')
+      );
+    });
+    keys.forEach(function (key) {
+      statements.push(env.DB.prepare(inc).bind(reads, writes, key));
+    });
+    job = env.DB.batch(statements);
+  } catch (e) {
+    return;                                  // счётчик не должен мешать работе
+  }
+  // Счётчик пишется после ответа: без waitUntil воркер может не успеть
+  if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job.catch(function () {}));
+  else job.catch(function () {});
+}
+
+/** Помесячный расход: берём счётчик месяца, а если его нет — складываем дни. */
+async function monthUsage(env, ts) {
+  const key = monthUsageKey(ts);
+  let stored = null;
+  try {
+    const row = await env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(key).first();
+    if (row && row.value) stored = JSON.parse(row.value);
+  } catch (e) { /* таблицы meta может не быть на старой базе */ }
+  if (stored && ((Number(stored.r) || 0) + (Number(stored.w) || 0)) > 0) {
+    return { key: key, reads: Number(stored.r) || 0, writes: Number(stored.w) || 0, from: 'month' };
+  }
+  // Счётчик месяца появился только сейчас — восстанавливаем из дневных записей.
+  const monthPart = key.replace('usage:m:', '');
+  let reads = 0;
+  let writes = 0;
+  try {
+    const rows = await env.DB
+      .prepare("SELECT key, value FROM meta WHERE key LIKE 'usage:_%'")
+      .all();
+    (rows.results || []).forEach(function (row) {
+      const name = String(row.key || '');
+      if (!/^usage:\d{4}-\d{2}-\d{2}$/.test(name)) return;
+      if (name.slice(6, 13) !== monthPart) return;
+      let parsed = null;
+      try { parsed = JSON.parse(row.value); } catch (e) { parsed = null; }
+      if (!parsed) return;
+      reads += Number(parsed.r) || 0;
+      writes += Number(parsed.w) || 0;
+    });
+  } catch (e) { /* останется ноль — покажем хотя бы день */ }
+  return { key: key, reads: reads, writes: writes, from: 'days' };
 }
 
 async function handleBudget(env) {
+  const now = nowMs();
   let stored = { r: 0, w: 0 };
   try {
-    const row = await env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(usageKey()).first();
+    const row = await env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(usageKey(now)).first();
     if (row && row.value) stored = JSON.parse(row.value) || stored;
   } catch (e) { /* таблицы meta может не быть на старой базе */ }
   const reads = (Number(stored.r) || 0) + usageReads;
   const writes = (Number(stored.w) || 0) + usageWrites;
-  const dayStart = Math.floor(nowMs() / 86400000) * 86400000;
+
+  const month = await monthUsage(env, now);
+  const monthReads = month.reads + usageReads;
+  const monthWrites = month.writes + usageWrites;
+  const dayStart = Math.floor(now / 86400000) * 86400000;
+
   return json({
     ok: true,
-    date: usageKey(),
+    // тариф, по которому считаются лимиты
+    plan: 'paid',
+    planName: 'Cloudflare Workers Paid',
+    date: usageKey(now),
     reads: reads,
     writes: writes,
-    // включено в Workers Paid (месяц) и бесплатный суточный лимит — для сравнения
-    limits: {
-      freeDailyReads: 5000000,
-      freeDailyWrites: 100000,
-      paidMonthlyReads: 25000000000,
-      paidMonthlyWrites: 50000000
+    month: {
+      key: month.key,
+      reads: monthReads,
+      writes: monthWrites,
+      from: month.from
     },
-    resetAt: dayStart + 86400000,
+    limits: {
+      monthlyReads: PLAN_MONTHLY_READS,
+      monthlyWrites: PLAN_MONTHLY_WRITES,
+      dbBytes: PLAN_DB_BYTES,
+      // для сравнения: что было бы на бесплатном тарифе
+      freeDailyReads: FREE_DAILY_READS,
+      freeDailyWrites: FREE_DAILY_WRITES,
+      paidMonthlyReads: PLAN_MONTHLY_READS,
+      paidMonthlyWrites: PLAN_MONTHLY_WRITES
+    },
+    resetAt: nextMonthResetAt(now),
+    resetAtDay: dayStart + 86400000,
     note: 'Приблизительный расход по данным воркера; точные цифры — в панели Cloudflare'
   });
 }
@@ -1739,7 +1822,7 @@ function normalizeEnv(env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
       env = normalizeEnv(env);
 
@@ -1803,7 +1886,7 @@ export default {
       }
 
       const response = await route(request, env);
-      flushUsage(env);
+      flushUsage(env, ctx);
       return withCors(response, request);
     } catch (err) {
       const details = err && err.message ? String(err.message) : String(err);

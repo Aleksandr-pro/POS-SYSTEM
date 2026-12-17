@@ -457,6 +457,24 @@
     return name || ('Неизвестная точка (' + pointId + ')');
   }
 
+  function fmtNum(n) {
+    try { return Math.round(Number(n) || 0).toLocaleString('ru-RU'); } catch (e) { return String(n); }
+  }
+
+  function fmtBig(n) {
+    var value = Number(n) || 0;
+    // только миллиарды пишем словом: «25 млрд» читается лучше, чем 25 000 000 000
+    if (value >= 1e9) return (value / 1e9) + ' млрд';
+    return fmtNum(value);
+  }
+
+  function fmtPercent(p) {
+    var value = Number(p) || 0;
+    if (value > 0 && value < 0.01) return 'меньше 0.01%';
+    if (value < 1) return (Math.round(value * 100) / 100) + '%';
+    return (Math.round(value * 10) / 10) + '%';
+  }
+
   function money(n) {
     try { return fmtMoney(Math.round((Number(n) || 0) * 100) / 100); } catch (e) { return String(n); }
   }
@@ -545,25 +563,51 @@
         String((e && e.message) || e), 'Данные на устройстве целы — попробуйте позже.'));
     }
 
-    // 2. Расход лимита базы
+    // 2. Расход лимита базы. Тариф Workers Paid считает лимиты за месяц,
+    // поэтому и показываем месяц: сколько израсходовано и какой запас.
     try {
       if (typeof api.budget === 'function') {
         var b = await api.budget();
         var reads = Number(b && b.reads) || 0;
+        var writes = Number(b && b.writes) || 0;
         var limits = (b && b.limits) || {};
-        var dayLimit = Number(limits.freeDailyReads) || 5000000;
-        var percent = dayLimit ? Math.round((reads / dayLimit) * 1000) / 10 : 0;
-        var detail = 'Прочитано строк: ' + reads.toLocaleString('ru-RU') +
-          ' · записано: ' + (Number(b && b.writes) || 0).toLocaleString('ru-RU') +
-          ' · ' + percent + '% дневного лимита';
-        if (percent >= 80) {
-          out.push(bad('Вечернее окно', 'Лимит базы почти исчерпан', detail,
-            'До сброса (05:00) работа идёт без облака: продажи пишутся на устройстве и уйдут сами.'));
-        } else if (percent >= 50) {
-          out.push(warn('Вечернее окно', 'Лимит базы израсходован наполовину', detail,
-            'Всё работает. Если к вечеру дойдёт до 80% — облако само перейдёт в экономный режим.'));
+        var month = b && b.month;
+
+        if (month && Number(limits.monthlyReads)) {
+          var mLimit = Number(limits.monthlyReads) || 0;
+          var mUsed = Number(month.reads) || 0;
+          var mPercent = mLimit ? (mUsed / mLimit) * 100 : 0;
+          var reserve = mUsed > 0 ? Math.floor(mLimit / mUsed) : 0;
+          var reserveText = fmtNum(reserve);
+          var detail = 'За месяц: ' + fmtNum(mUsed) + ' ' + plural(mUsed, 'строка', 'строки', 'строк') +
+            ' из ' + fmtBig(mLimit) + ' (' + fmtPercent(mPercent) + ')' +
+            ' · сегодня: ' + fmtNum(reads) + ' · записано сегодня: ' + fmtNum(writes) +
+            (reserve ? ' · запас ~' + reserveText + '×' : '');
+          if (mPercent >= 80) {
+            out.push(bad('Вечернее окно', 'Месячный лимит базы почти исчерпан', detail,
+              'До 1 числа работа идёт без облака: продажи пишутся на устройстве и уйдут сами.'));
+          } else if (mPercent >= 50) {
+            out.push(warn('Вечернее окно', 'Израсходована половина месячного лимита', detail,
+              'Всё работает. Загляните в панель Cloudflare — там видно точный расход.'));
+          } else {
+            out.push(ok('Вечернее окно', 'Лимит базы (тариф Paid)', detail));
+          }
         } else {
-          out.push(ok('Вечернее окно', 'Лимит базы', detail + ' — запас есть'));
+          // старый сервер: считаем по бесплатному суточному лимиту
+          var dayLimit = Number(limits.freeDailyReads) || 5000000;
+          var percent = dayLimit ? Math.round((reads / dayLimit) * 1000) / 10 : 0;
+          var dayDetail = 'Прочитано строк: ' + reads.toLocaleString('ru-RU') +
+            ' · записано: ' + writes.toLocaleString('ru-RU') +
+            ' · ' + percent + '% дневного лимита';
+          if (percent >= 80) {
+            out.push(bad('Вечернее окно', 'Лимит базы почти исчерпан', dayDetail,
+              'До сброса (05:00) работа идёт без облака: продажи пишутся на устройстве и уйдут сами.'));
+          } else if (percent >= 50) {
+            out.push(warn('Вечернее окно', 'Лимит базы израсходован наполовину', dayDetail,
+              'Всё работает. Если к вечеру дойдёт до 80% — облако само перейдёт в экономный режим.'));
+          } else {
+            out.push(ok('Вечернее окно', 'Лимит базы', dayDetail + ' — запас есть'));
+          }
         }
       }
     } catch (e) {
