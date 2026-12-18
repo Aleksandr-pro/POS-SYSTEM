@@ -69,6 +69,15 @@ jobs:
           npm i jsdom --no-save --ignore-scripts --no-audit --no-fund
           node test/phone-audit.js
 
+      # Догон данных с сервера: порции по 200 строк должны доходить до конца.
+      # Отдельный шаг — на этом уже один раз обожглись (данные приезжали частями).
+      - name: Догон данных с сервера (jsdom)
+        continue-on-error: true
+        run: |
+          cd app
+          npm i jsdom --no-save --ignore-scripts --no-audit --no-fund
+          node test/sync-catchup.js
+
       - name: Android SDK
         run: |
           export ANDROID_SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"

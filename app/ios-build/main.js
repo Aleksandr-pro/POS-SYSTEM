@@ -782,13 +782,23 @@
       window.POS_API.startAutoSync();
       window.addEventListener('pos:sync', function () {
         refreshCloudPill();
-        // открытые формы не трогаем — обновляем только индикатор
+        // Пришли чужие записи — открытый список должен их показать сразу.
+        // Раньше обновлялась только «Панель», а «Аналитика», «Изменения» и
+        // «Склад» показывали вчерашнюю картину до переключения раздела.
+        // Формы и модальные окна не трогаем: там человек печатает.
+        var SAFE_RERENDER = { dashboard: 1, analytics: 1, changes: 1, stock: 1 };
         var page = document.getElementById('pageRoot');
-        if (page && activePage === 'dashboard' && !document.querySelector('.modal-overlay')) {
-          var focused = document.activeElement;
-          var editing = focused && /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName);
-          if (!editing) renderPageOnly();
-        }
+        if (!page || !activePage || !SAFE_RERENDER[activePage]) return;
+        if (document.querySelector('.modal-overlay')) return;
+        var focused = document.activeElement;
+        if (focused && /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName)) return;
+        var scroller = document.scrollingElement || document.documentElement;
+        var pageTop = scroller ? scroller.scrollTop : 0;
+        var innerTop = page.scrollTop || 0;
+        renderPageOnly();
+        // не дёргаем экран: возвращаем человека туда, где он читал
+        if (scroller) scroller.scrollTop = pageTop;
+        if (typeof page.scrollTop === 'number') page.scrollTop = innerTop;
       });
       window.addEventListener('pos:sync-error', function () { refreshCloudPill(); });
 

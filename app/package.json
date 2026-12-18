@@ -19,6 +19,7 @@
     "test:nightbackup": "node test/night-backup.js",
     "test:paid": "node test/budget-paid.js",
     "test:phone": "node test/phone-audit.js",
+    "test:sync": "node test/sync-catchup.js",
     "test:server": "node test/server-default.js",
     "test:adopt": "node test/server-adopt.js",
     "test:audit": "node test/server-dedupe.js",

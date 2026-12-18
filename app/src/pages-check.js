@@ -444,8 +444,12 @@
         setButtonBusy(pullBtn, true, 'Обновляем…');
         api.syncNow({ silent: false, full: true, pull: true, force: true, manual: true }).then(function (res) {
           setButtonBusy(pullBtn, false);
+          // Говорим по факту, сколько записей реально пришло: раньше кнопка
+          // писала «Данные обновлены», даже когда не приносила ни одной записи.
           if (res && res.error) toast(res.error, 'error', 5000);
-          else toast('Данные обновлены', 'success');
+          else if (res && res.pulled) toast('Получено с сервера записей: ' + res.pulled, 'success', 5000);
+          else if (res && res.hasMore) toast('На сервере есть ещё записи — нажмите ещё раз', 'warn', 5000);
+          else toast('Новых записей на сервере нет — всё уже на устройстве', 'info', 5000);
           rebuild();
         }).catch(function () { setButtonBusy(pullBtn, false); rebuild(); });
       });
