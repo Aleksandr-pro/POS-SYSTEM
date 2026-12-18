@@ -36,7 +36,7 @@ const path = require('path');
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   console.log('фон body:', bg);
 
-  const routes = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'help', 'settings'];
+  const routes = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'settings'];
   for (const r of routes) {
     await page.evaluate(x => { location.hash = '#/' + x; }, r);
     await new Promise(r => setTimeout(r, 700));

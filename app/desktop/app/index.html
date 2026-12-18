@@ -763,48 +763,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .kpi-mini .l { font-size: 11.5px; color: var(--muted); }
 .kpi-mini .v { font-size: 17px; font-weight: 750; margin-top: 2px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 
-/* ---------- Справка ---------- */
-.help-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 22px; align-items: start; }
-.help-nav { position: sticky; top: 86px; display: flex; flex-direction: column; gap: 2px; }
-.help-nav a { display: flex; align-items: center; gap: 8px; padding: 8px 11px; border-radius: 9px; font-size: 12.8px; font-weight: 550; color: var(--ink-2); }
-.help-nav a:hover { background: var(--surface); text-decoration: none; color: var(--primary-600); }
-.help-nav .grp { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted-2); font-weight: 650; padding: 14px 11px 5px; }
-.help-hero { border-radius: 20px; padding: 26px; color: #fff; background: linear-gradient(130deg, #3730a3, #6d28d9); position: relative; overflow: hidden; }
-.help-hero::after { content: ""; position: absolute; width: 320px; height: 320px; border-radius: 50%; border: 1px solid rgba(255,255,255,.14); right: -100px; top: -140px; }
-.help-hero h2 { font-size: 22px; font-weight: 800; letter-spacing: -.02em; position: relative; z-index: 1; }
-.help-hero p { font-size: 13px; color: rgba(255,255,255,.75); margin-top: 6px; max-width: 560px; position: relative; z-index: 1; }
-.help-hero .badge { background: rgba(255,255,255,.14); color: #e0e7ff; margin-bottom: 12px; }
-.help-section { scroll-margin-top: 80px; }
-.help-section h3 { font-size: 17px; font-weight: 750; letter-spacing: -.015em; display: flex; align-items: center; gap: 9px; }
-.help-section h3 .ic { width: 32px; height: 32px; border-radius: 9px; background: var(--primary-soft); color: var(--primary); display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-.help-section h4 { font-size: 13.5px; font-weight: 700; margin-bottom: 7px; }
-.help-card { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
-.help-card > p { font-size: 13px; color: var(--ink-2); line-height: 1.55; }
-.help-list { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; font-size: 13px; color: var(--ink-2); }
-.help-list li { display: flex; gap: 8px; align-items: flex-start; line-height: 1.45; }
-.help-list li .b { color: var(--primary); margin-top: 1px; flex: 0 0 auto; }
-.help-list li b { color: var(--ink); }
-.steps { counter-reset: st; display: flex; flex-direction: column; gap: 12px; }
-.step { display: flex; gap: 12px; align-items: flex-start; }
-.step::before { counter-increment: st; content: counter(st); width: 24px; height: 24px; border-radius: 8px; background: var(--primary-soft); color: var(--primary-600); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; margin-top: 1px; }
-.step .t { font-size: 13px; line-height: 1.5; }
-.step .t b { font-weight: 650; }
-.callout { display: flex; gap: 9px; border-radius: 12px; padding: 11px 13px; font-size: 12.6px; line-height: 1.5; align-items: flex-start; }
-.callout.info { background: var(--info-soft); color: #026aa2; }
-.callout.warn { background: var(--warning-soft); color: #93370d; }
-.callout.success { background: var(--success-soft); color: #05603a; }
-.callout .icon { margin-top: 1px; }
-.role-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.role-tile { border: 1px solid var(--line); border-radius: 13px; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: var(--surface-2); }
-.role-tile .top { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
-.role-tile ul { margin: 0; padding-left: 16px; font-size: 11.8px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; line-height: 1.4; }
-.contacts-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.contact-tile { display: flex; flex-direction: column; gap: 9px; padding: 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); transition: all .15s; }
-.contact-tile:hover { border-color: #c7d2fe; box-shadow: var(--shadow-sm); text-decoration: none; transform: translateY(-1px); }
-.contact-tile .ic { width: 38px; height: 38px; border-radius: 11px; display: flex; align-items: center; justify-content: center; background: var(--primary-soft); color: var(--primary); }
-.contact-tile .t { font-size: 13px; font-weight: 650; color: var(--ink); }
-.contact-tile .d { font-size: 11.5px; color: var(--muted); word-break: break-word; }
-
 /* ---------- Настройки ---------- */
 .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
 .settings-section { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
@@ -859,7 +817,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 @media (max-width: 1180px) {
   .dash-grid { grid-template-columns: 1.4fr 1fr; }
   .cash-layout { grid-template-columns: minmax(0,1fr) 340px; }
-  .help-layout { grid-template-columns: 210px minmax(0,1fr); }
 }
 @media (max-width: 1020px) {
   .sidebar { transform: translateX(-100%); transition: transform .24s cubic-bezier(.2,.8,.3,1); width: 280px; box-shadow: var(--shadow-lg); }
@@ -880,8 +837,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .cart-items { max-height: none; }
   .cart.mobile-hidden { display: none; }
   .report-grid { grid-template-columns: 1fr; }
-  .help-layout { grid-template-columns: 1fr; }
-  .help-nav { display: none; }
   .settings-grid { grid-template-columns: 1fr; }
   .modal-overlay { padding: 0; align-items: flex-end; }
   .modal { max-width: none; border-radius: 22px 22px 0 0; max-height: 92vh; animation: sheetIn .25s cubic-bezier(.2,.8,.3,1) both; }
@@ -1116,7 +1071,6 @@ html[data-theme="dark"] .cart-item .thumb { border: 1px solid rgba(255,255,255,.
 html[data-theme="dark"] .time-hero { box-shadow: 0 20px 40px -18px rgba(0,0,0,.8); }
 html[data-theme="dark"] .toast { border: 1px solid rgba(255,255,255,.08); }
 html[data-theme="dark"] .tabs { border-bottom-color: var(--line); }
-html[data-theme="dark"] .help-nav.card { background: var(--surface); }
 html[data-theme="dark"] .role-tile { background: var(--surface-2); }
 html[data-theme="dark"] .kpi-mini { background: var(--surface-2); }
 html[data-theme="dark"] .empty .art { background: var(--surface-3); }
@@ -3382,7 +3336,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.44',
+  version: '3.6.45',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -3667,9 +3621,9 @@ function paymentBadgeClass(p) {
 var PERMISSIONS = {
   // check — раздел «Проверка»: у продавца тоже, чтобы он сам видел состояние
   // данных и отправки и не писал «не работает» без деталей
-  admin: { dashboard: true, cash: true, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, check: true, settings: true },
-  dev: { dashboard: true, cash: false, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, check: true, settings: true },
-  seller: { dashboard: false, cash: true, products: false, stock: true, points: false, time: false, analytics: false, manual: false, changes: false, help: false, check: true, settings: true }
+  admin: { dashboard: true, cash: true, products: true, stock: true, points: true, time: true, analytics: true, changes: true, check: true, settings: true },
+  dev: { dashboard: true, cash: false, products: true, stock: true, points: true, time: true, analytics: true, changes: true, check: true, settings: true },
+  seller: { dashboard: false, cash: true, products: false, stock: true, points: false, time: false, analytics: false, changes: false, check: true, settings: true }
 };
 
 function canAccess(user, page) {
@@ -13101,12 +13055,6 @@ window.addEventListener('pos:storage-error', function () {
           '<div class="grid-2 section-gap" style="grid-template-columns:1.6fr 1fr" id="dashBottom">' +
             '<div class="card" style="min-width:0">' +
               '<div class="card-head" style="flex-wrap:wrap"><div><h3>Последние транзакции</h3><div class="sub">' + stats.salesCount + ' · ' + range.sub + '</div></div>' +
-                (function () {
-                  var stubs = historyStubSummary();
-                  if (!stubs.count || (user.role !== 'admin' && user.role !== 'dev')) return '';
-                  return '<button type="button" class="btn btn-danger-soft btn-sm" id="dashClearStubs" style="white-space:nowrap">' +
-                    icon('trash', 14) + ' Убрать заглушки (' + fmtNumber(stubs.count) + ')</button>';
-                })() +
               '</div>' +
               '<div class="card-body" style="padding-top:10px">' +
                 (function () {
@@ -13194,24 +13142,6 @@ window.addEventListener('pos:storage-error', function () {
           openImageViewer(sale.receipt, 'Чек об оплате', 'Продажа #' + (sale.code || '') + ' · ' + fmtMoney(sale.total));
         });
       });
-      var dashClearStubs = root.querySelector('#dashClearStubs');
-      if (dashClearStubs) dashClearStubs.addEventListener('click', function () {
-        var stubs = historyStubSummary();
-        confirmDialog({
-          title: 'Убрать заглушки?',
-          message: 'Будет удалено <b>' + fmtNumber(stubs.count) + '</b> сводных записей без состава на <b>' + fmtMoney(stubs.revenue) + '</b>' +
-            (stubs.days ? ' за ' + fmtNumber(stubs.days) + ' дн' : '') + '. Обычные продажи и склад не изменятся.',
-          confirmText: 'Убрать',
-          danger: true
-        }).then(function (okay) {
-          if (!okay) return;
-          var res = clearHistoryStubs(user);
-          if (res.error) { toast(res.error, 'error'); return; }
-          toast(res.removed ? 'Заглушки убраны: ' + fmtNumber(res.removed) + ' на ' + fmtMoney(res.revenue) : 'Заглушек нет', 'success', 4200);
-          ctx.rerender();
-        });
-      });
-
       root.querySelectorAll('[data-delete-sale]').forEach(function (btn) {
         btn.addEventListener('click', async function () {
           var id = btn.getAttribute('data-delete-sale');
@@ -13816,6 +13746,9 @@ window.addEventListener('pos:storage-error', function () {
                   '</select>'
                 : '') +
               '<button type="button" class="btn btn-secondary" id="salesWindowBtn">' + icon('history', 16) + ' Продажи за 2 суток</button>' +
+              (canManageManualSales(user)
+                ? '<button type="button" class="btn btn-secondary" id="cashManualSale">' + icon('edit', 16) + ' Внести продажу вручную</button>'
+                : '') +
               (isSeller ? '' : '<button type="button" class="btn btn-secondary" id="addExpenseBtn">' + icon('plus', 16) + ' Расход</button>') +
             '</div>' +
           '</div>' +
@@ -14472,6 +14405,16 @@ window.addEventListener('pos:storage-error', function () {
       var winBtn = root.querySelector('#salesWindowBtn');
       if (winBtn) winBtn.addEventListener('click', function () {
         openSalesWindowModal(user, pointId, function () { ctx.rerender(); });
+      });
+      // Ручная продажа задним числом: раньше это был отдельный раздел меню,
+      // теперь одна кнопка здесь — форма и правила те же (admin/dev).
+      var manualBtn = root.querySelector('#cashManualSale');
+      if (manualBtn) manualBtn.addEventListener('click', function () {
+        if (typeof window.openManualSaleModal !== 'function') {
+          toast('Форма ручной продажи не загрузилась', 'error', 5000);
+          return;
+        }
+        window.openManualSaleModal({ user: user, navigate: ctx.navigate, rerender: function () { ctx.rerender(); } }, { pointId: pointId });
       });
       var addExpBtn = root.querySelector('#addExpenseBtn');
       if (addExpBtn) addExpBtn.addEventListener('click', openExpense);
@@ -17576,12 +17519,6 @@ window.addEventListener('pos:storage-error', function () {
           '</div>' +
 
           '<div class="report-grid section-gap">' +
-            '<div class="card" style="min-width:0">' +
-              '<div class="card-head"><div><h3>Выручка и расходы</h3><div class="sub">' + range.sub + '</div></div>' +
-                '<div class="legend"><span><i style="background:' + CHART_COLORS.revenue + '"></i>Выручка</span><span><i style="background:' + CHART_COLORS.expenses + '"></i>Расходы</span></div>' +
-              '</div>' +
-              '<div class="card-body"><div class="chart-wrap"><canvas id="anChart" class="chart-canvas tall"></canvas></div></div>' +
-            '</div>' +
             '<div class="card">' +
               '<div class="card-head"><h3>Структура оплат</h3></div>' +
               '<div class="card-body">' +
@@ -17608,25 +17545,6 @@ window.addEventListener('pos:storage-error', function () {
                   '<div class="kpi-mini"><div class="l">Маржинальность</div><div class="v">' + Math.round(margin) + '%</div></div>' +
                   '<div class="kpi-mini"><div class="l">Прибыль в день</div><div class="v">' + fmtCompact(stats.profit / (range.days || 1)) + '</div></div>' +
                 '</div>' +
-              '</div>' +
-            '</div>' +
-          '</div>' +
-
-          '<div class="report-grid section-gap">' +
-            '<div class="card" style="min-width:0">' +
-              '<div class="card-head"><div><h3>Топ товаров</h3><div class="sub">По выручке за период</div></div><span class="badge neutral">' + top.length + ' позиций</span></div>' +
-              '<div class="card-body" style="padding-top:10px">' +
-                (top.length
-                  ? '<div class="table-wrap"><table class="tbl"><thead><tr><th style="width:34px">#</th><th>Товар</th><th>Кол-во</th><th>Выручка</th><th class="hide-sm" style="width:120px">Доля</th></tr></thead><tbody>' +
-                      top.slice(0, 10).map(function (p, i) {
-                        var share = stats.revenue ? (p.revenue / stats.revenue) * 100 : 0;
-                        return '<tr><td><span class="idx badge neutral">' + (i + 1) + '</span></td>' +
-                          '<td><div class="cell-main truncate" style="max-width:260px">' + esc(p.name) + '</div></td>' +
-                          '<td><span class="badge neutral">' + p.qty + ' шт</span></td>' +
-                          '<td><b class="money">' + fmtMoney(p.revenue) + '</b></td>' +
-                          '<td class="hide-sm"><div class="flex gap-8"><div class="bar-track grow"><div class="bar-fill" style="width:' + Math.max(2, Math.round(share)) + '%"></div></div><span class="tiny muted">' + Math.round(share) + '%</span></div></td></tr>';
-                      }).join('') + '</tbody></table></div>'
-                  : '<div class="tbl-empty">Продаж за период пока нет</div>') +
               '</div>' +
             '</div>' +
             '<div class="card">' +
@@ -17698,8 +17616,6 @@ window.addEventListener('pos:storage-error', function () {
         ctx.rerender();
       });
 
-      var chart = root.querySelector('#anChart');
-      if (chart) drawLineChart(chart, chartData(state.period, range.from, range.to, opts));
       var donut = root.querySelector('#anDonut');
       if (donut) {
         drawDonut(donut,
@@ -17777,31 +17693,15 @@ window.addEventListener('pos:storage-error', function () {
 </script>
   <script>
 /* ============================================================
-   POS Контроль — ручные продажи: любая дата и время (владелец, разработчик)
+   POS Контроль — ручная продажа задним числом (владелец, разработчик).
+   Отдельного раздела нет: форма открывается кнопкой «Внести продажу вручную»
+   в «Кассе» (pages-cash.js) и из поиска (Ctrl+K).
    ============================================================ */
 (function () {
   'use strict';
-  var PAGES = window.PAGES = window.PAGES || {};
 
-  var state = { period: 'month', pointId: 'all' };
-
-  function rangeFor(period) {
-    var now = Date.now();
-    if (period === 'today') return { from: startOfDay(new Date()), to: now };
-    if (period === 'week') return { from: startOfDay(addDays(new Date(), -6)), to: now };
-    if (period === 'month') return { from: startOfDay(addDays(new Date(), -29)), to: now };
-    if (period === 'quarter') return { from: startOfDay(addDays(new Date(), -89)), to: now };
-    return { from: 0, to: now };
-  }
-
-  function periodCovering(at) {
-    var now = Date.now();
-    if (at >= startOfDay(new Date())) return 'today';
-    if (at >= startOfDay(addDays(new Date(), -6))) return 'week';
-    if (at >= startOfDay(addDays(new Date(), -29))) return 'month';
-    if (at >= startOfDay(addDays(new Date(), -89))) return 'quarter';
-    return 'all';
-  }
+  // точка, на которой в прошлый раз вносили продажу: форма открывается на ней
+  var lastPointId = null;
 
   function sellersFor(pointId) {
     return DB.users.filter(function (u) {
@@ -17830,7 +17730,7 @@ window.addEventListener('pos:storage-error', function () {
       return;
     }
 
-    var pointId = opts.pointId || (state.pointId !== 'all' ? state.pointId : (DB.points[0] && DB.points[0].id));
+    var pointId = opts.pointId || lastPointId || (DB.points[0] && DB.points[0].id);
     var cart = [];
     var payment = 'cash';
     var defaultDate = opts.date || dayKey(new Date());
@@ -18071,8 +17971,7 @@ window.addEventListener('pos:storage-error', function () {
 
           if (res.error) { toast(res.error, 'error', 4600); return; }
 
-          state.pointId = res.sale.pointId;
-          state.period = periodCovering(at);
+          lastPointId = res.sale.pointId;
           close();
           toast('Продажа на ' + fmtMoney(res.total) + ' добавлена за ' + fmtDate(at) + ' ' + fmtTime(at), 'success', 4200);
           ctx.rerender();
@@ -18081,138 +17980,6 @@ window.addEventListener('pos:storage-error', function () {
     });
     return modal;
   }
-
-  PAGES.manual = {
-    render: function (root, ctx) {
-      var user = ctx.user;
-      if (!canManageManualSales(user)) {
-        root.innerHTML = '<div class="page">' + emptyState('lock', 'Раздел недоступен', 'Добавлять продажи вручную может владелец или разработчик.', '') + '</div>';
-        return;
-      }
-
-      var range = rangeFor(state.period);
-      var all = manualSales();
-      var list = all.filter(function (s) {
-        if (s.createdAt < range.from || s.createdAt > range.to) return false;
-        if (state.pointId !== 'all' && s.pointId !== state.pointId) return false;
-        return true;
-      }).sort(function (a, b) { return b.createdAt - a.createdAt; });
-
-      var sum = list.reduce(function (n, s) { return n + (s.total || 0); }, 0);
-      var deducted = list.filter(function (s) { return s.stockDeducted; }).length;
-
-      var pointOptions = DB.points.map(function (p) {
-        return '<option value="' + p.id + '"' + (state.pointId === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>';
-      }).join('');
-
-      var rows = list.map(function (s) {
-        var itemsText = (s.items || []).map(function (it) { return it.name + ' ×' + it.qty; }).join(', ') || '—';
-        var pay = s.payment === 'mixed'
-          ? badge(paymentLabel('mixed'), paymentBadgeClass('mixed')) + '<div class="cell-sub nowrap">нал ' + fmtCompact(s.cashAmount || 0) + ' · QR ' + fmtCompact(s.qrAmount || 0) + '</div>'
-          : badge(paymentLabel(s.payment), paymentBadgeClass(s.payment));
-        return '<tr data-manual-row>' +
-          '<td><div class="cell-main nowrap">' + fmtDate(s.createdAt) + '</div><div class="cell-sub nowrap">' + fmtTime(s.createdAt) + '</div></td>' +
-          '<td><span class="cell-main">' + esc(s.pointName || pointName(s.pointId)) + '</span></td>' +
-          '<td style="max-width:250px"><div class="cell-main truncate" title="' + esc(itemsText) + '">' + esc(itemsText) + '</div>' +
-            '<div class="cell-sub">' + (s.items || []).reduce(function (n, it) { return n + it.qty; }, 0) + ' шт · #' + esc(s.code || '') + '</div></td>' +
-          '<td>' + pay + '</td>' +
-          '<td class="text-right"><span class="cell-main money">' + fmtMoney(s.total) + '</span></td>' +
-          '<td><span class="cell-main">' + esc(s.userName || '—') + '</span>' +
-            '<div class="cell-sub">добавил: ' + esc(s.manualBy || '—') + '</div>' +
-            (s.manualNote ? '<div class="cell-sub truncate" title="' + esc(s.manualNote) + '">' + esc(s.manualNote) + '</div>' : '') + '</td>' +
-          '<td>' + (s.stockDeducted
-            ? '<span class="badge success">списано</span>'
-            : '<span class="badge neutral">без списания</span>') +
-            (s.stockDeducted ? '' : '<div class="cell-sub">только в отчёте</div>') + '</td>' +
-          '<td><div class="actions"><button type="button" class="icon-btn danger" data-del-manual="' + s.id + '" title="Удалить продажу">' + icon('trash', 16) + '</button></div></td>' +
-          '</tr>';
-      }).join('');
-
-      root.innerHTML =
-        '<div class="page">' +
-          '<div class="page-head">' +
-            '<div><h1>Ручные продажи</h1>' +
-              '<div class="sub">Добавление продаж за любую дату и время — они попадают во все отчёты и аналитику</div></div>' +
-            '<div class="page-actions">' +
-              '<div class="segmented">' +
-                '<button type="button" data-period="today" class="' + (state.period === 'today' ? 'active' : '') + '">Сегодня</button>' +
-                '<button type="button" data-period="week" class="' + (state.period === 'week' ? 'active' : '') + '">7 дней</button>' +
-                '<button type="button" data-period="month" class="' + (state.period === 'month' ? 'active' : '') + '">30 дней</button>' +
-                '<button type="button" data-period="quarter" class="' + (state.period === 'quarter' ? 'active' : '') + '">90 дней</button>' +
-                '<button type="button" data-period="all" class="' + (state.period === 'all' ? 'active' : '') + '">Всё время</button>' +
-              '</div>' +
-              '<button type="button" class="btn btn-primary" id="manualAdd">' + icon('plus', 16) + ' Добавить продажу</button>' +
-            '</div>' +
-          '</div>' +
-
-          '<div class="kpi-inline" style="margin-bottom:16px">' +
-            '<div class="kpi-mini"><div class="l">Добавлено вручную</div><div class="v">' + list.length + '</div></div>' +
-            '<div class="kpi-mini"><div class="l">Сумма</div><div class="v">' + fmtMoney(sum) + '</div></div>' +
-            '<div class="kpi-mini"><div class="l">Списано со склада</div><div class="v">' + deducted + '</div></div>' +
-            '<div class="kpi-mini"><div class="l">Всего за всё время</div><div class="v">' + all.length + '</div></div>' +
-          '</div>' +
-
-          '<div class="card">' +
-            '<div class="card-head" style="padding-bottom:14px">' +
-              '<div><h3>Список ручных продаж</h3><div class="sub">' + (list.length ? list.length + ' ' + plural(list.length, 'запись', 'записи', 'записей') : 'пока пусто') + '</div></div>' +
-              '<select class="select" id="manualPoint" style="width:auto;height:36px">' +
-                '<option value="all"' + (state.pointId === 'all' ? ' selected' : '') + '>Все точки</option>' + pointOptions +
-              '</select>' +
-            '</div>' +
-            '<div class="card-body" style="padding-top:0">' +
-              (list.length
-                ? '<div class="table-wrap"><table class="tbl"><thead><tr>' +
-                    '<th>Дата продажи</th><th>Точка</th><th>Товары</th><th>Оплата</th>' +
-                    '<th class="text-right">Сумма</th><th>Кто · комментарий</th><th>Склад</th><th></th>' +
-                  '</tr></thead><tbody>' + rows + '</tbody></table></div>'
-                : '<div class="tbl-empty">' + (all.length
-                    ? 'За выбранный период ручных продаж нет'
-                    : 'Ручных продаж ещё не было. Нажмите «Добавить продажу».') + '</div>') +
-            '</div>' +
-          '</div>' +
-
-          '<div class="form-note info" style="margin-top:14px">' + icon('info', 15) +
-            '<span>Продажа сохраняется с выбранной датой: она сразу видна в <b>панели</b>, <b>аналитике</b> и в колонке <b>«Продано»</b> отчёта по складу за эту дату. Продажи за прошлые даты <b>не меняют остатки</b> — отчёты за следующие дни остаются такими же, как были. Склад списывается только у продажи за сегодня.</span>' +
-          '</div>' +
-        '</div>';
-
-      root.querySelectorAll('[data-period]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          state.period = btn.getAttribute('data-period');
-          ctx.rerender();
-        });
-      });
-      root.querySelector('#manualPoint').addEventListener('change', function (e) {
-        state.pointId = e.target.value;
-        ctx.rerender();
-      });
-      root.querySelector('#manualAdd').addEventListener('click', function () {
-        var pointId = state.pointId !== 'all' ? state.pointId : (DB.points[0] && DB.points[0].id);
-        openManualSaleModal(ctx, { pointId: pointId });
-      });
-
-      root.querySelectorAll('[data-del-manual]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var id = btn.getAttribute('data-del-manual');
-          var sale = DB.sales.find(function (s) { return s.id === id; });
-          if (!sale) return;
-          confirmDialog({
-            title: 'Удалить ручную продажу?',
-            message: 'Продажа #' + esc(sale.code) + ' на ' + fmtMoney(sale.total) + ' от ' + fmtDate(sale.createdAt) + ' ' + fmtTime(sale.createdAt) +
-              ' исчезнет из статистики.' + (sale.stockDeducted ? ' Товары вернутся на склад.' : ''),
-            danger: true,
-            confirmText: 'Удалить'
-          }).then(function (ok) {
-            if (!ok) return;
-            var res = deleteManualSale(id, user);
-            if (res.error) { toast(res.error, 'error'); return; }
-            toast('Продажа удалена' + (sale.stockDeducted ? ', товары возвращены на склад' : ''), 'success', 3600);
-            ctx.rerender();
-          });
-        });
-      });
-    }
-  };
 
   window.openManualSaleModal = openManualSaleModal;
 })();
@@ -18372,368 +18139,6 @@ window.addEventListener('pos:storage-error', function () {
           tr.style.display = tr.getAttribute('data-name').indexOf(q) === -1 ? 'none' : '';
         });
       });
-    }
-  };
-})();
-
-</script>
-  <script>
-/* ============================================================
-   POS Контроль — помощь: интерактивное руководство
-   ============================================================ */
-(function () {
-  'use strict';
-  var PAGES = window.PAGES = window.PAGES || {};
-
-  function navGroup(title, items) {
-    return '<div class="grp">' + title + '</div>' + items.map(function (it) {
-      return '<a href="#" data-target="' + it[0] + '">' + icon(it[1], 15) + ' ' + it[2] + '</a>';
-    }).join('');
-  }
-
-  function contactTile(iconName, title, desc, href) {
-    var content = '<div class="ic">' + icon(iconName, 18) + '</div><div class="t">' + esc(title) + '</div><div class="d">' + esc(desc) + '</div>';
-    return href
-      ? '<a class="contact-tile" href="' + href + '" target="_blank" rel="noopener">' + content + '</a>'
-      : '<div class="contact-tile" style="opacity:.7">' + content + '</div>';
-  }
-
-  PAGES.help = {
-    render: function (root, ctx) {
-      var user = ctx.user;
-      var s = DB.settings;
-      var role = user.role;
-      var canAdmin = role === 'admin';
-
-      var homePage = canAccess(user, 'dashboard') ? 'dashboard' : 'cash';
-      var hour = new Date().getHours();
-      var greetWord = hour < 5 ? 'Доброй ночи' : hour < 12 ? 'Доброе утро' : hour < 18 ? 'Добрый день' : 'Добрый вечер';
-
-      var rolesHtml = [
-        { key: 'admin', icon: 'shield', title: 'Администратор', items: ['Полный доступ ко всем разделам', 'Товары и категории', 'Точки продаж и пользователи', 'Касса, продажи и расходы', 'Склад и остатки', 'Аналитика и отчёты', 'Ручные продажи задним числом', 'Учёт времени и экспорт'] },
-        { key: 'dev', icon: 'code', title: 'Разработчик', items: ['Аналитика и отчёты', 'Управление товарами', 'Точки продаж и пользователи', 'Склад и остатки', 'Просмотр времени работы', 'Ручные продажи за любую дату', 'Экспорт данных', 'Без доступа к кассе'] },
-        { key: 'seller', icon: 'briefcase', title: 'Продавец', items: ['Касса только на своей точке', 'Оформление продаж и чеков', 'Остатки и склад своей точки', 'Свои точки продаж без чужих данных', 'Статус подключения к серверу', 'Только текущий день', 'Профиль и смена пароля'] }
-      ];
-
-      root.innerHTML =
-        '<div class="page">' +
-          '<div class="page-head">' +
-            '<div><h1>Помощь и документация</h1><div class="sub">Интерактивное руководство по работе с POS-системой · версия ' + APP_CONFIG.version + '</div></div>' +
-            '<div class="page-actions">' +
-              '<button type="button" class="btn btn-secondary" id="helpCheck">' + icon('shield', 16) + ' Проверка</button>' +
-              '<button type="button" class="btn btn-secondary" id="helpSettings">' + icon('sliders', 16) + ' Настройки</button>' +
-              '<button type="button" class="btn btn-primary" id="helpGo">' + icon('grid', 16) + ' Перейти к панели</button>' +
-            '</div>' +
-          '</div>' +
-
-          '<div class="help-hero">' +
-            '<span class="badge">' + icon('sparkles', 13) + ' Версия ' + APP_CONFIG.version + '</span>' +
-            '<h2>' + greetWord + ', ' + esc((user.fullName || '').split(' ')[0]) + '!</h2>' +
-            '<p>Вы вошли как <b>' + roleLabel(role) + '</b>. Здесь собраны инструкции по всем разделам: от первой продажи до аналитики и экспорта в Excel. Данные сохраняются на устройстве и позже будут синхронизироваться через облачный сервер.</p>' +
-            '<div class="time-actions" style="margin-top:18px">' +
-              '<button type="button" class="btn btn-lg" style="background:#fff;color:#4338ca" id="helpStart">' + icon('sparkles', 18) + ' Начать работу</button>' +
-              '<button type="button" class="btn btn-lg" style="background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.3);color:#fff" id="helpContact">' + icon('mail', 18) + ' Контакты разработчика</button>' +
-            '</div>' +
-          '</div>' +
-
-          '<div class="help-layout section-gap">' +
-            '<nav class="help-nav card card-pad" style="padding:10px">' +
-              navGroup('Начало', [
-                ['start', 'sparkles', 'Быстрый старт'],
-                ['login', 'user', 'Вход и регистрация'],
-                ['roles', 'shield', 'Роли пользователей']
-              ]) +
-              navGroup('Работа', [
-                ['cash', 'cash', 'Касса и продажи'],
-                ['expenses', 'wallet', 'Расходы'],
-                ['dashboard', 'grid', 'Панель и статистика'],
-                ['products', 'package', 'Товары'],
-                ['stock', 'layers', 'Склад'],
-                ['points', 'pin', 'Точки продаж'],
-                ['time', 'clock', 'Рабочее время']
-              ]) +
-              navGroup('Данные', [
-                ['export', 'download', 'Экспорт в Excel'],
-                ['tips', 'checkCircle', 'Полезные советы'],
-                ['sync', 'globe', 'Синхронизация']
-              ]) +
-              navGroup('Поддержка', [
-                ['contacts', 'mail', 'Контакты'],
-                ['other', 'briefcase', 'Другие продукты'],
-                ['about', 'info', 'О системе']
-              ]) +
-            '</nav>' +
-
-            '<div style="display:flex;flex-direction:column;gap:16px;min-width:0">' +
-
-              /* Быстрый старт */
-              '<section class="card help-card help-section" id="sec-start">' +
-                '<h3><span class="ic">' + icon('sparkles', 17) + '</span> Быстрый старт</h3>' +
-                '<p>Пять шагов, чтобы начать принимать продажи. Первый пользователь автоматически становится администратором.</p>' +
-                '<div class="steps">' +
-                  '<div class="step"><div class="t"><b>Создайте точку продаж.</b> Укажите название, адрес и координаты — точка связывает кассу, склад и сотрудников.</div></div>' +
-                  '<div class="step"><div class="t"><b>Добавьте товары.</b> Название, категория, цена и фото. Выберите точки, где товар продаётся.</div></div>' +
-                  '<div class="step"><div class="t"><b>Заполните склад.</b> На каждой точке укажите количество — остатки списываются автоматически при продаже.</div></div>' +
-                  '<div class="step"><div class="t"><b>Создайте продавцов.</b> Назначьте роль и точку продаж, выдайте логин и пароль.</div></div>' +
-                  '<div class="step"><div class="t"><b>Работайте.</b> Продавец оформляет продажи и отмечает время, администратор следит за выручкой и прибылью.</div></div>' +
-                '</div>' +
-                '<div class="callout success">' + icon('checkCircle', 16) + '<span><b>Данные хранятся локально.</b> Регулярно делайте резервную копию в разделе «Настройки → Резервная копия».</span></div>' +
-              '</section>' +
-
-              /* Вход и регистрация */
-              '<section class="card help-card help-section" id="sec-login">' +
-                '<h3><span class="ic">' + icon('user', 17) + '</span> Вход и регистрация</h3>' +
-                '<h4>Вход в систему</h4>' +
-                '<div class="steps">' +
-                  '<div class="step"><div class="t">Введите имя пользователя и пароль.</div></div>' +
-                  '<div class="step"><div class="t">Нажмите «Войти» или клавишу Enter. Курсор автоматически ставится в поле логина.</div></div>' +
-                  '<div class="step"><div class="t">Пароль можно показать кнопкой с иконкой глаза.</div></div>' +
-                '</div>' +
-                '<div class="callout warn">' + icon('alert', 16) + '<span>Если появляется ошибка «Неверное имя пользователя или пароль» — проверьте раскладку и регистр. Ошибка отображается красной плашкой над формой.</span></div>' +
-                '<h4>Регистрация</h4>' +
-                '<ul class="help-list">' +
-                  '<li><span class="b">•</span><span><b>Полное имя</b> — любые символы.</span></li>' +
-                  '<li><span class="b">•</span><span><b>Имя пользователя</b> — кириллица, латиница, цифры, «_», «-», «.». Уникальность проверяется в реальном времени: зелёная галочка — свободно, красный крестик — занято.</span></li>' +
-                  '<li><span class="b">•</span><span><b>Пароль</b> — минимум 6 символов, подтверждение должно совпадать.</span></li>' +
-                  '<li><span class="b">•</span><span>Обязательно примите <b>условия использования</b>.</span></li>' +
-                '</ul>' +
-                '<div class="kpi-inline">' +
-                  '<div class="kpi-mini"><div class="l">1-й пользователь</div><div class="v" style="font-size:14px">Администратор</div></div>' +
-                  '<div class="kpi-mini"><div class="l">2-й пользователь</div><div class="v" style="font-size:14px">Разработчик</div></div>' +
-                  '<div class="kpi-mini"><div class="l">Остальные</div><div class="v" style="font-size:14px">Продавцы</div></div>' +
-                '</div>' +
-              '</section>' +
-
-              /* Роли */
-              '<section class="card help-card help-section" id="sec-roles">' +
-                '<h3><span class="ic">' + icon('shield', 17) + '</span> Роли пользователей</h3>' +
-                '<p>Доступы различаются по ролям. Ваша текущая роль — <b>' + roleLabel(role) + '</b>.</p>' +
-                '<div class="role-grid">' + rolesHtml.map(function (r) {
-                  return '<div class="role-tile' + (r.key === role ? ' role-tile-current' : '') + '">' +
-                    '<div class="top">' + icon(r.icon, 17) + ' ' + r.title + (r.key === role ? ' <span class="badge badge-admin">вы</span>' : '') + '</div>' +
-                    '<ul>' + r.items.map(function (it) { return '<li>' + esc(it) + '</li>'; }).join('') + '</ul>' +
-                  '</div>';
-                }).join('') + '</div>' +
-              '</section>' +
-
-              /* Касса */
-              '<section class="card help-card help-section" id="sec-cash">' +
-                '<h3><span class="ic">' + icon('cash', 17) + '</span> Касса — оформление продаж</h3>' +
-                '<div class="steps">' +
-                  '<div class="step"><div class="t"><b>Добавьте товары в корзину.</b> Выберите товар из каталога, задайте количество кнопками «+» и «−». Можно добавить несколько разных товаров.</div></div>' +
-                  '<div class="step"><div class="t"><b>Выберите способ оплаты</b> — наличные, Kaspi QR или смешанный.</div></div>' +
-                  '<div class="step"><div class="t"><b>Для QR и смешанной оплаты загрузите фото чека</b> — без него продажа не оформится. При смешанной оплате укажите сумму наличными, остаток рассчитается автоматически.</div></div>' +
-                  '<div class="step"><div class="t"><b>Нажмите «Оформить продажу».</b> Товары спишутся со склада, а транзакция появится в статистике.</div></div>' +
-                '</div>' +
-                '<div class="callout warn">' + icon('alert', 16) + '<span><b>Продавцам</b> доступно ведение кассы только в текущий день. Чеки автоматически удаляются через 7 дней, статистика сохраняется.</span></div>' +
-              '</section>' +
-
-              /* Расходы */
-              '<section class="card help-card help-section" id="sec-expenses">' +
-                '<h3><span class="ic">' + icon('wallet', 17) + '</span> Касса — добавление расходов</h3>' +
-                '<div class="steps">' +
-                  '<div class="step"><div class="t">Нажмите <b>«Расход»</b> или <b>«Добавить»</b> в блоке расходов.</div></div>' +
-                  '<div class="step"><div class="t">Укажите стоимость и причину (закупка, расходники, транспорт и т.д.).</div></div>' +
-                  '<div class="step"><div class="t">Расход сразу уменьшит прибыль в панели и аналитике.</div></div>' +
-                '</div>' +
-                '<div class="callout info">' + icon('info', 16) + '<span>Детальные данные о расходах удаляются через 7 дней, но сумма и статистика сохраняются.</span></div>' +
-              '</section>' +
-
-              /* Панель */
-              '<section class="card help-card help-section" id="sec-dashboard">' +
-                '<h3><span class="ic">' + icon('grid', 17) + '</span> Панель — статистика и аналитика</h3>' +
-                '<h4>Доступные периоды</h4>' +
-                '<ul class="help-list">' +
-                  '<li><span class="b">•</span><span><b>Сегодня</b> — текущий день.</span></li>' +
-                  '<li><span class="b">•</span><span><b>Неделя</b> — последние 7 дней.</span></li>' +
-                  '<li><span class="b">•</span><span><b>Месяц</b> — последние 30 дней.</span></li>' +
-                '</ul>' +
-                '<h4>Метрики</h4>' +
-                '<ul class="help-list">' +
-                  '<li><span class="b">•</span><span><b>Выручка</b> — сумма всех продаж.</span></li>' +
-                  '<li><span class="b">•</span><span><b>Расходы</b> — сумма всех расходов.</span></li>' +
-                  '<li><span class="b">•</span><span><b>Прибыль</b> — выручка минус расходы.</span></li>' +
-                  '<li><span class="b">•</span><span><b>Средний чек</b> и количество проданных товаров.</span></li>' +
-                '</ul>' +
-                '<h4>Последние транзакции</h4>' +
-                '<ul class="help-list">' +
-                  '<li><span class="b">•</span><span>Кто совершил продажу, дата и время, состав и итоговая сумма.</span></li>' +
-                  '<li><span class="b">•</span><span>Просмотр чека (для QR и смешанной оплаты).</span></li>' +
-                  '<li><span class="b">•</span><span>Удаление транзакции администратором — остатки автоматически восстановятся.</span></li>' +
-                '</ul>' +
-              '</section>' +
-
-              /* Товары */
-              '<section class="card help-card help-section" id="sec-products">' +
-                '<h3><span class="ic">' + icon('package', 17) + '</span> Товары — каталог</h3>' +
-                '<div class="steps">' +
-                  '<div class="step"><div class="t">Нажмите <b>«Добавить товар»</b> и заполните название, категорию, цену и фото.</div></div>' +
-                  '<div class="step"><div class="t">Отметьте точки продаж. Если ничего не выбрано — товар доступен на всех точках.</div></div>' +
-                  '<div class="step"><div class="t">Редактируйте и удаляйте товары в любой момент. Удаление убирает остатки, но не историю продаж.</div></div>' +
-                  '<div class="step"><div class="t">Кнопка <b>«Категории»</b> позволяет добавлять и удалять категории. Категорию с товарами удалить нельзя.</div></div>' +
-                '</div>' +
-                '<div class="callout info">' + icon('download', 16) + '<span>Экспорт каталога в Excel — плавающая кнопка <b>«Экспорт»</b> в правом нижнем углу.</span></div>' +
-              '</section>' +
-
-              /* Склад */
-              '<section class="card help-card help-section" id="sec-stock">' +
-                '<h3><span class="ic">' + icon('layers', 17) + '</span> Склад — остатки</h3>' +
-                '<ul class="help-list">' +
-                  '<li><span class="b">•</span><span>Остатки ведутся отдельно по каждой точке продаж.</span></li>' +
-                  '<li><span class="b">•</span><span>Добавляйте и изменяйте количество кнопками «+», «−» или через карточку товара.</span></li>' +
-                  '<li><span class="b">•</span><span>Все изменения попадают в <b>историю</b> с датой, сотрудником и комментарием.</span></li>' +
-                  '<li><span class="b">•</span><span>При продаже остаток списывается автоматически, при удалении продажи — восстанавливается.</span></li>' +
-                  '<li><span class="b">•</span><span>Товары, удалённые из каталога, автоматически исчезают со склада.</span></li>' +
-                '</ul>' +
-                '<div class="callout info">' + icon('info', 16) + '<span>Позиции с остатком 5 и меньше подсвечиваются как заканчивающиеся, с нулём — как отсутствующие.</span></div>' +
-              '</section>' +
-
-              /* Точки */
-              '<section class="card help-card help-section" id="sec-points">' +
-                '<h3><span class="ic">' + icon('pin', 17) + '</span> Точки продаж и пользователи</h3>' +
-                '<h4>Точка продаж</h4>' +
-                '<ul class="help-list">' +
-                  '<li><span class="b">•</span><span>Название, адрес и геолокация (координаты можно определить автоматически).</span></li>' +
-                  '<li><span class="b">•</span><span>Вкладка «Склад» показывает остатки по выбранной точке.</span></li>' +
-                '</ul>' +
-                '<h4>Пользователи</h4>' +
-                '<ul class="help-list">' +
-                  '<li><span class="b">•</span><span>Добавляйте сотрудников, назначайте роль, точку продаж и график работы.</span></li>' +
-                  '<li><span class="b">•</span><span>Пароль можно сбросить в карточке пользователя.</span></li>' +
-                  '<li><span class="b">•</span><span>При удалении пользователя транзакции сохраняются. Последнего администратора удалить нельзя.</span></li>' +
-                '</ul>' +
-              '</section>' +
-
-              /* Время */
-              '<section class="card help-card help-section" id="sec-time">' +
-                '<h3><span class="ic">' + icon('clock', 17) + '</span> Учёт рабочего времени</h3>' +
-                '<h4>Как отмечается</h4>' +
-                '<ul class="help-list">' +
-                  '<li><span class="b">•</span><span><b>«Прибытие»</b> — зелёная кнопка для отметки прихода.</span></li>' +
-                  '<li><span class="b">•</span><span><b>«Уход»</b> — красная кнопка для отметки ухода; система покажет отработанное время.</span></li>' +
-                  '<li><span class="b">•</span><span>Отметки делает администратор или разработчик — у продавца доступны только касса, склад и профиль.</span></li>' +
-                '</ul>' +
-                '<h4>Для администраторов</h4>' +
-                '<ul class="help-list">' +
-                  '<li><span class="b">•</span><span>Табель всех сотрудников на выбранную дату: приход, уход, длительность и статус.</span></li>' +
-                  '<li><span class="b">•</span><span>Ссылки на геометки открывают точку на карте.</span></li>' +
-                  '<li><span class="b">•</span><span>Экспорт табеля за 30 дней в Excel.</span></li>' +
-                '</ul>' +
-                '<div class="callout warn">' + icon('alert', 16) + '<span><b>Важно:</b> разрешите доступ к геолокации в настройках браузера. Если доступ запрещён, приход можно отметить без геометки — время сохранится.</span></div>' +
-              '</section>' +
-
-              /* Экспорт */
-              '<section class="card help-card help-section" id="sec-export">' +
-                '<h3><span class="ic">' + icon('download', 17) + '</span> Экспорт в Excel</h3>' +
-                '<p>В каждом разделе есть плавающая кнопка экспорта в правом нижнем углу. Формируется настоящий файл <b>.xlsx</b> с несколькими листами и автофильтрами.</p>' +
-                '<ul class="help-list">' +
-                  '<li><span class="b">•</span><span><b>Панель</b> — транзакции, расходы, товары, сотрудники, сводка.</span></li>' +
-                  '<li><span class="b">•</span><span><b>Касса</b> — продажи и расходы за день.</span></li>' +
-                  '<li><span class="b">•</span><span><b>Товары</b> — каталог и категории.</span></li>' +
-                  '<li><span class="b">•</span><span><b>Склад</b> — остатки и история изменений.</span></li>' +
-                  '<li><span class="b">•</span><span><b>Точки продаж</b> — точки, пользователи и склад.</span></li>' +
-                  '<li><span class="b">•</span><span><b>Время</b> — табель с геометками.</span></li>' +
-                  '<li><span class="b">•</span><span><b>Аналитика</b> — полный отчёт: сводка, продажи, товары, точки, сотрудники, расходы.</span></li>' +
-                '</ul>' +
-                '<div class="callout info">' + icon('info', 16) + '<span>Файлы открываются в Excel, Google Таблицах, Numbers и LibreOffice. Экспорт работает офлайн.</span></div>' +
-              '</section>' +
-
-              /* Советы */
-              '<section class="card help-card help-section" id="sec-tips">' +
-                '<h3><span class="ic">' + icon('checkCircle', 17) + '</span> Полезные советы</h3>' +
-                '<div class="role-grid" style="grid-template-columns:1fr 1fr">' +
-                  '<div class="role-tile"><div class="top">' + icon('download', 16) + ' Экспорт данных</div><div class="tiny muted">Кнопка «Экспорт» в правом нижнем углу каждого раздела сохраняет данные в Excel.</div></div>' +
-                  '<div class="role-tile"><div class="top">' + icon('history', 16) + ' Автоочистка</div><div class="tiny muted">Чеки и детальные данные расходов удаляются через 7 дней, статистика остаётся.</div></div>' +
-                  '<div class="role-tile"><div class="top">' + icon('pin', 16) + ' Геолокация</div><div class="tiny muted">Разрешите доступ к геопозиции — приход и уход будут с геометками.</div></div>' +
-                  '<div class="role-tile"><div class="top">' + icon('camera', 16) + ' Изображения</div><div class="tiny muted">Фото товаров и чеков сжимаются автоматически, чтобы экономить место.</div></div>' +
-                  '<div class="role-tile"><div class="top">' + icon('lock', 16) + ' Пароли</div><div class="tiny muted">Пароли хранятся в виде хеша. Сброс пароля — в карточке пользователя.</div></div>' +
-                  '<div class="role-tile"><div class="top">' + icon('database', 16) + ' Резервные копии</div><div class="tiny muted">Скачивайте JSON-копию базы в настройках — это защита от потери данных.</div></div>' +
-                '</div>' +
-              '</section>' +
-
-              /* Синхронизация */
-              '<section class="card help-card help-section" id="sec-sync">' +
-                '<h3><span class="ic">' + icon('globe', 17) + '</span> Синхронизация и облако</h3>' +
-                '<p>Текущая версия <b>' + APP_CONFIG.version + '</b> работает полностью офлайн: данные хранятся в localStorage устройства. Это значит, что касса работает без интернета.</p>' +
-                '<h4>Следующий этап — облачный сервер</h4>' +
-                '<div class="steps">' +
-                  '<div class="step"><div class="t"><b>API на Cloudflare Workers.</b> Серверные методы для пользователей, продаж, склада и времени.</div></div>' +
-                  '<div class="step"><div class="t"><b>База Cloudflare D1.</b> Общие данные для нескольких устройств и точек.</div></div>' +
-                  '<div class="step"><div class="t"><b>Авторизация на сервере.</b> Роли и пароли проверяются в облаке, а не на устройстве.</div></div>' +
-                  '<div class="step"><div class="t"><b>Офлайн-очередь.</b> Продажи записываются локально и отправляются при появлении интернета.</div></div>' +
-                '</div>' +
-                '<div class="callout info">' + icon('database', 16) + '<span>Уже сейчас можно скачать резервную копию JSON в настройках — она пригодится для переноса данных на сервер.</span></div>' +
-              '</section>' +
-
-              /* Контакты */
-              '<section class="card help-card help-section" id="sec-contacts">' +
-                '<h3><span class="ic">' + icon('mail', 17) + '</span> Контакты разработчика</h3>' +
-                '<p>Свяжитесь для поддержки, доработок или обсуждения нового проекта.</p>' +
-                '<div class="contacts-grid">' +
-                  contactTile('phone', 'Телефон', s.supportPhone || 'не указан', s.supportPhone ? 'tel:' + s.supportPhone.replace(/[^\d+]/g, '') : '') +
-                  contactTile('mail', 'Email', s.supportEmail || 'не указан', s.supportEmail ? 'mailto:' + s.supportEmail : '') +
-                  contactTile('telegram', 'Telegram', s.supportTelegram ? '@' + s.supportTelegram : 'не указан', s.supportTelegram ? 'https://t.me/' + s.supportTelegram.replace('@', '') : '') +
-                '</div>' +
-                (canAdmin
-                  ? '<button type="button" class="btn btn-secondary btn-sm" id="helpEditContacts" style="align-self:flex-start">' + icon('edit', 15) + ' Изменить контакты</button>'
-                  : '') +
-              '</section>' +
-
-              /* Другие продукты */
-              '<section class="card help-card help-section" id="sec-other">' +
-                '<h3><span class="ic">' + icon('briefcase', 17) + '</span> Другие продукты</h3>' +
-                '<p>Наши решения для автоматизации бизнеса. Подробности — у разработчика.</p>' +
-                '<div class="role-grid">' +
-                  '<div class="role-tile"><div class="top">' + icon('layers', 16) + ' Складской учёт</div><div class="tiny muted">Приход, списание, инвентаризация и остатки по складам.</div><span class="badge warn">в разработке</span></div>' +
-                  '<div class="role-tile"><div class="top">' + icon('users', 16) + ' CRM для клиентов</div><div class="tiny muted">База клиентов, бонусы и история покупок.</div><span class="badge warn">в разработке</span></div>' +
-                  '<div class="role-tile"><div class="top">' + icon('chart', 16) + ' Финансовый отчёт</div><div class="tiny muted">Сводные отчёты по сети точек и экспорт для бухгалтерии.</div><span class="badge warn">в разработке</span></div>' +
-                '</div>' +
-              '</section>' +
-
-              /* О системе */
-              '<section class="card help-card help-section" id="sec-about">' +
-                '<h3><span class="ic">' + icon('info', 17) + '</span> О системе</h3>' +
-                '<div class="about-list">' +
-                  '<div class="about-row"><span class="k">Приложение</span><span class="v">' + APP_CONFIG.name + '</span></div>' +
-                  '<div class="about-row"><span class="k">Версия</span><span class="v">' + APP_CONFIG.version + '</span></div>' +
-                  '<div class="about-row"><span class="k">Роль</span><span class="v">' + roleLabel(role) + '</span></div>' +
-                  '<div class="about-row"><span class="k">Пользователей</span><span class="v">' + DB.users.length + '</span></div>' +
-                  '<div class="about-row"><span class="k">Точек продаж</span><span class="v">' + DB.points.length + '</span></div>' +
-                  '<div class="about-row"><span class="k">Товаров</span><span class="v">' + DB.products.length + '</span></div>' +
-                  '<div class="about-row"><span class="k">Продаж в базе</span><span class="v">' + DB.sales.length + '</span></div>' +
-                  '<div class="about-row"><span class="k">Хранилище</span><span class="v">локальное, офлайн</span></div>' +
-                '</div>' +
-              '</section>' +
-
-            '</div>' +
-          '</div>' +
-        '</div>';
-
-      // навигация по разделам
-      root.querySelectorAll('[data-target]').forEach(function (link) {
-        link.addEventListener('click', function (e) {
-          e.preventDefault();
-          var section = root.querySelector('#sec-' + link.getAttribute('data-target'));
-          if (section) {
-            var y = section.getBoundingClientRect().top + window.scrollY - 78;
-            window.scrollTo({ top: y, behavior: 'smooth' });
-          }
-        });
-      });
-      root.querySelector('#helpGo').addEventListener('click', function () { ctx.navigate(homePage); });
-      var helpCheckBtn = root.querySelector('#helpCheck');
-      if (helpCheckBtn) helpCheckBtn.addEventListener('click', function () { ctx.navigate('check'); });
-      root.querySelector('#helpSettings').addEventListener('click', function () { ctx.navigate('settings'); });
-      root.querySelector('#helpStart').addEventListener('click', function () {
-        var section = root.querySelector('#sec-start');
-        if (section) window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY - 78, behavior: 'smooth' });
-      });
-      root.querySelector('#helpContact').addEventListener('click', function () {
-        var section = root.querySelector('#sec-contacts');
-        if (section) window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY - 78, behavior: 'smooth' });
-      });
-      var editContacts = root.querySelector('#helpEditContacts');
-      if (editContacts) editContacts.addEventListener('click', function () { ctx.navigate('settings'); });
     }
   };
 })();
@@ -19179,12 +18584,6 @@ window.addEventListener('pos:storage-error', function () {
         '<button type="button" class="btn btn-secondary" id="srvTest">' + icon('cloud', 16) + ' Проверить связь</button>' +
         '<button type="button" class="btn btn-ghost" id="srvOff">Отключить</button>' +
       '</div>' +
-      (user.role === 'admin' || user.role === 'dev'
-        ? '<div class="flex gap-8 wrap" style="margin-top:4px">' +
-            '<button type="button" class="btn btn-secondary" id="srvDevices">' + icon('users', 16) + ' Устройства и версии</button>' +
-          '</div>' +
-          '<div class="hint" id="srvDevicesOut"></div>'
-        : '') +
       '<div class="hint" id="srvStatus"></div>' +
     '</div>';
   }
@@ -19199,57 +18598,6 @@ window.addEventListener('pos:storage-error', function () {
       statusBox.innerHTML = html;
       statusBox.style.color = cls === 'error' ? 'var(--danger)' : (cls === 'success' ? 'var(--success-600)' : '');
     }
-    var devicesBtn = root.querySelector('#srvDevices');
-    var devicesOut = root.querySelector('#srvDevicesOut');
-
-    function renderDevices(list) {
-      if (!devicesOut) return;
-      if (!list || !list.length) {
-        devicesOut.className = 'hint';
-        devicesOut.style.color = '';
-        devicesOut.innerHTML = 'Пока никто не отмечался. Данные появятся после первой синхронизации с этой версии.';
-        return;
-      }
-      var current = api.appVersion();
-      var stale = list.filter(function (dev) { return current && dev.version && dev.version !== current; });
-      var head = '<div class="form-note ' + (stale.length ? 'warn' : 'info') + '" style="margin-bottom:6px">' +
-        icon(stale.length ? 'alert' : 'check', 15) + '<span>' +
-        (stale.length
-          ? '<b>' + stale.length + ' ' + plural(stale.length, 'устройство', 'устройства', 'устройств') + ' со старой версией.</b> ' +
-            'Старые версии опрашивают сервер чаще и зря расходуют лимит базы — обновите их.'
-          : 'Все устройства на версии <b>' + esc(current) + '</b>.') +
-        '</span></div>';
-      var rows = list.map(function (dev) {
-        var old = current && dev.version && dev.version !== current;
-        var when = dev.lastSeen ? fmtDate(dev.lastSeen) + ', ' + fmtTime(dev.lastSeen) : '—';
-        return '<div class="about-row"><span class="k">' + esc(dev.username || dev.id) +
-          (dev.platform ? ' <span class="tiny muted">' + esc(dev.platform) + '</span>' : '') + '</span>' +
-          '<span class="v">' + (dev.version
-            ? '<span class="badge ' + (old ? 'warn' : 'success') + '">' + esc(dev.version) + '</span>'
-            : '<span class="badge neutral">версия неизвестна</span>') +
-          ' <span class="tiny muted">' + esc(when) + '</span></span></div>';
-      }).join('');
-      devicesOut.className = 'hint';
-      devicesOut.style.color = '';
-      devicesOut.innerHTML = head + '<div class="about-list">' + rows + '</div>';
-    }
-
-    if (devicesBtn) {
-      devicesBtn.addEventListener('click', function () {
-        devicesBtn.disabled = true;
-        if (devicesOut) { devicesOut.className = 'hint'; devicesOut.style.color = ''; devicesOut.textContent = 'Спрашиваю сервер…'; }
-        api.devices().then(function (res) {
-          renderDevices(res && res.devices);
-        }).catch(function (err) {
-          if (devicesOut) {
-            devicesOut.className = 'hint';
-            devicesOut.style.color = 'var(--danger)';
-            devicesOut.textContent = (err && err.message) || 'Не удалось получить список устройств';
-          }
-        }).then(function () { devicesBtn.disabled = false; });
-      });
-    }
-
     function readUrl() {
       var input = root.querySelector('#srvUrl');
       return input ? input.value.trim() : api.serverConfig().url;
@@ -19900,7 +19248,7 @@ window.addEventListener('pos:storage-error', function () {
 
               '<div class="card settings-section">' +
                 '<h3>Контакты и компания</h3>' +
-                '<p class="desc">Отображаются в разделе «Помощь → Контакты разработчика»</p>' +
+                '<p class="desc">Контакты бизнеса — видны в этом разделе</p>' +
                 (isAdmin
                   ? '<div class="form-grid">' +
                       '<div class="field full"><label for="setCompany">Название бизнеса</label>' +
@@ -19913,7 +19261,7 @@ window.addEventListener('pos:storage-error', function () {
                         '<input class="input" id="setTelegram" value="' + esc(s.supportTelegram || '') + '" placeholder="username без @"></div>' +
                     '</div>' +
                     '<button type="button" class="btn btn-primary" id="saveContacts" style="align-self:flex-start">' + icon('check', 16) + ' Сохранить контакты</button>'
-                  : '<div class="form-note info">' + icon('info', 15) + '<span>Контакты заполняет администратор. Текущие значения видны в разделе «Помощь».</span></div>' +
+                  : '<div class="form-note info">' + icon('info', 15) + '<span>Контакты заполняет администратор. Текущие значения — ниже.</span></div>' +
                     '<div class="about-list">' +
                       '<div class="about-row"><span class="k">Компания</span><span class="v">' + esc(s.companyName || '—') + '</span></div>' +
                       '<div class="about-row"><span class="k">Телефон</span><span class="v">' + esc(s.supportPhone || '—') + '</span></div>' +
@@ -19965,7 +19313,6 @@ window.addEventListener('pos:storage-error', function () {
                       : '<span style="color:var(--warning)">не подключена</span>') + '</span></div>' +
                   '<div class="about-row"><span class="k">Экспорт</span><span class="v">Excel (.xlsx), JSON</span></div>' +
                 '</div>' +
-                '<a class="btn btn-secondary" href="#/help" style="align-self:flex-start" id="goHelp">' + icon('book', 16) + ' Открыть руководство</a>' +
               '</div>' +
 
               '<div class="danger-zone">' +
@@ -20243,8 +19590,6 @@ window.addEventListener('pos:storage-error', function () {
         ctx.navigate('login');
       });
 
-      var goHelp = root.querySelector('#goHelp');
-      if (goHelp) goHelp.addEventListener('click', function (e) { e.preventDefault(); ctx.navigate('help'); });
     }
   };
 })();
@@ -20752,13 +20097,11 @@ window.addEventListener('pos:storage-error', function () {
     points: { label: 'Точки продаж', icon: 'pin' },
     time: { label: 'Время', icon: 'clock' },
     analytics: { label: 'Аналитика', icon: 'chart' },
-    manual: { label: 'Ручные продажи', icon: 'edit' },
     changes: { label: 'Изменения', icon: 'history' },
-    help: { label: 'Помощь', icon: 'book' },
     check: { label: 'Проверка', icon: 'shield' },
     settings: { label: 'Настройки', icon: 'sliders' }
   };
-  var WORK_ORDER = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'manual', 'changes'];
+  var WORK_ORDER = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'changes'];
   var activePage = null;
   var activeUser = null;
 
@@ -20853,9 +20196,9 @@ window.addEventListener('pos:storage-error', function () {
 
   function shellHtml(user, page) {
     var workItems = WORK_ORDER.filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
-    var systemItems = ['help', 'check', 'settings'].filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
+    var systemItems = ['check', 'settings'].filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
 
-    var shortNav = WORK_ORDER.concat(['help', 'check', 'settings']).filter(function (p) { return canAccess(user, p); }).slice(0, 4);
+    var shortNav = WORK_ORDER.concat(['check', 'settings']).filter(function (p) { return canAccess(user, p); }).slice(0, 4);
     var bottomItems = shortNav.map(function (p) {
       var label = (p === 'settings' && user.role === 'seller') ? 'Профиль' : NAV[p].label;
       return '<button type="button" class="bn-item' + (activePage === p ? ' active' : '') + '" data-nav="' + p + '">' +
@@ -21052,7 +20395,7 @@ window.addEventListener('pos:storage-error', function () {
     var user = activeUser;
 
     var items = [];
-    WORK_ORDER.concat(['help', 'settings']).forEach(function (page) {
+    WORK_ORDER.concat(['settings']).forEach(function (page) {
       if (!canAccess(user, page)) return;
       var label = (page === 'settings' && user.role === 'seller') ? 'Профиль' : NAV[page].label;
       items.push({ group: 'Разделы', name: label, sub: 'Открыть раздел', icon: NAV[page].icon, run: function () { navigate(page); } });
@@ -21061,7 +20404,10 @@ window.addEventListener('pos:storage-error', function () {
     if (user.role === 'seller') {
       items.push({ group: 'Разделы', name: 'Новая продажа', sub: 'Касса', icon: 'cash', run: function () { navigate('cash'); } });
     } else {
-      items.push({ group: 'Действия', name: 'Ручная продажа за прошлую дату', sub: 'Раздел «Ручные продажи»', icon: 'edit', run: function () { navigate('manual'); } });
+      items.push({ group: 'Действия', name: 'Ручная продажа за прошлую дату', sub: 'Касса', icon: 'edit', run: function () {
+        navigate('cash');
+        setTimeout(function () { if (typeof window.openManualSaleModal === 'function') window.openManualSaleModal({ user: activeUser, navigate: navigate, rerender: function () { renderPageOnly(); } }, {}); }, 220);
+      } });
       items.push({ group: 'Действия', name: 'Добавить расход', sub: 'Панель → расходы', icon: 'wallet', run: function () {
         navigate('dashboard');
         setTimeout(function () { if (typeof window.openExpenseModal === 'function') window.openExpenseModal(); }, 220);
@@ -21305,7 +20651,7 @@ window.addEventListener('pos:storage-error', function () {
         if (mod && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); openCommandPalette(); return; }
         if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); toggleSidebarCollapse(); return; }
         if (e.altKey && /^[1-9]$/.test(e.key)) {
-          var pages = WORK_ORDER.concat(['help', 'settings']).filter(function (p) { return canAccess(activeUser, p); });
+          var pages = WORK_ORDER.concat(['settings']).filter(function (p) { return canAccess(activeUser, p); });
           var target = pages[Number(e.key) - 1];
           if (target) { e.preventDefault(); navigate(target); }
         }

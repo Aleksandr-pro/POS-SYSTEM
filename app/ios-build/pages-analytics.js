@@ -131,12 +131,6 @@
           '</div>' +
 
           '<div class="report-grid section-gap">' +
-            '<div class="card" style="min-width:0">' +
-              '<div class="card-head"><div><h3>Выручка и расходы</h3><div class="sub">' + range.sub + '</div></div>' +
-                '<div class="legend"><span><i style="background:' + CHART_COLORS.revenue + '"></i>Выручка</span><span><i style="background:' + CHART_COLORS.expenses + '"></i>Расходы</span></div>' +
-              '</div>' +
-              '<div class="card-body"><div class="chart-wrap"><canvas id="anChart" class="chart-canvas tall"></canvas></div></div>' +
-            '</div>' +
             '<div class="card">' +
               '<div class="card-head"><h3>Структура оплат</h3></div>' +
               '<div class="card-body">' +
@@ -163,25 +157,6 @@
                   '<div class="kpi-mini"><div class="l">Маржинальность</div><div class="v">' + Math.round(margin) + '%</div></div>' +
                   '<div class="kpi-mini"><div class="l">Прибыль в день</div><div class="v">' + fmtCompact(stats.profit / (range.days || 1)) + '</div></div>' +
                 '</div>' +
-              '</div>' +
-            '</div>' +
-          '</div>' +
-
-          '<div class="report-grid section-gap">' +
-            '<div class="card" style="min-width:0">' +
-              '<div class="card-head"><div><h3>Топ товаров</h3><div class="sub">По выручке за период</div></div><span class="badge neutral">' + top.length + ' позиций</span></div>' +
-              '<div class="card-body" style="padding-top:10px">' +
-                (top.length
-                  ? '<div class="table-wrap"><table class="tbl"><thead><tr><th style="width:34px">#</th><th>Товар</th><th>Кол-во</th><th>Выручка</th><th class="hide-sm" style="width:120px">Доля</th></tr></thead><tbody>' +
-                      top.slice(0, 10).map(function (p, i) {
-                        var share = stats.revenue ? (p.revenue / stats.revenue) * 100 : 0;
-                        return '<tr><td><span class="idx badge neutral">' + (i + 1) + '</span></td>' +
-                          '<td><div class="cell-main truncate" style="max-width:260px">' + esc(p.name) + '</div></td>' +
-                          '<td><span class="badge neutral">' + p.qty + ' шт</span></td>' +
-                          '<td><b class="money">' + fmtMoney(p.revenue) + '</b></td>' +
-                          '<td class="hide-sm"><div class="flex gap-8"><div class="bar-track grow"><div class="bar-fill" style="width:' + Math.max(2, Math.round(share)) + '%"></div></div><span class="tiny muted">' + Math.round(share) + '%</span></div></td></tr>';
-                      }).join('') + '</tbody></table></div>'
-                  : '<div class="tbl-empty">Продаж за период пока нет</div>') +
               '</div>' +
             '</div>' +
             '<div class="card">' +
@@ -253,8 +228,6 @@
         ctx.rerender();
       });
 
-      var chart = root.querySelector('#anChart');
-      if (chart) drawLineChart(chart, chartData(state.period, range.from, range.to, opts));
       var donut = root.querySelector('#anDonut');
       if (donut) {
         drawDonut(donut,

@@ -5,7 +5,7 @@
  *
  * Что проверяется: установка на телефон (viewport, manifest, офлайн-кэш), экран входа,
  * гейт «приход → сверка склада → касса», продажа, точные суммы, изоляция точек,
- * 12 разделов админа, блоки «Проверки», телефонные детали (inputmode, safe-area, фото).
+ * 10 разделов админа, блоки «Проверки», телефонные детали (inputmode, safe-area, фото).
  *
  * Запуск:
  *   cd app && python3 build.py
@@ -217,7 +217,7 @@ const noImpl = list => list.filter(e => !/Not implemented/i.test(e));
   const canSeeAlien = seller.window.eval("canSeeSale(DB.users.find(u=>u.id==='u_1'), DB.sales.find(s=>s.id==='s2'))");
   add('продавец видит свой чек и не видит чужой', canSeeOwn === true && canSeeAlien === false);
 
-  const sellerPages = ['cash', 'products', 'stock', 'time', 'analytics', 'changes', 'help', 'check'];
+  const sellerPages = ['cash', 'products', 'stock', 'time', 'analytics', 'changes', 'check'];
   const sellerBad = [];
   for (const p of sellerPages) {
     const t = await go(seller, p);
@@ -234,16 +234,16 @@ const noImpl = list => list.filter(e => !/Not implemented/i.test(e));
   add('без точки приложение не падает', noImpl(nop.errors).length === 0, noImpl(nop.errors).slice(0, 2).join(' | '));
 
   /* ---------- 6. Админ ---------- */
-  console.log('[6/7] Телефон админа: 12 разделов и «Проверка»');
+  console.log('[6/7] Телефон админа: 10 разделов и «Проверка»');
   const admin = await boot(makeDB('admin'));
-  const allPages = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'manual', 'changes', 'help', 'check', 'settings'];
+  const allPages = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'changes', 'check', 'settings'];
   const bad = [], empty = [];
   for (const p of allPages) {
     const t = await go(admin, p);
     if (/Не удалось открыть|ограничен для вашей роли/i.test(t)) bad.push(p);
     if (!t.trim()) empty.push(p);
   }
-  add('12 разделов админа открываются', bad.length === 0 && empty.length === 0, [...bad, ...empty].join(','));
+  add('10 разделов админа открываются', bad.length === 0 && empty.length === 0, [...bad, ...empty].join(','));
   const checkText = await go(admin, 'check');
   add('«Проверка»: блок «Вечернее окно»', /Вечернее окно/.test(checkText));
   add('«Проверка»: строка «Ночная копия»', /Ночная копия|Ночные копии/.test(checkText));

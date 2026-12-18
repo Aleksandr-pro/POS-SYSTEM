@@ -12,13 +12,11 @@
     points: { label: 'Точки продаж', icon: 'pin' },
     time: { label: 'Время', icon: 'clock' },
     analytics: { label: 'Аналитика', icon: 'chart' },
-    manual: { label: 'Ручные продажи', icon: 'edit' },
     changes: { label: 'Изменения', icon: 'history' },
-    help: { label: 'Помощь', icon: 'book' },
     check: { label: 'Проверка', icon: 'shield' },
     settings: { label: 'Настройки', icon: 'sliders' }
   };
-  var WORK_ORDER = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'manual', 'changes'];
+  var WORK_ORDER = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'changes'];
   var activePage = null;
   var activeUser = null;
 
@@ -113,9 +111,9 @@
 
   function shellHtml(user, page) {
     var workItems = WORK_ORDER.filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
-    var systemItems = ['help', 'check', 'settings'].filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
+    var systemItems = ['check', 'settings'].filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
 
-    var shortNav = WORK_ORDER.concat(['help', 'check', 'settings']).filter(function (p) { return canAccess(user, p); }).slice(0, 4);
+    var shortNav = WORK_ORDER.concat(['check', 'settings']).filter(function (p) { return canAccess(user, p); }).slice(0, 4);
     var bottomItems = shortNav.map(function (p) {
       var label = (p === 'settings' && user.role === 'seller') ? 'Профиль' : NAV[p].label;
       return '<button type="button" class="bn-item' + (activePage === p ? ' active' : '') + '" data-nav="' + p + '">' +
@@ -312,7 +310,7 @@
     var user = activeUser;
 
     var items = [];
-    WORK_ORDER.concat(['help', 'settings']).forEach(function (page) {
+    WORK_ORDER.concat(['settings']).forEach(function (page) {
       if (!canAccess(user, page)) return;
       var label = (page === 'settings' && user.role === 'seller') ? 'Профиль' : NAV[page].label;
       items.push({ group: 'Разделы', name: label, sub: 'Открыть раздел', icon: NAV[page].icon, run: function () { navigate(page); } });
@@ -321,7 +319,10 @@
     if (user.role === 'seller') {
       items.push({ group: 'Разделы', name: 'Новая продажа', sub: 'Касса', icon: 'cash', run: function () { navigate('cash'); } });
     } else {
-      items.push({ group: 'Действия', name: 'Ручная продажа за прошлую дату', sub: 'Раздел «Ручные продажи»', icon: 'edit', run: function () { navigate('manual'); } });
+      items.push({ group: 'Действия', name: 'Ручная продажа за прошлую дату', sub: 'Касса', icon: 'edit', run: function () {
+        navigate('cash');
+        setTimeout(function () { if (typeof window.openManualSaleModal === 'function') window.openManualSaleModal({ user: activeUser, navigate: navigate, rerender: function () { renderPageOnly(); } }, {}); }, 220);
+      } });
       items.push({ group: 'Действия', name: 'Добавить расход', sub: 'Панель → расходы', icon: 'wallet', run: function () {
         navigate('dashboard');
         setTimeout(function () { if (typeof window.openExpenseModal === 'function') window.openExpenseModal(); }, 220);
@@ -565,7 +566,7 @@
         if (mod && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); openCommandPalette(); return; }
         if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); toggleSidebarCollapse(); return; }
         if (e.altKey && /^[1-9]$/.test(e.key)) {
-          var pages = WORK_ORDER.concat(['help', 'settings']).filter(function (p) { return canAccess(activeUser, p); });
+          var pages = WORK_ORDER.concat(['settings']).filter(function (p) { return canAccess(activeUser, p); });
           var target = pages[Number(e.key) - 1];
           if (target) { e.preventDefault(); navigate(target); }
         }

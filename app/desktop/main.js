@@ -111,12 +111,6 @@ function buildMenu() {
             });
           }
         },
-        {
-          label: 'Руководство',
-          click: () => {
-            if (mainWindow) mainWindow.webContents.executeJavaScript("location.hash = '#/help'");
-          }
-        }
       ]
     }
   ];

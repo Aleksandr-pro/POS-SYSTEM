@@ -1,29 +1,13 @@
 /* ============================================================
-   POS Контроль — ручные продажи: любая дата и время (владелец, разработчик)
+   POS Контроль — ручная продажа задним числом (владелец, разработчик).
+   Отдельного раздела нет: форма открывается кнопкой «Внести продажу вручную»
+   в «Кассе» (pages-cash.js) и из поиска (Ctrl+K).
    ============================================================ */
 (function () {
   'use strict';
-  var PAGES = window.PAGES = window.PAGES || {};
 
-  var state = { period: 'month', pointId: 'all' };
-
-  function rangeFor(period) {
-    var now = Date.now();
-    if (period === 'today') return { from: startOfDay(new Date()), to: now };
-    if (period === 'week') return { from: startOfDay(addDays(new Date(), -6)), to: now };
-    if (period === 'month') return { from: startOfDay(addDays(new Date(), -29)), to: now };
-    if (period === 'quarter') return { from: startOfDay(addDays(new Date(), -89)), to: now };
-    return { from: 0, to: now };
-  }
-
-  function periodCovering(at) {
-    var now = Date.now();
-    if (at >= startOfDay(new Date())) return 'today';
-    if (at >= startOfDay(addDays(new Date(), -6))) return 'week';
-    if (at >= startOfDay(addDays(new Date(), -29))) return 'month';
-    if (at >= startOfDay(addDays(new Date(), -89))) return 'quarter';
-    return 'all';
-  }
+  // точка, на которой в прошлый раз вносили продажу: форма открывается на ней
+  var lastPointId = null;
 
   function sellersFor(pointId) {
     return DB.users.filter(function (u) {
@@ -52,7 +36,7 @@
       return;
     }
 
-    var pointId = opts.pointId || (state.pointId !== 'all' ? state.pointId : (DB.points[0] && DB.points[0].id));
+    var pointId = opts.pointId || lastPointId || (DB.points[0] && DB.points[0].id);
     var cart = [];
     var payment = 'cash';
     var defaultDate = opts.date || dayKey(new Date());
@@ -293,8 +277,7 @@
 
           if (res.error) { toast(res.error, 'error', 4600); return; }
 
-          state.pointId = res.sale.pointId;
-          state.period = periodCovering(at);
+          lastPointId = res.sale.pointId;
           close();
           toast('Продажа на ' + fmtMoney(res.total) + ' добавлена за ' + fmtDate(at) + ' ' + fmtTime(at), 'success', 4200);
           ctx.rerender();
@@ -303,138 +286,6 @@
     });
     return modal;
   }
-
-  PAGES.manual = {
-    render: function (root, ctx) {
-      var user = ctx.user;
-      if (!canManageManualSales(user)) {
-        root.innerHTML = '<div class="page">' + emptyState('lock', 'Раздел недоступен', 'Добавлять продажи вручную может владелец или разработчик.', '') + '</div>';
-        return;
-      }
-
-      var range = rangeFor(state.period);
-      var all = manualSales();
-      var list = all.filter(function (s) {
-        if (s.createdAt < range.from || s.createdAt > range.to) return false;
-        if (state.pointId !== 'all' && s.pointId !== state.pointId) return false;
-        return true;
-      }).sort(function (a, b) { return b.createdAt - a.createdAt; });
-
-      var sum = list.reduce(function (n, s) { return n + (s.total || 0); }, 0);
-      var deducted = list.filter(function (s) { return s.stockDeducted; }).length;
-
-      var pointOptions = DB.points.map(function (p) {
-        return '<option value="' + p.id + '"' + (state.pointId === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>';
-      }).join('');
-
-      var rows = list.map(function (s) {
-        var itemsText = (s.items || []).map(function (it) { return it.name + ' ×' + it.qty; }).join(', ') || '—';
-        var pay = s.payment === 'mixed'
-          ? badge(paymentLabel('mixed'), paymentBadgeClass('mixed')) + '<div class="cell-sub nowrap">нал ' + fmtCompact(s.cashAmount || 0) + ' · QR ' + fmtCompact(s.qrAmount || 0) + '</div>'
-          : badge(paymentLabel(s.payment), paymentBadgeClass(s.payment));
-        return '<tr data-manual-row>' +
-          '<td><div class="cell-main nowrap">' + fmtDate(s.createdAt) + '</div><div class="cell-sub nowrap">' + fmtTime(s.createdAt) + '</div></td>' +
-          '<td><span class="cell-main">' + esc(s.pointName || pointName(s.pointId)) + '</span></td>' +
-          '<td style="max-width:250px"><div class="cell-main truncate" title="' + esc(itemsText) + '">' + esc(itemsText) + '</div>' +
-            '<div class="cell-sub">' + (s.items || []).reduce(function (n, it) { return n + it.qty; }, 0) + ' шт · #' + esc(s.code || '') + '</div></td>' +
-          '<td>' + pay + '</td>' +
-          '<td class="text-right"><span class="cell-main money">' + fmtMoney(s.total) + '</span></td>' +
-          '<td><span class="cell-main">' + esc(s.userName || '—') + '</span>' +
-            '<div class="cell-sub">добавил: ' + esc(s.manualBy || '—') + '</div>' +
-            (s.manualNote ? '<div class="cell-sub truncate" title="' + esc(s.manualNote) + '">' + esc(s.manualNote) + '</div>' : '') + '</td>' +
-          '<td>' + (s.stockDeducted
-            ? '<span class="badge success">списано</span>'
-            : '<span class="badge neutral">без списания</span>') +
-            (s.stockDeducted ? '' : '<div class="cell-sub">только в отчёте</div>') + '</td>' +
-          '<td><div class="actions"><button type="button" class="icon-btn danger" data-del-manual="' + s.id + '" title="Удалить продажу">' + icon('trash', 16) + '</button></div></td>' +
-          '</tr>';
-      }).join('');
-
-      root.innerHTML =
-        '<div class="page">' +
-          '<div class="page-head">' +
-            '<div><h1>Ручные продажи</h1>' +
-              '<div class="sub">Добавление продаж за любую дату и время — они попадают во все отчёты и аналитику</div></div>' +
-            '<div class="page-actions">' +
-              '<div class="segmented">' +
-                '<button type="button" data-period="today" class="' + (state.period === 'today' ? 'active' : '') + '">Сегодня</button>' +
-                '<button type="button" data-period="week" class="' + (state.period === 'week' ? 'active' : '') + '">7 дней</button>' +
-                '<button type="button" data-period="month" class="' + (state.period === 'month' ? 'active' : '') + '">30 дней</button>' +
-                '<button type="button" data-period="quarter" class="' + (state.period === 'quarter' ? 'active' : '') + '">90 дней</button>' +
-                '<button type="button" data-period="all" class="' + (state.period === 'all' ? 'active' : '') + '">Всё время</button>' +
-              '</div>' +
-              '<button type="button" class="btn btn-primary" id="manualAdd">' + icon('plus', 16) + ' Добавить продажу</button>' +
-            '</div>' +
-          '</div>' +
-
-          '<div class="kpi-inline" style="margin-bottom:16px">' +
-            '<div class="kpi-mini"><div class="l">Добавлено вручную</div><div class="v">' + list.length + '</div></div>' +
-            '<div class="kpi-mini"><div class="l">Сумма</div><div class="v">' + fmtMoney(sum) + '</div></div>' +
-            '<div class="kpi-mini"><div class="l">Списано со склада</div><div class="v">' + deducted + '</div></div>' +
-            '<div class="kpi-mini"><div class="l">Всего за всё время</div><div class="v">' + all.length + '</div></div>' +
-          '</div>' +
-
-          '<div class="card">' +
-            '<div class="card-head" style="padding-bottom:14px">' +
-              '<div><h3>Список ручных продаж</h3><div class="sub">' + (list.length ? list.length + ' ' + plural(list.length, 'запись', 'записи', 'записей') : 'пока пусто') + '</div></div>' +
-              '<select class="select" id="manualPoint" style="width:auto;height:36px">' +
-                '<option value="all"' + (state.pointId === 'all' ? ' selected' : '') + '>Все точки</option>' + pointOptions +
-              '</select>' +
-            '</div>' +
-            '<div class="card-body" style="padding-top:0">' +
-              (list.length
-                ? '<div class="table-wrap"><table class="tbl"><thead><tr>' +
-                    '<th>Дата продажи</th><th>Точка</th><th>Товары</th><th>Оплата</th>' +
-                    '<th class="text-right">Сумма</th><th>Кто · комментарий</th><th>Склад</th><th></th>' +
-                  '</tr></thead><tbody>' + rows + '</tbody></table></div>'
-                : '<div class="tbl-empty">' + (all.length
-                    ? 'За выбранный период ручных продаж нет'
-                    : 'Ручных продаж ещё не было. Нажмите «Добавить продажу».') + '</div>') +
-            '</div>' +
-          '</div>' +
-
-          '<div class="form-note info" style="margin-top:14px">' + icon('info', 15) +
-            '<span>Продажа сохраняется с выбранной датой: она сразу видна в <b>панели</b>, <b>аналитике</b> и в колонке <b>«Продано»</b> отчёта по складу за эту дату. Продажи за прошлые даты <b>не меняют остатки</b> — отчёты за следующие дни остаются такими же, как были. Склад списывается только у продажи за сегодня.</span>' +
-          '</div>' +
-        '</div>';
-
-      root.querySelectorAll('[data-period]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          state.period = btn.getAttribute('data-period');
-          ctx.rerender();
-        });
-      });
-      root.querySelector('#manualPoint').addEventListener('change', function (e) {
-        state.pointId = e.target.value;
-        ctx.rerender();
-      });
-      root.querySelector('#manualAdd').addEventListener('click', function () {
-        var pointId = state.pointId !== 'all' ? state.pointId : (DB.points[0] && DB.points[0].id);
-        openManualSaleModal(ctx, { pointId: pointId });
-      });
-
-      root.querySelectorAll('[data-del-manual]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var id = btn.getAttribute('data-del-manual');
-          var sale = DB.sales.find(function (s) { return s.id === id; });
-          if (!sale) return;
-          confirmDialog({
-            title: 'Удалить ручную продажу?',
-            message: 'Продажа #' + esc(sale.code) + ' на ' + fmtMoney(sale.total) + ' от ' + fmtDate(sale.createdAt) + ' ' + fmtTime(sale.createdAt) +
-              ' исчезнет из статистики.' + (sale.stockDeducted ? ' Товары вернутся на склад.' : ''),
-            danger: true,
-            confirmText: 'Удалить'
-          }).then(function (ok) {
-            if (!ok) return;
-            var res = deleteManualSale(id, user);
-            if (res.error) { toast(res.error, 'error'); return; }
-            toast('Продажа удалена' + (sale.stockDeducted ? ', товары возвращены на склад' : ''), 'success', 3600);
-            ctx.rerender();
-          });
-        });
-      });
-    }
-  };
 
   window.openManualSaleModal = openManualSaleModal;
 })();

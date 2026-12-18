@@ -132,12 +132,6 @@
         '<button type="button" class="btn btn-secondary" id="srvTest">' + icon('cloud', 16) + ' Проверить связь</button>' +
         '<button type="button" class="btn btn-ghost" id="srvOff">Отключить</button>' +
       '</div>' +
-      (user.role === 'admin' || user.role === 'dev'
-        ? '<div class="flex gap-8 wrap" style="margin-top:4px">' +
-            '<button type="button" class="btn btn-secondary" id="srvDevices">' + icon('users', 16) + ' Устройства и версии</button>' +
-          '</div>' +
-          '<div class="hint" id="srvDevicesOut"></div>'
-        : '') +
       '<div class="hint" id="srvStatus"></div>' +
     '</div>';
   }
@@ -152,57 +146,6 @@
       statusBox.innerHTML = html;
       statusBox.style.color = cls === 'error' ? 'var(--danger)' : (cls === 'success' ? 'var(--success-600)' : '');
     }
-    var devicesBtn = root.querySelector('#srvDevices');
-    var devicesOut = root.querySelector('#srvDevicesOut');
-
-    function renderDevices(list) {
-      if (!devicesOut) return;
-      if (!list || !list.length) {
-        devicesOut.className = 'hint';
-        devicesOut.style.color = '';
-        devicesOut.innerHTML = 'Пока никто не отмечался. Данные появятся после первой синхронизации с этой версии.';
-        return;
-      }
-      var current = api.appVersion();
-      var stale = list.filter(function (dev) { return current && dev.version && dev.version !== current; });
-      var head = '<div class="form-note ' + (stale.length ? 'warn' : 'info') + '" style="margin-bottom:6px">' +
-        icon(stale.length ? 'alert' : 'check', 15) + '<span>' +
-        (stale.length
-          ? '<b>' + stale.length + ' ' + plural(stale.length, 'устройство', 'устройства', 'устройств') + ' со старой версией.</b> ' +
-            'Старые версии опрашивают сервер чаще и зря расходуют лимит базы — обновите их.'
-          : 'Все устройства на версии <b>' + esc(current) + '</b>.') +
-        '</span></div>';
-      var rows = list.map(function (dev) {
-        var old = current && dev.version && dev.version !== current;
-        var when = dev.lastSeen ? fmtDate(dev.lastSeen) + ', ' + fmtTime(dev.lastSeen) : '—';
-        return '<div class="about-row"><span class="k">' + esc(dev.username || dev.id) +
-          (dev.platform ? ' <span class="tiny muted">' + esc(dev.platform) + '</span>' : '') + '</span>' +
-          '<span class="v">' + (dev.version
-            ? '<span class="badge ' + (old ? 'warn' : 'success') + '">' + esc(dev.version) + '</span>'
-            : '<span class="badge neutral">версия неизвестна</span>') +
-          ' <span class="tiny muted">' + esc(when) + '</span></span></div>';
-      }).join('');
-      devicesOut.className = 'hint';
-      devicesOut.style.color = '';
-      devicesOut.innerHTML = head + '<div class="about-list">' + rows + '</div>';
-    }
-
-    if (devicesBtn) {
-      devicesBtn.addEventListener('click', function () {
-        devicesBtn.disabled = true;
-        if (devicesOut) { devicesOut.className = 'hint'; devicesOut.style.color = ''; devicesOut.textContent = 'Спрашиваю сервер…'; }
-        api.devices().then(function (res) {
-          renderDevices(res && res.devices);
-        }).catch(function (err) {
-          if (devicesOut) {
-            devicesOut.className = 'hint';
-            devicesOut.style.color = 'var(--danger)';
-            devicesOut.textContent = (err && err.message) || 'Не удалось получить список устройств';
-          }
-        }).then(function () { devicesBtn.disabled = false; });
-      });
-    }
-
     function readUrl() {
       var input = root.querySelector('#srvUrl');
       return input ? input.value.trim() : api.serverConfig().url;
@@ -853,7 +796,7 @@
 
               '<div class="card settings-section">' +
                 '<h3>Контакты и компания</h3>' +
-                '<p class="desc">Отображаются в разделе «Помощь → Контакты разработчика»</p>' +
+                '<p class="desc">Контакты бизнеса — видны в этом разделе</p>' +
                 (isAdmin
                   ? '<div class="form-grid">' +
                       '<div class="field full"><label for="setCompany">Название бизнеса</label>' +
@@ -866,7 +809,7 @@
                         '<input class="input" id="setTelegram" value="' + esc(s.supportTelegram || '') + '" placeholder="username без @"></div>' +
                     '</div>' +
                     '<button type="button" class="btn btn-primary" id="saveContacts" style="align-self:flex-start">' + icon('check', 16) + ' Сохранить контакты</button>'
-                  : '<div class="form-note info">' + icon('info', 15) + '<span>Контакты заполняет администратор. Текущие значения видны в разделе «Помощь».</span></div>' +
+                  : '<div class="form-note info">' + icon('info', 15) + '<span>Контакты заполняет администратор. Текущие значения — ниже.</span></div>' +
                     '<div class="about-list">' +
                       '<div class="about-row"><span class="k">Компания</span><span class="v">' + esc(s.companyName || '—') + '</span></div>' +
                       '<div class="about-row"><span class="k">Телефон</span><span class="v">' + esc(s.supportPhone || '—') + '</span></div>' +
@@ -918,7 +861,6 @@
                       : '<span style="color:var(--warning)">не подключена</span>') + '</span></div>' +
                   '<div class="about-row"><span class="k">Экспорт</span><span class="v">Excel (.xlsx), JSON</span></div>' +
                 '</div>' +
-                '<a class="btn btn-secondary" href="#/help" style="align-self:flex-start" id="goHelp">' + icon('book', 16) + ' Открыть руководство</a>' +
               '</div>' +
 
               '<div class="danger-zone">' +
@@ -1196,8 +1138,6 @@
         ctx.navigate('login');
       });
 
-      var goHelp = root.querySelector('#goHelp');
-      if (goHelp) goHelp.addEventListener('click', function (e) { e.preventDefault(); ctx.navigate('help'); });
     }
   };
 })();

@@ -726,48 +726,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .kpi-mini .l { font-size: 11.5px; color: var(--muted); }
 .kpi-mini .v { font-size: 17px; font-weight: 750; margin-top: 2px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 
-/* ---------- Справка ---------- */
-.help-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 22px; align-items: start; }
-.help-nav { position: sticky; top: 86px; display: flex; flex-direction: column; gap: 2px; }
-.help-nav a { display: flex; align-items: center; gap: 8px; padding: 8px 11px; border-radius: 9px; font-size: 12.8px; font-weight: 550; color: var(--ink-2); }
-.help-nav a:hover { background: var(--surface); text-decoration: none; color: var(--primary-600); }
-.help-nav .grp { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted-2); font-weight: 650; padding: 14px 11px 5px; }
-.help-hero { border-radius: 20px; padding: 26px; color: #fff; background: linear-gradient(130deg, #3730a3, #6d28d9); position: relative; overflow: hidden; }
-.help-hero::after { content: ""; position: absolute; width: 320px; height: 320px; border-radius: 50%; border: 1px solid rgba(255,255,255,.14); right: -100px; top: -140px; }
-.help-hero h2 { font-size: 22px; font-weight: 800; letter-spacing: -.02em; position: relative; z-index: 1; }
-.help-hero p { font-size: 13px; color: rgba(255,255,255,.75); margin-top: 6px; max-width: 560px; position: relative; z-index: 1; }
-.help-hero .badge { background: rgba(255,255,255,.14); color: #e0e7ff; margin-bottom: 12px; }
-.help-section { scroll-margin-top: 80px; }
-.help-section h3 { font-size: 17px; font-weight: 750; letter-spacing: -.015em; display: flex; align-items: center; gap: 9px; }
-.help-section h3 .ic { width: 32px; height: 32px; border-radius: 9px; background: var(--primary-soft); color: var(--primary); display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-.help-section h4 { font-size: 13.5px; font-weight: 700; margin-bottom: 7px; }
-.help-card { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
-.help-card > p { font-size: 13px; color: var(--ink-2); line-height: 1.55; }
-.help-list { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; font-size: 13px; color: var(--ink-2); }
-.help-list li { display: flex; gap: 8px; align-items: flex-start; line-height: 1.45; }
-.help-list li .b { color: var(--primary); margin-top: 1px; flex: 0 0 auto; }
-.help-list li b { color: var(--ink); }
-.steps { counter-reset: st; display: flex; flex-direction: column; gap: 12px; }
-.step { display: flex; gap: 12px; align-items: flex-start; }
-.step::before { counter-increment: st; content: counter(st); width: 24px; height: 24px; border-radius: 8px; background: var(--primary-soft); color: var(--primary-600); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; margin-top: 1px; }
-.step .t { font-size: 13px; line-height: 1.5; }
-.step .t b { font-weight: 650; }
-.callout { display: flex; gap: 9px; border-radius: 12px; padding: 11px 13px; font-size: 12.6px; line-height: 1.5; align-items: flex-start; }
-.callout.info { background: var(--info-soft); color: #026aa2; }
-.callout.warn { background: var(--warning-soft); color: #93370d; }
-.callout.success { background: var(--success-soft); color: #05603a; }
-.callout .icon { margin-top: 1px; }
-.role-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.role-tile { border: 1px solid var(--line); border-radius: 13px; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: var(--surface-2); }
-.role-tile .top { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
-.role-tile ul { margin: 0; padding-left: 16px; font-size: 11.8px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; line-height: 1.4; }
-.contacts-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.contact-tile { display: flex; flex-direction: column; gap: 9px; padding: 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); transition: all .15s; }
-.contact-tile:hover { border-color: #c7d2fe; box-shadow: var(--shadow-sm); text-decoration: none; transform: translateY(-1px); }
-.contact-tile .ic { width: 38px; height: 38px; border-radius: 11px; display: flex; align-items: center; justify-content: center; background: var(--primary-soft); color: var(--primary); }
-.contact-tile .t { font-size: 13px; font-weight: 650; color: var(--ink); }
-.contact-tile .d { font-size: 11.5px; color: var(--muted); word-break: break-word; }
-
 /* ---------- Настройки ---------- */
 .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
 .settings-section { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
@@ -822,7 +780,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 @media (max-width: 1180px) {
   .dash-grid { grid-template-columns: 1.4fr 1fr; }
   .cash-layout { grid-template-columns: minmax(0,1fr) 340px; }
-  .help-layout { grid-template-columns: 210px minmax(0,1fr); }
 }
 @media (max-width: 1020px) {
   .sidebar { transform: translateX(-100%); transition: transform .24s cubic-bezier(.2,.8,.3,1); width: 280px; box-shadow: var(--shadow-lg); }
@@ -843,8 +800,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .cart-items { max-height: none; }
   .cart.mobile-hidden { display: none; }
   .report-grid { grid-template-columns: 1fr; }
-  .help-layout { grid-template-columns: 1fr; }
-  .help-nav { display: none; }
   .settings-grid { grid-template-columns: 1fr; }
   .modal-overlay { padding: 0; align-items: flex-end; }
   .modal { max-width: none; border-radius: 22px 22px 0 0; max-height: 92vh; animation: sheetIn .25s cubic-bezier(.2,.8,.3,1) both; }
@@ -1079,7 +1034,6 @@ html[data-theme="dark"] .cart-item .thumb { border: 1px solid rgba(255,255,255,.
 html[data-theme="dark"] .time-hero { box-shadow: 0 20px 40px -18px rgba(0,0,0,.8); }
 html[data-theme="dark"] .toast { border: 1px solid rgba(255,255,255,.08); }
 html[data-theme="dark"] .tabs { border-bottom-color: var(--line); }
-html[data-theme="dark"] .help-nav.card { background: var(--surface); }
 html[data-theme="dark"] .role-tile { background: var(--surface-2); }
 html[data-theme="dark"] .kpi-mini { background: var(--surface-2); }
 html[data-theme="dark"] .empty .art { background: var(--surface-3); }

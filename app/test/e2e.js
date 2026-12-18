@@ -150,9 +150,8 @@ async function main() {
     ['stock', '#stockSection table', '08-stock.png'],
     ['points', '#pointsTabContent', '09-points.png'],
     ['time', '#teamDate', '10-time.png'],
-    ['analytics', '#anChart', '11-analytics.png'],
-    ['help', '#sec-start', '12-help.png'],
-    ['settings', '.settings-grid', '13-settings.png']
+    ['analytics', '#anDonut', '11-analytics.png'],
+    ['settings', '.settings-grid', '12-settings.png']
   ];
   for (const [route, selector, shot] of sections) {
     const errCountBefore = errors.length;

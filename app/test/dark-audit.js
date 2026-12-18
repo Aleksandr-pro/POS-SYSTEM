@@ -28,7 +28,7 @@ function contrast(a, b) {
   await page.reload({ waitUntil: 'networkidle0' });
   await new Promise(r => setTimeout(r, 700));
 
-  const routes = ['dashboard','cash','products','stock','points','time','analytics','help','settings'];
+  const routes = ['dashboard','cash','products','stock','points','time','analytics','settings'];
   let problems = [];
   for (const r of routes) {
     await page.evaluate(x => { location.hash = '#/' + x; }, r);
