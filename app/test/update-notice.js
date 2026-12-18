@@ -174,7 +174,7 @@ function ok(name, cond, extra) {
   {
     const opened = [];
     const w = await boot({
-      manifest: manifest({ version: '9.9.11', graceSec: 0 }),
+      manifest: manifest({ version: '9.9.11', graceSec: 0, apkDrive: 'https://drive.google.com/uc?export=download&id=TESTID' }),
       native: true,
       onOpen: (url) => opened.push(url)
     });
@@ -187,6 +187,11 @@ function ok(name, cond, extra) {
     if (btn) btn.click();
     await wait(200);
     ok('APK: ссылка ушла в браузер телефона', opened.length === 1 && opened[0] === 'https://example.org/POS-Kontrol-9.9.9.apk', opened[0] || 'нет вызова');
+    const driveBtn = w.document.querySelector('#updateBlock [data-upd="open-apk"]');
+    ok('APK: есть запасная кнопка «Скачать с Google Диска»', !!driveBtn);
+    if (driveBtn) driveBtn.click();
+    await wait(200);
+    ok('APK: запасная кнопка ведёт на Диск', opened.length === 2 && /drive\.google\.com/.test(opened[1]), opened[1] || 'нет вызова');
   }
 
   /* ---------- 2. iPhone: то же уведомление ---------- */

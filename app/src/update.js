@@ -307,7 +307,7 @@
     var fresh = String(manifest.version || '');
     var what;
     if (isNative()) {
-      what = 'Скачайте файл обновления, откройте его и нажмите «Установить». Старая версия больше не откроется до установки новой.';
+      what = 'Нажмите «Скачать обновление» — откроется браузер. Скачайте файл и нажмите «Установить» (Android спросит разрешение на установку из этого источника). После установки приложение откроется уже новой версией.';
     } else if (isIOS()) {
       what = 'Нажмите «Обновить сейчас». Если версия не сменилась — закройте приложение (свайп вверх) и откройте его снова с экрана «Домой».';
     } else {
@@ -325,8 +325,8 @@
         '<div class="update-block-btns">' +
           '<button type="button" class="btn btn-primary btn-lg" data-upd="apply" id="updateNow">' +
             (isNative() && manifest.apk ? 'Скачать обновление' : 'Обновить сейчас') + '</button>' +
-          (isNative() && manifest.apk
-            ? '<button type="button" class="btn btn-secondary btn-lg" data-upd="open-apk">Открыть файл заново</button>'
+          (isNative() && manifest.apkDrive
+            ? '<button type="button" class="btn btn-secondary btn-lg" data-upd="open-apk">Скачать с Google Диска</button>'
             : '') +
         '</div>' +
         (state.message ? '<div class="update-block-msg">' + esc(state.message) + '</div>' : '') +
@@ -371,7 +371,7 @@
       e.preventDefault();
       var act = btn.getAttribute('data-upd');
       if (act === 'apply') apply();
-      else if (act === 'open-apk') openApk();
+      else if (act === 'open-apk') openApk('drive');
       else if (act === 'snooze') snooze();
     });
 
@@ -424,9 +424,12 @@
 
   /* ---------- применение ---------- */
 
-  function openApk() {
+  function openApk(which) {
     var manifest = state.latest || {};
-    var url = manifest.apk || manifest.page || '';
+    var url = which === 'drive'
+      ? (manifest.apkDrive || '')
+      : (manifest.apk || manifest.apkDrive || manifest.page || '');
+    if (which === 'drive' && !url) return false;
     if (!url) {
       state.message = 'Ссылка на файл обновления не найдена. Сообщите администратору.';
       renderBlock();

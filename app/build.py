@@ -56,7 +56,10 @@ def write_manifest():
     if drive and not str(drive).startswith('http'):
         # в файле храним только id файла на Google Диске — адрес собираем здесь
         drive = DRIVE_DOWNLOAD % str(drive)
-    apk = drive or (APK_FALLBACK % VERSION)
+    # Основная ссылка — файл на GitHub: отдаётся как файл, без экранов-предупреждений.
+    # Диск для APK показывает страницу «не удалось проверить на вирусы», поэтому он
+    # идёт запасным путём (там нужно нажать «Скачать всё равно»).
+    apk = APK_FALLBACK % VERSION
     manifest = {
         'app': 'pos-kontrol',
         'version': VERSION,
@@ -65,7 +68,8 @@ def write_manifest():
         'graceSec': 180,
         'notes': (links.get('notes') or {}).get(VERSION, ''),
         'apk': apk,
-        'apkSource': 'drive' if drive else 'github',
+        'apkDrive': drive or '',
+        'apkSource': 'github',
         'page': 'https://pos-kontrol.vercel.app/'
     }
     text = json.dumps(manifest, ensure_ascii=False, indent=2) + '\n'
