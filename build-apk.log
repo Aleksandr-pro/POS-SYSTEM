@@ -24,9 +24,9 @@ android-34-ext8
 + '[' -z /usr/lib/jvm/temurin-25-jdk-amd64 ']'
 + SDK=/usr/local/lib/android/sdk
 + '[' -z '' ']'
-++ ls -d '/usr/local/lib/android/sdk/android-*' /usr/local/lib/android/sdk/build-tools/34.0.0 /usr/local/lib/android/sdk/build-tools/35.0.0 /usr/local/lib/android/sdk/build-tools/35.0.1 /usr/local/lib/android/sdk/build-tools/36.0.0 /usr/local/lib/android/sdk/build-tools/36.1.0 /usr/local/lib/android/sdk/build-tools/37.0.0
 ++ sort -V
 ++ tail -1
+++ ls -d '/usr/local/lib/android/sdk/android-*' /usr/local/lib/android/sdk/build-tools/34.0.0 /usr/local/lib/android/sdk/build-tools/35.0.0 /usr/local/lib/android/sdk/build-tools/35.0.1 /usr/local/lib/android/sdk/build-tools/36.0.0 /usr/local/lib/android/sdk/build-tools/36.1.0 /usr/local/lib/android/sdk/build-tools/37.0.0
 ++ true
 + BT=/usr/local/lib/android/sdk/build-tools/37.0.0
 + '[' -z '' ']'
@@ -190,7 +190,7 @@ warning: [options] To suppress warnings about obsolete options, use -Xlint:-opti
 + cp /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/base.apk /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/unsigned.apk
 + ls -l /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex
 total 28
--rw-r--r-- 1 runner runner 25600 Dec 18 20:48 classes.dex
+-rw-r--r-- 1 runner runner 25600 Dec 18 21:01 classes.dex
 + '[' '!' -f /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex/classes.dex ']'
 + python3 - /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/unsigned.apk /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/android-build/build/dex/classes.dex
    classes.dex добавлен, записей: 55
@@ -242,7 +242,7 @@ V3.0 Signer: key algorithm: RSA
 + echo 'ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.46.apk'
 ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.46.apk
 + ls -lh /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.46.apk
--rw-r--r-- 1 runner runner 569K Dec 18 20:48 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.46.apk
+-rw-r--r-- 1 runner runner 569K Dec 18 21:01 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.46.apk
 === результат ===
--rw-r--r-- 1 runner runner 569K Dec 18 20:48 app/dist/POS-Kontrol-3.6.46.apk
-261d35b4a301d2d41ccb027b6b661bc379f35401e40cc14fb0da76a424175290  app/dist/POS-Kontrol-3.6.46.apk
+-rw-r--r-- 1 runner runner 569K Dec 18 21:01 app/dist/POS-Kontrol-3.6.46.apk
+2b64511f1a0d62400332aba3763cbb8eebdf48f625e1fcde5d912e0caec9aa3f  app/dist/POS-Kontrol-3.6.46.apk
