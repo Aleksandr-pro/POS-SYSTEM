@@ -2876,6 +2876,29 @@ function salesBetween(from, to, opts) {
   });
 }
 
+/**
+ * Условия выборки продаж для того, кто смотрит.
+ *
+ * Продавец видит в кассе и на складе ТОЛЬКО свои чеки: чужие продажи на его
+ * точке — не его дело. Владелец и разработчик видят всё по точке.
+ * Дополнительные условия (includeCancelled и т.п.) передаются через extra.
+ *
+ * Данные при этом не фильтруются: на устройстве остаются все продажи точки —
+ * иначе поехали бы остатки и сверка склада.
+ */
+function salesScopeOpts(user, pointId, extra) {
+  var opts = {};
+  if (pointId) opts.pointId = pointId;
+  if (user && user.role === 'seller' && user.id) opts.userId = user.id;
+  if (extra) Object.keys(extra).forEach(function (k) { opts[k] = extra[k]; });
+  return opts;
+}
+
+/** Показывать ли только свои продажи (для подписей в интерфейсе). */
+function seesOnlyOwnSales(user) {
+  return !!user && user.role === 'seller';
+}
+
 function expensesBetween(from, to, opts) {
   opts = opts || {};
   return DB.expenses.filter(function (e) {

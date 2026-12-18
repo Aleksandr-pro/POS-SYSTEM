@@ -307,7 +307,8 @@
   /* ---------- Допуск продавца к кассе: ночь → приход → сверка склада ---------- */
   function bindShiftStrip(root, ctx, user, pointId) {
     var arrive = root.querySelector('#shiftArrive');
-    if (arrive) arrive.addEventListener('click', function () { window.posMarkArrival(user, ctx, arrive); });
+    // точка уходит в отметку: админ должен видеть, куда именно пришёл продавец
+    if (arrive) arrive.addEventListener('click', function () { window.posMarkArrival(user, ctx, arrive, pointId); });
     var leave = root.querySelector('#shiftLeave');
     if (leave) leave.addEventListener('click', function () { window.posMarkLeave(user, ctx, leave); });
     var check = root.querySelector('#shiftCheck');
@@ -322,7 +323,8 @@
     return '<div class="card shift-strip">' +
       '<div class="shift-item">' +
         '<span class="shift-lbl">' + icon('arrive', 14) + ' Приход</span>' +
-        '<span class="shift-val">' + (entry && entry.arriveAt ? fmtTime(entry.arriveAt) : 'не отмечен') + '</span>' +
+        '<span class="shift-val">' + (entry && entry.arriveAt ? fmtTime(entry.arriveAt) : 'не отмечен') +
+          (entry && entry.arriveAt && entry.pointId ? ' · ' + esc(pointName(entry.pointId, 'Точка удалена')) : '') + '</span>' +
         (entry && entry.arriveAt
           ? '<button type="button" class="btn btn-sm btn-secondary" id="shiftLeave">Уход</button>'
           : '<button type="button" class="btn btn-sm btn-primary" id="shiftArrive">Я на месте</button>') +
@@ -374,7 +376,7 @@
         '</div>' +
       '</div>';
       var gateArrive = root.querySelector('#gateArrive');
-      gateArrive.addEventListener('click', function () { window.posMarkArrival(user, ctx, gateArrive); });
+      gateArrive.addEventListener('click', function () { window.posMarkArrival(user, ctx, gateArrive, pointId); });
       return;
     }
 
@@ -450,10 +452,12 @@
       });
 
       var todayStart = startOfDay(new Date());
-      var todaySales = salesBetween(todayStart, Date.now(), { pointId: pointId }).sort(function (a, b) { return b.createdAt - a.createdAt; });
+      // продавец видит только свои чеки, владелец — все по точке
+      var todaySalesOpts = salesScopeOpts(user, pointId);
+      var todaySales = salesBetween(todayStart, Date.now(), todaySalesOpts).sort(function (a, b) { return b.createdAt - a.createdAt; });
       var todayExpenses = expensesBetween(todayStart, Date.now(), { pointId: pointId }).sort(function (a, b) { return b.createdAt - a.createdAt; });
       var todayTotal = todaySales.reduce(function (s, x) { return s + x.total; }, 0);
-      var todayStats = summarize(todayStart, Date.now(), { pointId: pointId });
+      var todayStats = summarize(todayStart, Date.now(), todaySalesOpts);
       var todayExpenseTotal = todayExpenses.reduce(function (s, x) { return s + x.amount; }, 0);
 
       root.innerHTML =
@@ -495,7 +499,7 @@
 
           '<div class="section-gap cash-cols">' +
             '<div class="card" style="min-width:0">' +
-              '<div class="card-head"><div><h3>Продажи за сегодня</h3><div class="sub">' + todaySales.length + ' ' + plural(todaySales.length, 'продажа', 'продажи', 'продаж') + ' на ' + fmtMoney(todayTotal) + '</div></div>' +
+              '<div class="card-head"><div><h3>' + (isSeller ? 'Мои продажи за сегодня' : 'Продажи за сегодня') + '</h3><div class="sub">' + todaySales.length + ' ' + plural(todaySales.length, 'продажа', 'продажи', 'продаж') + ' на ' + fmtMoney(todayTotal) + (isSeller ? ' · чужие чеки не показываются' : '') + '</div></div>' +
                 badge('Касса', 'badge-cash', true) +
               '</div>' +
               '<div class="card-body" style="padding-top:10px" id="todaySalesBox"></div>' +
@@ -969,9 +973,9 @@
       /* ---------- списки за сегодня ---------- */
       function renderTodaySales() {
         var box = root.querySelector('#todaySalesBox');
-        var list = salesBetween(startOfDay(new Date()), Date.now(), { pointId: pointId, includeCancelled: true }).sort(function (a, b) { return b.createdAt - a.createdAt; });
+        var list = salesBetween(startOfDay(new Date()), Date.now(), salesScopeOpts(user, pointId, { includeCancelled: true })).sort(function (a, b) { return b.createdAt - a.createdAt; });
         if (!list.length) {
-          box.innerHTML = '<div class="muted small" style="padding:8px 0 12px">Сегодня ещё не было продаж</div>';
+          box.innerHTML = '<div class="muted small" style="padding:8px 0 12px">' + (seesOnlyOwnSales(user) ? 'Сегодня у вас ещё не было продаж' : 'Сегодня ещё не было продаж') + '</div>';
           return;
         }
         box.innerHTML = '<div class="table-wrap"><table class="tbl"><thead><tr><th>Время</th><th>Продавец</th><th>Состав</th><th>Оплата</th><th class="text-right">Сумма</th><th></th></tr></thead><tbody>' +
@@ -1076,7 +1080,7 @@
 
       /* ---------- экспорт ---------- */
       function exportCash() {
-        var list = salesBetween(startOfDay(new Date()), Date.now(), { pointId: pointId }).sort(function (a, b) { return b.createdAt - a.createdAt; });
+        var list = salesBetween(startOfDay(new Date()), Date.now(), salesScopeOpts(user, pointId)).sort(function (a, b) { return b.createdAt - a.createdAt; });
         var exp = expensesBetween(startOfDay(new Date()), Date.now(), { pointId: pointId }).sort(function (a, b) { return b.createdAt - a.createdAt; });
         var revenue = list.reduce(function (s, x) { return s + x.total; }, 0);
         var expensesSum = exp.reduce(function (s, x) { return s + x.amount; }, 0);

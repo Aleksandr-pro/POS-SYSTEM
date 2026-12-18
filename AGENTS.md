@@ -45,7 +45,7 @@ POS-система «POS Контроль» для сети из 5 точек (�
    Полный прогон — все `test/*.js`, кроме puppeteer-наборов и `*shots*`.
    **Телефонный аудит** (обязателен перед сборкой APK и перед выдачей продавцам):
    ```bash
-   cd app && node test/phone-audit.js    # 62 проверки, ~25 с, браузер не нужен
+   cd app && node test/phone-audit.js    # 63 проверки, ~25 с, браузер не нужен
    ```
    **Догон данных с сервера** (обязателен, если правка касалась синхронизации):
    ```bash
@@ -111,6 +111,8 @@ echo '{"tool_input":{"command":"git push origin main"}}' | .claude/hooks/block-d
 | Что-то сломалось, падает, «не сходится», медленно | diagnosing-bugs | `docs/skills/diagnosing-bugs.md` |
 | Новая логика или новый тест | tdd | `docs/skills/tdd.md` |
 | Проверка телефонной версии и сайта | phone-audit | `app/test/phone-audit.js` |
+| Продавец видит только свои чеки | tdd | `app/test/seller-cash.js` |
+| Точка в отметке прихода | tdd | `app/test/time-point.js` |
 | Перед PR / после серии коммитов | code-review (2 оси) | `docs/skills/code-review.md` |
 | Выпуск версии | release | `docs/skills/release.md` |
 | Незнакомый участок кода (>10 файлов) | разведка по `explore` (локально, `rg`) | `docs/skills/README.md` §5 |
