@@ -190,12 +190,6 @@
           '<div class="grid-2 section-gap" style="grid-template-columns:1.6fr 1fr" id="dashBottom">' +
             '<div class="card" style="min-width:0">' +
               '<div class="card-head" style="flex-wrap:wrap"><div><h3>Последние транзакции</h3><div class="sub">' + stats.salesCount + ' · ' + range.sub + '</div></div>' +
-                (function () {
-                  var stubs = historyStubSummary();
-                  if (!stubs.count || (user.role !== 'admin' && user.role !== 'dev')) return '';
-                  return '<button type="button" class="btn btn-danger-soft btn-sm" id="dashClearStubs" style="white-space:nowrap">' +
-                    icon('trash', 14) + ' Убрать заглушки (' + fmtNumber(stubs.count) + ')</button>';
-                })() +
               '</div>' +
               '<div class="card-body" style="padding-top:10px">' +
                 (function () {
@@ -283,24 +277,6 @@
           openImageViewer(sale.receipt, 'Чек об оплате', 'Продажа #' + (sale.code || '') + ' · ' + fmtMoney(sale.total));
         });
       });
-      var dashClearStubs = root.querySelector('#dashClearStubs');
-      if (dashClearStubs) dashClearStubs.addEventListener('click', function () {
-        var stubs = historyStubSummary();
-        confirmDialog({
-          title: 'Убрать заглушки?',
-          message: 'Будет удалено <b>' + fmtNumber(stubs.count) + '</b> сводных записей без состава на <b>' + fmtMoney(stubs.revenue) + '</b>' +
-            (stubs.days ? ' за ' + fmtNumber(stubs.days) + ' дн' : '') + '. Обычные продажи и склад не изменятся.',
-          confirmText: 'Убрать',
-          danger: true
-        }).then(function (okay) {
-          if (!okay) return;
-          var res = clearHistoryStubs(user);
-          if (res.error) { toast(res.error, 'error'); return; }
-          toast(res.removed ? 'Заглушки убраны: ' + fmtNumber(res.removed) + ' на ' + fmtMoney(res.revenue) : 'Заглушек нет', 'success', 4200);
-          ctx.rerender();
-        });
-      });
-
       root.querySelectorAll('[data-delete-sale]').forEach(function (btn) {
         btn.addEventListener('click', async function () {
           var id = btn.getAttribute('data-delete-sale');
