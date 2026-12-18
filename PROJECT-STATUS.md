@@ -183,3 +183,9 @@ setup `1Cen_9t5lApqNEwDvKSdD3pPMC1kPwImI`, exe `1iQscozGa10btZaZwh01DuX6_1y0q_5D
 iOS.zip `1lFGEHS1VBn4qEf2jsns0UJL3dcj0hFA5`, html `1n-a664qtzlSCw9bZ_F-70vKhBdNYIz0o`.
 Основная ссылка на APK в `version.json` — файл из `server-status` (Диск на APK показывает
 страницу «не удалось проверить на вирусы», файл сам не скачивается), Диск — запасная кнопка.
+
+**Релиз 3.6.47:** файлы на Диске (папка `141IvYimJvuhpdx5NKEYoLMGnDbG1KDpB`) —
+apk `1cyiEnsE8QhrfsdIjdlq0CEE5797NKSHX` (581 877 Б, ключ `poskontrol.keystore`, `VERSION_CODE 407`),
+setup `1AuglsjFTjBlD1crrP62N9MiowlOYXIvE`, exe `1hCWgqoxzAbcrRm71MecETHZeo3qp-Hhk`,
+iOS.zip `1n2evaJ1h_HspRGnkAOFw7TPOByKhbRCc`, html `1LMayRwNbhKEnUbZ6TI0oP5mfZkU_5vPa`.
+Сборка: workflow `50392836801` (запущен с ветки, чтобы APK существовал **до** публикации `version.json`).

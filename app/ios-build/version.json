@@ -6,7 +6,7 @@
   "graceSec": 180,
   "notes": "В кассе продавец видит только свои чеки. В табеле у сотрудника показана точка, на которой он отметил приход.",
   "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.47.apk",
-  "apkDrive": "",
+  "apkDrive": "https://drive.google.com/uc?export=download&id=1cyiEnsE8QhrfsdIjdlq0CEE5797NKSHX",
   "apkSource": "github",
   "page": "https://pos-kontrol.vercel.app/"
 }
