@@ -13,7 +13,6 @@
     time: { label: 'Время', icon: 'clock' },
     analytics: { label: 'Аналитика', icon: 'chart' },
     changes: { label: 'Изменения', icon: 'history' },
-    help: { label: 'Помощь', icon: 'book' },
     check: { label: 'Проверка', icon: 'shield' },
     settings: { label: 'Настройки', icon: 'sliders' }
   };
@@ -112,9 +111,9 @@
 
   function shellHtml(user, page) {
     var workItems = WORK_ORDER.filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
-    var systemItems = ['help', 'check', 'settings'].filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
+    var systemItems = ['check', 'settings'].filter(function (p) { return canAccess(user, p); }).map(function (p) { return navItemHtml(p, user); }).join('');
 
-    var shortNav = WORK_ORDER.concat(['help', 'check', 'settings']).filter(function (p) { return canAccess(user, p); }).slice(0, 4);
+    var shortNav = WORK_ORDER.concat(['check', 'settings']).filter(function (p) { return canAccess(user, p); }).slice(0, 4);
     var bottomItems = shortNav.map(function (p) {
       var label = (p === 'settings' && user.role === 'seller') ? 'Профиль' : NAV[p].label;
       return '<button type="button" class="bn-item' + (activePage === p ? ' active' : '') + '" data-nav="' + p + '">' +
@@ -311,7 +310,7 @@
     var user = activeUser;
 
     var items = [];
-    WORK_ORDER.concat(['help', 'settings']).forEach(function (page) {
+    WORK_ORDER.concat(['settings']).forEach(function (page) {
       if (!canAccess(user, page)) return;
       var label = (page === 'settings' && user.role === 'seller') ? 'Профиль' : NAV[page].label;
       items.push({ group: 'Разделы', name: label, sub: 'Открыть раздел', icon: NAV[page].icon, run: function () { navigate(page); } });
@@ -567,7 +566,7 @@
         if (mod && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); openCommandPalette(); return; }
         if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); toggleSidebarCollapse(); return; }
         if (e.altKey && /^[1-9]$/.test(e.key)) {
-          var pages = WORK_ORDER.concat(['help', 'settings']).filter(function (p) { return canAccess(activeUser, p); });
+          var pages = WORK_ORDER.concat(['settings']).filter(function (p) { return canAccess(activeUser, p); });
           var target = pages[Number(e.key) - 1];
           if (target) { e.preventDefault(); navigate(target); }
         }

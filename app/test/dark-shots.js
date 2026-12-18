@@ -13,7 +13,7 @@ const path = require('path');
   });
   await page.reload({ waitUntil: 'networkidle0' });
   await new Promise(r => setTimeout(r, 500));
-  for (const r of ['cash', 'analytics', 'settings', 'help']) {
+  for (const r of ['cash', 'analytics', 'settings']) {
     await page.evaluate(x => { location.hash = '#/' + x; }, r);
     await new Promise(res => setTimeout(res, 700));
     await page.screenshot({ path: path.join(__dirname, '..', 'screenshots', `31-dark-${r}.png`), fullPage: false });

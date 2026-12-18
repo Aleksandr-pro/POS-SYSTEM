@@ -796,7 +796,7 @@
 
               '<div class="card settings-section">' +
                 '<h3>Контакты и компания</h3>' +
-                '<p class="desc">Отображаются в разделе «Помощь → Контакты разработчика»</p>' +
+                '<p class="desc">Контакты бизнеса — видны в этом разделе</p>' +
                 (isAdmin
                   ? '<div class="form-grid">' +
                       '<div class="field full"><label for="setCompany">Название бизнеса</label>' +
@@ -809,7 +809,7 @@
                         '<input class="input" id="setTelegram" value="' + esc(s.supportTelegram || '') + '" placeholder="username без @"></div>' +
                     '</div>' +
                     '<button type="button" class="btn btn-primary" id="saveContacts" style="align-self:flex-start">' + icon('check', 16) + ' Сохранить контакты</button>'
-                  : '<div class="form-note info">' + icon('info', 15) + '<span>Контакты заполняет администратор. Текущие значения видны в разделе «Помощь».</span></div>' +
+                  : '<div class="form-note info">' + icon('info', 15) + '<span>Контакты заполняет администратор. Текущие значения — ниже.</span></div>' +
                     '<div class="about-list">' +
                       '<div class="about-row"><span class="k">Компания</span><span class="v">' + esc(s.companyName || '—') + '</span></div>' +
                       '<div class="about-row"><span class="k">Телефон</span><span class="v">' + esc(s.supportPhone || '—') + '</span></div>' +
@@ -861,7 +861,6 @@
                       : '<span style="color:var(--warning)">не подключена</span>') + '</span></div>' +
                   '<div class="about-row"><span class="k">Экспорт</span><span class="v">Excel (.xlsx), JSON</span></div>' +
                 '</div>' +
-                '<a class="btn btn-secondary" href="#/help" style="align-self:flex-start" id="goHelp">' + icon('book', 16) + ' Открыть руководство</a>' +
               '</div>' +
 
               '<div class="danger-zone">' +
@@ -1139,8 +1138,6 @@
         ctx.navigate('login');
       });
 
-      var goHelp = root.querySelector('#goHelp');
-      if (goHelp) goHelp.addEventListener('click', function (e) { e.preventDefault(); ctx.navigate('help'); });
     }
   };
 })();

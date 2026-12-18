@@ -103,7 +103,8 @@ const navNames = w => {
 
   /* ---------- 1. Меню ---------- */
   {
-    const text = admin.document.body.textContent || '';
+    const shell = admin.document.querySelector('.side-nav') || admin.document.querySelector('.sidebar') || admin.document.body;
+    const text = shell.textContent || '';
     const navCount = admin.document.querySelectorAll('[data-nav]').length
       ? Array.from(admin.document.querySelectorAll('[data-nav]')).map(b => b.getAttribute('data-nav'))
       : [];
@@ -192,7 +193,8 @@ const navNames = w => {
     await go(seller, 'cash');
     await wait(600);
     note('«Касса»: у продавца нет кнопки ручной продажи', !seller.document.getElementById('cashManualSale'));
-    const text = seller.document.body.textContent || '';
+    const shell = seller.document.querySelector('.side-nav') || seller.document.querySelector('.sidebar') || seller.document.body;
+    const text = shell.textContent || '';
     note('у продавца в меню нет «Помощи» и «Ручных продаж»',
       text.indexOf('Помощь') === -1 && text.indexOf('Ручные продажи') === -1);
   }

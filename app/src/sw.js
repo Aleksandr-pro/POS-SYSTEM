@@ -24,7 +24,6 @@ var ASSETS = [
   './pages-analytics.js',
   './manual-sale.js',
   './pages-changes.js',
-  './pages-help.js',
   './server-audit.js',
   './pages-settings.js',
   './pages-check.js',

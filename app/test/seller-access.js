@@ -60,10 +60,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const nav = await page.$$eval('.side-nav [data-nav]', els => els.map(e => e.getAttribute('data-nav')));
   ok('в меню только касса, склад и профиль', nav.join(',') === 'cash,stock,settings', nav.join(','));
   const bottom = await page.$$eval('.bottomnav [data-nav]', els => els.map(e => e.getAttribute('data-nav')));
-  ok('нижнее меню без лишних разделов', ['dashboard', 'products', 'points', 'time', 'analytics', 'help'].every(p => bottom.indexOf(p) === -1), bottom.join(','));
+  ok('нижнее меню без лишних разделов', ['dashboard', 'products', 'points', 'time', 'analytics'].every(p => bottom.indexOf(p) === -1), bottom.join(','));
 
   // 2. прямые переходы
-  const restricted = { dashboard: '#/cash', products: '#/cash', points: '#/cash', time: '#/cash', analytics: '#/cash', help: '#/cash' };
+  const restricted = { dashboard: '#/cash', products: '#/cash', points: '#/cash', time: '#/cash', analytics: '#/cash' };
   let allBlocked = true;
   for (const route of Object.keys(restricted)) {
     await page.evaluate(r => { location.hash = '#/' + r; }, route);
