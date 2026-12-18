@@ -43,6 +43,10 @@ POS-система «POS Контроль» для сети из 5 точек (�
    node test/money-exact.js             # один набор
    ```
    Полный прогон — все `test/*.js`, кроме puppeteer-наборов и `*shots*`.
+   **Телефонный аудит** (обязателен перед сборкой APK и перед выдачей продавцам):
+   ```bash
+   cd app && node test/phone-audit.js    # 55 проверок, ~25 с, браузер не нужен
+   ```
 3. **Заявлять об успехе только после реального прогона**: в отчёте — команда, код возврата, числа
    (`38 проверок, 0 ошибок`). Фраза «должно работать» запрещена.
 4. Перед отчётом смотреть `git diff --stat` и `git diff` — ловить лишние правки в тех же файлах.
@@ -99,6 +103,7 @@ echo '{"tool_input":{"command":"git push origin main"}}' | .claude/hooks/block-d
 |---|---|---|
 | Что-то сломалось, падает, «не сходится», медленно | diagnosing-bugs | `docs/skills/diagnosing-bugs.md` |
 | Новая логика или новый тест | tdd | `docs/skills/tdd.md` |
+| Проверка телефонной версии и сайта | phone-audit | `app/test/phone-audit.js` |
 | Перед PR / после серии коммитов | code-review (2 оси) | `docs/skills/code-review.md` |
 | Выпуск версии | release | `docs/skills/release.md` |
 | Незнакомый участок кода (>10 файлов) | разведка по `explore` (локально, `rg`) | `docs/skills/README.md` §5 |
