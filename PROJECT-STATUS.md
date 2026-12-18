@@ -175,3 +175,10 @@ bash desktop/build-windows.sh    # Windows .exe
 | 27.11.2026 | Возвращены все ранее вырезанные файлы: `JWT_SECRET` в документах Cloudflare, `сотрудники-логины.csv` и таблица паролей в инструкции, `пользователи (1).csv`, ключ подписи `poskontrol.keystore` и пароль в скрипте сборки APK, реальные учётки в подсказках интерфейса и тестах |
 | 26.11.2026 | Проект перенесён с Google Диска в GitHub: код (`app/`), сервер и SQL (`db/`), инструкции (`docs/`), данные старой системы (`data/`), сборки (`builds/`). Секреты, ключ подписи и учётки перенесены вместе с проектом. Версия продукта 3.4.12 |
 | до 26.11.2026 | Развитие 2.0.0 → 2.5.0 (поставки/`supplies`) → 3.4.5 (импорт сотрудников из CSV) → 3.4.12 (текущая) |
+
+**Релиз 3.6.46:** файлы на Диске (папка `141IvYimJvuhpdx5NKEYoLMGnDbG1KDpB`) —
+apk `1WAYX9xtboKIjI4rTJ3N_nmvN9WSrS6Rs` (581 877 Б, ключ `poskontrol.keystore`),
+setup `1Cen_9t5lApqNEwDvKSdD3pPMC1kPwImI`, exe `1iQscozGa10btZaZwh01DuX6_1y0q_5DN`,
+iOS.zip `1lFGEHS1VBn4qEf2jsns0UJL3dcj0hFA5`, html `1n-a664qtzlSCw9bZ_F-70vKhBdNYIz0o`.
+Основная ссылка на APK в `version.json` — файл из `server-status` (Диск на APK показывает
+страницу «не удалось проверить на вирусы», файл сам не скачивается), Диск — запасная кнопка.
