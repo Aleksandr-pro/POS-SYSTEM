@@ -50,15 +50,46 @@ POS-система «POS Контроль» для сети из 5 точек (�
 
 ## 4. Релиз (коротко; подробно — `docs/skills/release.md`)
 
-Версия задаётся в шести местах, все обязательны:
-`app/src/core.js` (`APP_CONFIG.version`) · `app/ios-build/core.js` · `app/src/sw.js` ·
-`app/package.json` · `app/desktop/package.json` · `app/android-build/build_apk.sh` (VERSION_CODE +1) ·
-`.github/workflows/build-apps.yml`.
+Версия задаётся в **пяти** файлах:
+
+| Файл | Что менять |
+|---|---|
+| `app/build.py` | `VERSION = '3.6.44'` — **главный источник**: сборка подставляет версию в `core.js`, `sw.js` для `web/`, `ios-build/`, `desktop/` и `dist/` |
+| `app/package.json` | `"version"` |
+| `app/desktop/package.json` | `"version"` (из него берётся имя `.exe`) |
+| `app/android-build/build_apk.sh` | `VERSION_CODE` +1 и `VERSION_NAME` |
+| `.github/workflows/build-apps.yml` | `default:` у входа `version` |
+
+⚠️ `app/src/core.js` и `app/src/sw.js` содержат **старое** значение версии — это нормально:
+`build.py` перезаписывает его при сборке (`version:` и `CACHE_NAME`). Сверять версию нужно
+в `dist/index.html`, `ios-build/`, `app/build.py` и в собранном APK, а не в исходниках.
 
 Порядок: правки → сборка → тесты → версия → запись в `PROJECT-STATUS.md` → PR → merge →
 передеплой воркера → `build-apps.yml` → артефакты APK/EXE на Google Диск публичными ссылками + sha256.
 
 Нельзя параллелить `deploy-worker.yml` и `build-apps.yml`.
+
+### 4a. Git: что можно и что нельзя
+
+| Действие | Правило |
+|---|---|
+| `git push origin <своя ветка arena/*>` | **можно** (в т.ч. `-u origin HEAD`) |
+| `git push origin main` / `master` | **нельзя** — только через PR и `gh pr merge` |
+| `git push --force` / `-f` | **нельзя в `main`**; в свою `arena/*` допустимо только после ошибочной базы, с предупреждением в отчёте |
+| `git reset --hard`, `git clean -fd`, `git checkout .`, `git restore .` | **нельзя** — это стирает чужие незакоммиченные правки |
+| `git reset --soft origin/main` + новый коммит | **правильный способ** починить свою ветку при неверной базе |
+| `git branch -D`, `git push --delete`, `git stash drop/clear` | **нельзя** без явной просьбы владельца |
+| `git rebase origin/main` на ветке с чужой базой | **нельзя** — уже привело к конфликту и случайному `push -f` |
+| Переписывание истории `main` | **нельзя никогда** |
+
+Эти правила продублированы технически: `.claude/hooks/block-dangerous-git.sh` +
+`.claude/settings.json` (хук Claude Code блокирует команду до выполнения, код 2).
+Остальные агенты (включая Arena) обязаны соблюдать таблицу сами — `AGENTS.md` главнее хука.
+Проверка хука:
+
+```bash
+echo '{"tool_input":{"command":"git push origin main"}}' | .claude/hooks/block-dangerous-git.sh; echo "exit=$?"   # 2 = заблокировано
+```
 
 ## 5. Какие навыки применять и когда
 
