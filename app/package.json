@@ -18,6 +18,7 @@
     "test:daycopy": "node test/day-copy.js",
     "test:nightbackup": "node test/night-backup.js",
     "test:paid": "node test/budget-paid.js",
+    "test:phone": "node test/phone-audit.js",
     "test:server": "node test/server-default.js",
     "test:adopt": "node test/server-adopt.js",
     "test:audit": "node test/server-dedupe.js",
@@ -42,6 +43,7 @@
   "devDependencies": {
     "@capacitor/cli": "^6.2.0",
     "puppeteer": "^23.11.1",
-    "wrangler": "^3.114.17"
+    "wrangler": "^3.114.17",
+    "jsdom": "^31.3.0"
   }
 }
