@@ -4,26 +4,74 @@
    web/            — PWA-сборка (для хостинга и для Capacitor/APK)
 """
 import base64
+import datetime
+import json
 import os
 import re
 import shutil
 import sys
 
-VERSION = '3.6.45'
+VERSION = '3.6.46'
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, 'src')
 DIST = os.path.join(ROOT, 'dist')
 WEB = os.path.join(ROOT, 'web')
 IOS = os.path.join(ROOT, 'ios-build')
+LINKS = os.path.join(ROOT, 'release-links.json')
+
+# Откуда скачивать APK, если в release-links.json для версии ещё нет ссылки:
+# постоянный адрес файла из ветки server-status (его кладёт workflow сборки).
+APK_FALLBACK = ('https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/'
+                'artifacts/POS-Kontrol-%s.apk')
+# Прямая ссылка на файл Google Диска (APK < 100 МБ скачивается без предупреждений)
+DRIVE_DOWNLOAD = 'https://drive.google.com/uc?export=download&id=%s'
 
 SCRIPTS = [
     'safety.js', 'xlsx.js', 'import-data.js', 'photo-store.js', 'core.js', 'api.js', 'selfcheck.js', 'day-copy.js', 'night-backup.js', 'ui.js',
     'pages-auth.js', 'pages-dashboard.js', 'pages-cash.js',
     'pages-products.js', 'pages-stock.js', 'pages-points.js', 'pages-time.js',
     'pages-analytics.js', 'manual-sale.js', 'pages-changes.js', 'server-audit.js',
-    'pages-settings.js', 'pages-check.js', 'main.js'
+    'pages-settings.js', 'pages-check.js', 'update.js', 'main.js'
 ]
+
+
+def release_links():
+    """Ссылки на готовые файлы и текст «что нового» — по версиям.
+    Файл лежит в корне app/ и на сайт не публикуется."""
+    try:
+        with open(LINKS, encoding='utf-8') as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def write_manifest():
+    """version.json — какая версия актуальна и откуда её взять.
+    Это единственное, что читают старые копии приложения, чтобы узнать
+    о новой версии. Кладём его рядом с приложением (в корень сайта)."""
+    links = release_links()
+    drive = (links.get('apk') or {}).get(VERSION)
+    if drive and not str(drive).startswith('http'):
+        # в файле храним только id файла на Google Диске — адрес собираем здесь
+        drive = DRIVE_DOWNLOAD % str(drive)
+    apk = drive or (APK_FALLBACK % VERSION)
+    manifest = {
+        'app': 'pos-kontrol',
+        'version': VERSION,
+        'releasedAt': datetime.date.today().isoformat(),
+        'forced': True,
+        'graceSec': 180,
+        'notes': (links.get('notes') or {}).get(VERSION, ''),
+        'apk': apk,
+        'apkSource': 'drive' if drive else 'github',
+        'page': 'https://pos-kontrol.vercel.app/'
+    }
+    text = json.dumps(manifest, ensure_ascii=False, indent=2) + '\n'
+    with open(os.path.join(WEB, 'version.json'), 'w', encoding='utf-8') as f:
+        f.write(text)
+    print('version.json: %s (APK: %s)' % (VERSION, manifest['apkSource']))
 
 
 def with_version(name, text):
@@ -123,6 +171,7 @@ def sync_desktop():
 
 if __name__ == '__main__':
     build_web()
+    write_manifest()
     build_single()
     sync_ios()
     sync_desktop()

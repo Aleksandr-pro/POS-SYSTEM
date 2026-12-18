@@ -1,5 +1,5 @@
 /* POS Контроль — service worker: офлайн-кеш оболочки приложения (в т.ч. для iOS) */
-var CACHE_NAME = 'pos-kontrol-v3.6.45';
+var CACHE_NAME = 'pos-kontrol-v3.6.46';
 var ASSETS = [
   './',
   './index.html',
@@ -28,6 +28,7 @@ var ASSETS = [
   './pages-settings.js',
   './pages-check.js',
   './main.js',
+  './update.js',
   './sw.js',
   './manifest.json',
   './icons/icon-192.png',
@@ -71,6 +72,17 @@ self.addEventListener('fetch', function (event) {
   var url;
   try { url = new URL(request.url); } catch (e) { return; }
   if (url.origin !== self.location.origin) return;
+
+  // version.json — только из сети: по нему приложение узнаёт о новой версии,
+  // и устаревшая копия из кеша здесь опаснее, чем «нет ответа»
+  if (/\/version\.json$/.test(url.pathname)) {
+    event.respondWith(
+      fetch(request, { cache: 'no-store' }).catch(function () {
+        return new Response('', { status: 503, statusText: 'Offline' });
+      })
+    );
+    return;
+  }
 
   // переходы по приложению: сначала сеть, при обрыве — кеш (важно, чтобы обновления приходили)
   if (request.mode === 'navigate') {
