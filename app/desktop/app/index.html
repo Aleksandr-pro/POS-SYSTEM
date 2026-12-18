@@ -9013,6 +9013,10 @@ if (typeof module !== 'undefined' && module.exports) {
   /* ---------- синхронизация ---------- */
 
   var DEFAULT_PULL_EVERY = 2 * 60 * 60 * 1000;   // 2 часа
+  // Сервер отдаёт данные порциями по 200 строк. Догон идёт в несколько
+  // страниц подряд, но с ограничением: одно нажатие или один автопроход
+  // не должны читать базу бесконечно. 10 страниц = 2000 строк за проход.
+  var MAX_PULL_PAGES = 10;
   var CATALOG_EVERY = 10 * 60 * 1000;            // справочники проверяем часто, но дёшево
   var PUSH_EVERY = 5 * 60 * 1000;                // своё отправляем часто: это записи, не чтения
   // Тариф Workers Paid: месячные лимиты D1 вместо суточных Free. Пороги нужны
@@ -9159,10 +9163,16 @@ if (typeof module !== 'undefined' && module.exports) {
         }
       }
 
+      // Сколько просим: полный снимок с начала или продолжение с курсора
+      var sinceSent = options.full ? 0 : (cfg.lastSync || 0);
+      // Сколько страниц ещё можно догнать за этот проход (см. MAX_PULL_PAGES)
+      var pagesLeft = Number(options.pagesLeft);
+      if (!isFinite(pagesLeft) || pagesLeft <= 0) pagesLeft = MAX_PULL_PAGES;
+
       var payload = {
         // full: полный снимок с начала — так догоняем всё, что писали другие
         // устройства, даже если их отметки времени нас опередили
-        since: options.full ? 0 : (cfg.lastSync || 0),
+        since: sinceSent,
         changes: changes,
         deletions: deletions,
         deviceId: cfg.deviceId,
@@ -9243,7 +9253,25 @@ if (typeof module !== 'undefined' && module.exports) {
       }
       window.dispatchEvent(new CustomEvent('pos:sync', { detail: summary }));
 
-      if (result.hasMore) setTimeout(function () { syncNow({ silent: true }); }, 400);
+      // Сервер отдаёт данные порциями (PULL_LIMIT строк). После ответа «есть ещё»
+      // нужно просить СЛЕДУЮЩУЮ порцию данных, а не «только отправку»: иначе
+      // догон обрывается на первой странице, и всё остальное приезжает лишь
+      // по одной порции за проход (то есть часами и сутками).
+      if (result.hasMore && !pushOnly) {
+        var nextSince = Number(result.cursor) || 0;
+        var pageMoved = nextSince > Number(sinceSent || 0);
+        if (pageMoved && pagesLeft > 1) {
+          // force не передаём намеренно: предохранитель дневного бюджета должен
+          // останавливать и догон, иначе одна вкладка вычитает базу в цикле
+          setTimeout(function () {
+            syncNow({ silent: true, pull: true, only: options.only, pagesLeft: pagesLeft - 1 });
+          }, 400);
+        } else {
+          // предел страниц за проход или курсор не сдвинулся: остаток заберём
+          // следующим проходом и честно покажем «на сервере есть новое»
+          serverHasNew.data = true;
+        }
+      }
       if (trimmed) setTimeout(function () { syncNow({ silent: true }); }, 1200);
       return summary;
     } catch (err) {
@@ -9295,11 +9323,15 @@ if (typeof module !== 'undefined' && module.exports) {
   function startAutoSync() {
     if (autoTimer) clearInterval(autoTimer);
 
-    // при запуске всегда берём полный снимок: телефон, компьютер и сайт
-    // должны показывать одно и то же, даже если долго не открывались
+    // При запуске догоняем всё, что накопилось: телефон, компьютер и сайт
+    // должны показывать одно и то же. Полный снимок с нуля — только когда
+    // локальная база пустая (новое устройство, переустановка). Иначе идём
+    // по курсору: это одна-две порции вместо чтения всей базы заново.
     if (isServerConfigured() && isOnline()) {
       lastFullPull = Date.now();
-      syncNow({ silent: true, full: true });
+      var startCfg = serverConfig();
+      var emptyBase = !((DB.sales || []).length || (DB.products || []).length || (DB.points || []).length);
+      syncNow({ silent: true, pull: true, full: emptyBase || !startCfg.lastSync });
     }
 
     // Опрос подстраивается под сеть и активность. Каждый такой опрос — это
@@ -9985,7 +10017,9 @@ if (typeof module !== 'undefined' && module.exports) {
         // нет входа на сервер или сеть легла — идём обычным путём, он аккуратнее сообщит причину
       }
     }
-    return syncNow({ silent: options.silent !== false, full: true });
+    // База не пустая: не читаем её заново с нуля — догоняем по курсору
+    // (полный снимок выше нужен только новому устройству)
+    return syncNow({ silent: options.silent !== false, pull: true });
   }
 
   /**
@@ -15698,9 +15732,12 @@ window.addEventListener('pos:storage-error', function () {
         var btn = this;
         btn.disabled = true;
         var api = window.POS_API;
-        if (api) await api.syncNow({ silent: true, manual: true });
+        var res = api ? await api.syncNow({ silent: true, manual: true, pull: true }) : null;
         btn.disabled = false;
-        toast('Данные обновлены с сервера', 'success', 3000);
+        if (res && res.error) toast(res.error, 'error', 5000);
+        else if (res && res.pulled) toast('Получено с сервера записей: ' + res.pulled, 'success', 3000);
+        else if (res && res.hasMore) toast('На сервере есть ещё записи — нажмите ещё раз', 'warn', 5000);
+        else toast('Новых записей на сервере нет', 'info', 3000);
         render();
         onChanged();
       });
@@ -15712,7 +15749,7 @@ window.addEventListener('pos:storage-error', function () {
         var api = window.POS_API;
         if (api) {
           auditFixBtn.disabled = true;
-          await api.syncNow({ silent: true, manual: true });
+          await api.syncNow({ silent: true, manual: true, pull: true });
           auditFixBtn.disabled = false;
         }
         confirmDialog({
@@ -20660,8 +20697,12 @@ window.addEventListener('pos:storage-error', function () {
         setButtonBusy(pullBtn, true, 'Обновляем…');
         api.syncNow({ silent: false, full: true, pull: true, force: true, manual: true }).then(function (res) {
           setButtonBusy(pullBtn, false);
+          // Говорим по факту, сколько записей реально пришло: раньше кнопка
+          // писала «Данные обновлены», даже когда не приносила ни одной записи.
           if (res && res.error) toast(res.error, 'error', 5000);
-          else toast('Данные обновлены', 'success');
+          else if (res && res.pulled) toast('Получено с сервера записей: ' + res.pulled, 'success', 5000);
+          else if (res && res.hasMore) toast('На сервере есть ещё записи — нажмите ещё раз', 'warn', 5000);
+          else toast('Новых записей на сервере нет — всё уже на устройстве', 'info', 5000);
           rebuild();
         }).catch(function () { setButtonBusy(pullBtn, false); rebuild(); });
       });
@@ -21481,13 +21522,23 @@ window.addEventListener('pos:storage-error', function () {
       window.POS_API.startAutoSync();
       window.addEventListener('pos:sync', function () {
         refreshCloudPill();
-        // открытые формы не трогаем — обновляем только индикатор
+        // Пришли чужие записи — открытый список должен их показать сразу.
+        // Раньше обновлялась только «Панель», а «Аналитика», «Изменения» и
+        // «Склад» показывали вчерашнюю картину до переключения раздела.
+        // Формы и модальные окна не трогаем: там человек печатает.
+        var SAFE_RERENDER = { dashboard: 1, analytics: 1, changes: 1, stock: 1 };
         var page = document.getElementById('pageRoot');
-        if (page && activePage === 'dashboard' && !document.querySelector('.modal-overlay')) {
-          var focused = document.activeElement;
-          var editing = focused && /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName);
-          if (!editing) renderPageOnly();
-        }
+        if (!page || !activePage || !SAFE_RERENDER[activePage]) return;
+        if (document.querySelector('.modal-overlay')) return;
+        var focused = document.activeElement;
+        if (focused && /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName)) return;
+        var scroller = document.scrollingElement || document.documentElement;
+        var pageTop = scroller ? scroller.scrollTop : 0;
+        var innerTop = page.scrollTop || 0;
+        renderPageOnly();
+        // не дёргаем экран: возвращаем человека туда, где он читал
+        if (scroller) scroller.scrollTop = pageTop;
+        if (typeof page.scrollTop === 'number') page.scrollTop = innerTop;
       });
       window.addEventListener('pos:sync-error', function () { refreshCloudPill(); });
 

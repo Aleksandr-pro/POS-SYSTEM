@@ -858,6 +858,10 @@
   /* ---------- синхронизация ---------- */
 
   var DEFAULT_PULL_EVERY = 2 * 60 * 60 * 1000;   // 2 часа
+  // Сервер отдаёт данные порциями по 200 строк. Догон идёт в несколько
+  // страниц подряд, но с ограничением: одно нажатие или один автопроход
+  // не должны читать базу бесконечно. 10 страниц = 2000 строк за проход.
+  var MAX_PULL_PAGES = 10;
   var CATALOG_EVERY = 10 * 60 * 1000;            // справочники проверяем часто, но дёшево
   var PUSH_EVERY = 5 * 60 * 1000;                // своё отправляем часто: это записи, не чтения
   // Тариф Workers Paid: месячные лимиты D1 вместо суточных Free. Пороги нужны
@@ -1004,10 +1008,16 @@
         }
       }
 
+      // Сколько просим: полный снимок с начала или продолжение с курсора
+      var sinceSent = options.full ? 0 : (cfg.lastSync || 0);
+      // Сколько страниц ещё можно догнать за этот проход (см. MAX_PULL_PAGES)
+      var pagesLeft = Number(options.pagesLeft);
+      if (!isFinite(pagesLeft) || pagesLeft <= 0) pagesLeft = MAX_PULL_PAGES;
+
       var payload = {
         // full: полный снимок с начала — так догоняем всё, что писали другие
         // устройства, даже если их отметки времени нас опередили
-        since: options.full ? 0 : (cfg.lastSync || 0),
+        since: sinceSent,
         changes: changes,
         deletions: deletions,
         deviceId: cfg.deviceId,
@@ -1088,7 +1098,25 @@
       }
       window.dispatchEvent(new CustomEvent('pos:sync', { detail: summary }));
 
-      if (result.hasMore) setTimeout(function () { syncNow({ silent: true }); }, 400);
+      // Сервер отдаёт данные порциями (PULL_LIMIT строк). После ответа «есть ещё»
+      // нужно просить СЛЕДУЮЩУЮ порцию данных, а не «только отправку»: иначе
+      // догон обрывается на первой странице, и всё остальное приезжает лишь
+      // по одной порции за проход (то есть часами и сутками).
+      if (result.hasMore && !pushOnly) {
+        var nextSince = Number(result.cursor) || 0;
+        var pageMoved = nextSince > Number(sinceSent || 0);
+        if (pageMoved && pagesLeft > 1) {
+          // force не передаём намеренно: предохранитель дневного бюджета должен
+          // останавливать и догон, иначе одна вкладка вычитает базу в цикле
+          setTimeout(function () {
+            syncNow({ silent: true, pull: true, only: options.only, pagesLeft: pagesLeft - 1 });
+          }, 400);
+        } else {
+          // предел страниц за проход или курсор не сдвинулся: остаток заберём
+          // следующим проходом и честно покажем «на сервере есть новое»
+          serverHasNew.data = true;
+        }
+      }
       if (trimmed) setTimeout(function () { syncNow({ silent: true }); }, 1200);
       return summary;
     } catch (err) {
@@ -1140,11 +1168,15 @@
   function startAutoSync() {
     if (autoTimer) clearInterval(autoTimer);
 
-    // при запуске всегда берём полный снимок: телефон, компьютер и сайт
-    // должны показывать одно и то же, даже если долго не открывались
+    // При запуске догоняем всё, что накопилось: телефон, компьютер и сайт
+    // должны показывать одно и то же. Полный снимок с нуля — только когда
+    // локальная база пустая (новое устройство, переустановка). Иначе идём
+    // по курсору: это одна-две порции вместо чтения всей базы заново.
     if (isServerConfigured() && isOnline()) {
       lastFullPull = Date.now();
-      syncNow({ silent: true, full: true });
+      var startCfg = serverConfig();
+      var emptyBase = !((DB.sales || []).length || (DB.products || []).length || (DB.points || []).length);
+      syncNow({ silent: true, pull: true, full: emptyBase || !startCfg.lastSync });
     }
 
     // Опрос подстраивается под сеть и активность. Каждый такой опрос — это
@@ -1830,7 +1862,9 @@
         // нет входа на сервер или сеть легла — идём обычным путём, он аккуратнее сообщит причину
       }
     }
-    return syncNow({ silent: options.silent !== false, full: true });
+    // База не пустая: не читаем её заново с нуля — догоняем по курсору
+    // (полный снимок выше нужен только новому устройству)
+    return syncNow({ silent: options.silent !== false, pull: true });
   }
 
   /**

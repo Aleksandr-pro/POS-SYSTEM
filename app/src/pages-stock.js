@@ -776,9 +776,12 @@
         var btn = this;
         btn.disabled = true;
         var api = window.POS_API;
-        if (api) await api.syncNow({ silent: true, manual: true });
+        var res = api ? await api.syncNow({ silent: true, manual: true, pull: true }) : null;
         btn.disabled = false;
-        toast('Данные обновлены с сервера', 'success', 3000);
+        if (res && res.error) toast(res.error, 'error', 5000);
+        else if (res && res.pulled) toast('Получено с сервера записей: ' + res.pulled, 'success', 3000);
+        else if (res && res.hasMore) toast('На сервере есть ещё записи — нажмите ещё раз', 'warn', 5000);
+        else toast('Новых записей на сервере нет', 'info', 3000);
         render();
         onChanged();
       });
@@ -790,7 +793,7 @@
         var api = window.POS_API;
         if (api) {
           auditFixBtn.disabled = true;
-          await api.syncNow({ silent: true, manual: true });
+          await api.syncNow({ silent: true, manual: true, pull: true });
           auditFixBtn.disabled = false;
         }
         confirmDialog({
