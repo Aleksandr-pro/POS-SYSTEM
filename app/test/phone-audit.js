@@ -5,7 +5,7 @@
  *
  * Что проверяется: установка на телефон (viewport, manifest, офлайн-кэш), экран входа,
  * гейт «приход → сверка склада → касса», продажа, точные суммы, изоляция точек,
- * 12 разделов админа, блоки «Проверки», телефонные детали (inputmode, safe-area, фото).
+ * 10 разделов админа, блоки «Проверки», телефонные детали (inputmode, safe-area, фото).
  *
  * Запуск:
  *   cd app && python3 build.py
@@ -234,7 +234,7 @@ const noImpl = list => list.filter(e => !/Not implemented/i.test(e));
   add('без точки приложение не падает', noImpl(nop.errors).length === 0, noImpl(nop.errors).slice(0, 2).join(' | '));
 
   /* ---------- 6. Админ ---------- */
-  console.log('[6/7] Телефон админа: 12 разделов и «Проверка»');
+  console.log('[6/7] Телефон админа: 10 разделов и «Проверка»');
   const admin = await boot(makeDB('admin'));
   const allPages = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'changes', 'check', 'settings'];
   const bad = [], empty = [];
