@@ -23,19 +23,28 @@
    на старое»: если тест падал и раньше, нужен лог до правки, иначе это новая поломка.
 6. Ревью по двум осям: `code-review.md`. Правки — отдельными коммитами.
 
-## 2. Версия (шесть мест, иначе сборка уедет со старой версией)
+## 2. Версия (5 файлов; в `src/` версию не пишем)
 
 | Файл | Что менять |
 |---|---|
-| `app/src/core.js` | `APP_CONFIG.version` |
-| `app/ios-build/core.js` | то же значение (копия для хостинга) |
-| `app/src/sw.js` | версия кэша service worker |
+| `app/build.py` | `VERSION` — главный источник, подставляется в `core.js` и `sw.js` при сборке |
 | `app/package.json` | `"version"` |
 | `app/desktop/package.json` | `"version"` |
-| `app/android-build/build_apk.sh` | `VERSION_CODE` +1 (только вверх) |
+| `app/android-build/build_apk.sh` | `VERSION_CODE` +1 (только вверх) и `VERSION_NAME` |
 | `.github/workflows/build-apps.yml` | `default` версии |
 
-Проверка: `grep -rn "3\.6\.4X" app/src/core.js app/ios-build/core.js app/src/sw.js app/package.json app/desktop/package.json`.
+`app/src/core.js` и `app/src/sw.js` намеренно хранят старое значение: сборка перезаписывает его.
+Поэтому проверять надо **результат**, а не исходники:
+
+```bash
+cd app && python3 build.py
+grep -o "version: '[^']*'" dist/index.html | head -1          # ожидаем новую версию
+grep -o "pos-kontrol-v[0-9.]*" ios-build/sw.js | head -1     # ожидаем новую версию
+unzip -p /tmp/POS-Kontrol-X.apk assets/www/core.js | grep -o "3\.6\.[0-9]*" | head -1
+```
+
+Расхождение версий в `src/` и в сборке — **не баг**, но расхождение `dist` / `ios-build` / APK —
+баг сборки.
 
 ## 3. Журнал
 

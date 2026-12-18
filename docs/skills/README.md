@@ -63,7 +63,7 @@ Claude Code / Codex с субагентами и TypeScript-примеры, у �
 | Группа | Навыки | Решение |
 |---|---|---|
 | PR и triage | `pr`, `triage`, `retro`, `handoff`, `claude-handoff` | Идеи учтены в `release.md` (описание PR, разбор после релиза). Отдельные файлы не нужны. |
-| Защита git | `git-guardrails-claude-code` | **кандидат №1 на следующее внедрение**: после инцидента с `push -f` правила «опасных git-команд» стоит зафиксировать в `AGENTS.md` §4 (не читал — прочитать перед внедрением). |
+| Защита git | `git-guardrails-claude-code` | **внедрено** (читал): адаптировано под наш workflow. Оригинал блокирует любой `git push` — нам это ломает работу, поэтому блокируются только разрушительные варианты (force push, push в `main`, `reset --hard`, `clean -fd`, `branch -D`). Хук: `.claude/hooks/block-dangerous-git.sh`, правила: `AGENTS.md` §4a. |
 | Подготовка работы | `to-spec`, `to-tickets`, `research`, `wayfinder`, `wizard`, `software-factory`, `loop-me`, `perfect-docs` | Отложены: тяжеловесный процесс под команду с трекером. Пригодится `to-spec`, если начнём вести задачи в Linear. |
 | Спор/уточнение | `grill-me`, `grill-with-docs`, `grilling`, `ask-matt`, `wait-what`, `to-questionnaire`, `ea` | Отклонены: приёмы интервьюирования; наш формат — короткий вопрос с вариантами. |
 | Тексты | `writing-beats`, `writing-fragments`, `writing-shape`, `writing-for-agents`, `teach` | `writing-for-agents` — полезно для этих же файлов (короткие инструкции для моделей). Остальное — про художественный текст. |
