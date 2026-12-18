@@ -3403,7 +3403,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.46',
+  version: '3.6.47',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -6274,6 +6274,29 @@ function salesBetween(from, to, opts) {
     if (s.cancelled && !opts.includeCancelled) return false;
     return true;
   });
+}
+
+/**
+ * Условия выборки продаж для того, кто смотрит.
+ *
+ * Продавец видит в кассе и на складе ТОЛЬКО свои чеки: чужие продажи на его
+ * точке — не его дело. Владелец и разработчик видят всё по точке.
+ * Дополнительные условия (includeCancelled и т.п.) передаются через extra.
+ *
+ * Данные при этом не фильтруются: на устройстве остаются все продажи точки —
+ * иначе поехали бы остатки и сверка склада.
+ */
+function salesScopeOpts(user, pointId, extra) {
+  var opts = {};
+  if (pointId) opts.pointId = pointId;
+  if (user && user.role === 'seller' && user.id) opts.userId = user.id;
+  if (extra) Object.keys(extra).forEach(function (k) { opts[k] = extra[k]; });
+  return opts;
+}
+
+/** Показывать ли только свои продажи (для подписей в интерфейсе). */
+function seesOnlyOwnSales(user) {
+  return !!user && user.role === 'seller';
 }
 
 function expensesBetween(from, to, opts) {
@@ -13656,7 +13679,8 @@ window.addEventListener('pos:storage-error', function () {
   /* ---------- Допуск продавца к кассе: ночь → приход → сверка склада ---------- */
   function bindShiftStrip(root, ctx, user, pointId) {
     var arrive = root.querySelector('#shiftArrive');
-    if (arrive) arrive.addEventListener('click', function () { window.posMarkArrival(user, ctx, arrive); });
+    // точка уходит в отметку: админ должен видеть, куда именно пришёл продавец
+    if (arrive) arrive.addEventListener('click', function () { window.posMarkArrival(user, ctx, arrive, pointId); });
     var leave = root.querySelector('#shiftLeave');
     if (leave) leave.addEventListener('click', function () { window.posMarkLeave(user, ctx, leave); });
     var check = root.querySelector('#shiftCheck');
@@ -13671,7 +13695,8 @@ window.addEventListener('pos:storage-error', function () {
     return '<div class="card shift-strip">' +
       '<div class="shift-item">' +
         '<span class="shift-lbl">' + icon('arrive', 14) + ' Приход</span>' +
-        '<span class="shift-val">' + (entry && entry.arriveAt ? fmtTime(entry.arriveAt) : 'не отмечен') + '</span>' +
+        '<span class="shift-val">' + (entry && entry.arriveAt ? fmtTime(entry.arriveAt) : 'не отмечен') +
+          (entry && entry.arriveAt && entry.pointId ? ' · ' + esc(pointName(entry.pointId, 'Точка удалена')) : '') + '</span>' +
         (entry && entry.arriveAt
           ? '<button type="button" class="btn btn-sm btn-secondary" id="shiftLeave">Уход</button>'
           : '<button type="button" class="btn btn-sm btn-primary" id="shiftArrive">Я на месте</button>') +
@@ -13723,7 +13748,7 @@ window.addEventListener('pos:storage-error', function () {
         '</div>' +
       '</div>';
       var gateArrive = root.querySelector('#gateArrive');
-      gateArrive.addEventListener('click', function () { window.posMarkArrival(user, ctx, gateArrive); });
+      gateArrive.addEventListener('click', function () { window.posMarkArrival(user, ctx, gateArrive, pointId); });
       return;
     }
 
@@ -13799,10 +13824,12 @@ window.addEventListener('pos:storage-error', function () {
       });
 
       var todayStart = startOfDay(new Date());
-      var todaySales = salesBetween(todayStart, Date.now(), { pointId: pointId }).sort(function (a, b) { return b.createdAt - a.createdAt; });
+      // продавец видит только свои чеки, владелец — все по точке
+      var todaySalesOpts = salesScopeOpts(user, pointId);
+      var todaySales = salesBetween(todayStart, Date.now(), todaySalesOpts).sort(function (a, b) { return b.createdAt - a.createdAt; });
       var todayExpenses = expensesBetween(todayStart, Date.now(), { pointId: pointId }).sort(function (a, b) { return b.createdAt - a.createdAt; });
       var todayTotal = todaySales.reduce(function (s, x) { return s + x.total; }, 0);
-      var todayStats = summarize(todayStart, Date.now(), { pointId: pointId });
+      var todayStats = summarize(todayStart, Date.now(), todaySalesOpts);
       var todayExpenseTotal = todayExpenses.reduce(function (s, x) { return s + x.amount; }, 0);
 
       root.innerHTML =
@@ -13844,7 +13871,7 @@ window.addEventListener('pos:storage-error', function () {
 
           '<div class="section-gap cash-cols">' +
             '<div class="card" style="min-width:0">' +
-              '<div class="card-head"><div><h3>Продажи за сегодня</h3><div class="sub">' + todaySales.length + ' ' + plural(todaySales.length, 'продажа', 'продажи', 'продаж') + ' на ' + fmtMoney(todayTotal) + '</div></div>' +
+              '<div class="card-head"><div><h3>' + (isSeller ? 'Мои продажи за сегодня' : 'Продажи за сегодня') + '</h3><div class="sub">' + todaySales.length + ' ' + plural(todaySales.length, 'продажа', 'продажи', 'продаж') + ' на ' + fmtMoney(todayTotal) + (isSeller ? ' · чужие чеки не показываются' : '') + '</div></div>' +
                 badge('Касса', 'badge-cash', true) +
               '</div>' +
               '<div class="card-body" style="padding-top:10px" id="todaySalesBox"></div>' +
@@ -14318,9 +14345,9 @@ window.addEventListener('pos:storage-error', function () {
       /* ---------- списки за сегодня ---------- */
       function renderTodaySales() {
         var box = root.querySelector('#todaySalesBox');
-        var list = salesBetween(startOfDay(new Date()), Date.now(), { pointId: pointId, includeCancelled: true }).sort(function (a, b) { return b.createdAt - a.createdAt; });
+        var list = salesBetween(startOfDay(new Date()), Date.now(), salesScopeOpts(user, pointId, { includeCancelled: true })).sort(function (a, b) { return b.createdAt - a.createdAt; });
         if (!list.length) {
-          box.innerHTML = '<div class="muted small" style="padding:8px 0 12px">Сегодня ещё не было продаж</div>';
+          box.innerHTML = '<div class="muted small" style="padding:8px 0 12px">' + (seesOnlyOwnSales(user) ? 'Сегодня у вас ещё не было продаж' : 'Сегодня ещё не было продаж') + '</div>';
           return;
         }
         box.innerHTML = '<div class="table-wrap"><table class="tbl"><thead><tr><th>Время</th><th>Продавец</th><th>Состав</th><th>Оплата</th><th class="text-right">Сумма</th><th></th></tr></thead><tbody>' +
@@ -14425,7 +14452,7 @@ window.addEventListener('pos:storage-error', function () {
 
       /* ---------- экспорт ---------- */
       function exportCash() {
-        var list = salesBetween(startOfDay(new Date()), Date.now(), { pointId: pointId }).sort(function (a, b) { return b.createdAt - a.createdAt; });
+        var list = salesBetween(startOfDay(new Date()), Date.now(), salesScopeOpts(user, pointId)).sort(function (a, b) { return b.createdAt - a.createdAt; });
         var exp = expensesBetween(startOfDay(new Date()), Date.now(), { pointId: pointId }).sort(function (a, b) { return b.createdAt - a.createdAt; });
         var revenue = list.reduce(function (s, x) { return s + x.total; }, 0);
         var expensesSum = exp.reduce(function (s, x) { return s + x.amount; }, 0);
@@ -15545,7 +15572,12 @@ window.addEventListener('pos:storage-error', function () {
       var pointSalesUnits = pointSales.reduce(function (sum, x) {
         return sum + (x.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
       }, 0);
-      var salesRows = pointSales.map(function (x) {
+      // Продавцу в списке чеков — только свои. Остатки, «продано» и сверка
+      // склада считаются по всей точке: это склад, а не чужие деньги.
+      var visibleSales = seesOnlyOwnSales(user)
+        ? pointSales.filter(function (x) { return x.userId === user.id; })
+        : pointSales;
+      var salesRows = visibleSales.map(function (x) {
         var units = (x.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
         var itemsText = (x.items || []).map(function (it) { return (it.name || (getProduct(it.productId) || {}).name || 'Товар') + ' ×' + Math.abs(Number(it.qty) || 0); }).join(', ');
         return '<tr>' +
@@ -15562,9 +15594,13 @@ window.addEventListener('pos:storage-error', function () {
       var salesCard =
         '<div class="card" style="margin-bottom:16px">' +
           '<div class="card-head" style="padding-bottom:10px">' +
-            '<div><h3 style="display:flex;align-items:center;gap:8px">' + icon('cash', 17) + ' Продажи на точке' + (pointId ? ' · ' + esc(pointName(pointId)) : '') + '</h3>' +
-              '<div class="sub">' + esc(salesLabel) + ' · продано: <b>' + fmtNumber(pointSalesTotal) + ' ' + APP_CONFIG.currency + '</b> · ' +
-                fmtNumber(pointSalesUnits) + ' шт · чеков: ' + pointSales.length + '</div></div>' +
+            '<div><h3 style="display:flex;align-items:center;gap:8px">' + icon('cash', 17) +
+              (seesOnlyOwnSales(user) ? ' Мои продажи' : ' Продажи на точке') + (pointId ? ' · ' + esc(pointName(pointId)) : '') + '</h3>' +
+              '<div class="sub">' + esc(salesLabel) + ' · ' +
+                (seesOnlyOwnSales(user)
+                  ? 'ваших чеков: <b>' + fmtNumber(visibleSales.length) + '</b> на ' + fmtMoney(visibleSales.reduce(function (sum, x) { return sum + (Number(x.total) || 0); }, 0))
+                  : 'продано: <b>' + fmtNumber(pointSalesTotal) + ' ' + APP_CONFIG.currency + '</b> · ' +
+                    fmtNumber(pointSalesUnits) + ' шт · чеков: ' + pointSales.length) + '</div></div>' +
             '<div class="flex gap-8 wrap">' +
               '<select class="select" id="stockSalesPeriod" style="width:auto;height:36px">' +
                 '<option value="day"' + (salesPeriod === 'day' ? ' selected' : '') + '>День</option>' +
@@ -15587,11 +15623,13 @@ window.addEventListener('pos:storage-error', function () {
                 : '') +
             '</div>' +
           '</div>' +
-          (pointSales.length
+          (visibleSales.length
             ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Время</th><th>Продавец</th><th>Товары</th><th>Оплата</th><th class="text-right">Сумма</th><th></th></tr></thead><tbody>' +
               salesRows + '</tbody></table></div>' +
               ''
-            : '<div class="card-body"><div class="hint">За выбранный период продаж на этой точке нет.</div></div>') +
+            : '<div class="card-body"><div class="hint">' + (seesOnlyOwnSales(user)
+                ? 'За выбранный период ваших продаж нет.'
+                : 'За выбранный период продаж на этой точке нет.') + '</div></div>') +
         '</div>';
 
       // ---- финансы точки за тот же период, что и продажи ----
@@ -17071,7 +17109,14 @@ window.addEventListener('pos:storage-error', function () {
     if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
   }
 
-  async function markArrival(user, ctx, btn) {
+  /**
+   * Отметка прихода. Точка берётся та, на которой сотрудник сейчас работает
+   * (в кассе — выбранная точка, в разделе «Время» — активная), и записывается
+   * в отметку. Иначе у продавца с несколькими точками админ не поймёт,
+   * куда именно он пришёл.
+   */
+  async function markArrival(user, ctx, btn, pointIdArg) {
+    var workPointId = pointIdArg || activePointId(user) || null;
     var existing = timeEntryFor(user.id);
     setButtonBusy(btn, true, 'Определяем геопозицию…');
     var geo = null;
@@ -17096,6 +17141,7 @@ window.addEventListener('pos:storage-error', function () {
         date: dayKey(new Date()),
         arriveAt: Date.now(),
         arriveGeo: geo,
+        pointId: workPointId,
         leaveAt: null,
         leaveGeo: null,
         updatedAt: Date.now()
@@ -17104,13 +17150,16 @@ window.addEventListener('pos:storage-error', function () {
     } else {
       entry.arriveAt = Date.now();
       entry.arriveGeo = geo;
+      entry.pointId = workPointId;
       entry.leaveAt = null;
       entry.leaveGeo = null;
       entry.updatedAt = Date.now();
     }
     saveDB();
     setButtonBusy(btn, false);
-    toast('Приход отмечен в ' + fmtTime(entry.arriveAt) + (geo ? ' · геометка сохранена' : ' · без геометки'), 'success', 4200);
+    toast('Приход отмечен в ' + fmtTime(entry.arriveAt) +
+      (entry.pointId ? ' · ' + pointName(entry.pointId, 'Точка') : '') +
+      (geo ? ' · геометка сохранена' : ' · без геометки'), 'success', 4200);
     ctx.rerender();
   }
 
@@ -17194,6 +17243,31 @@ window.addEventListener('pos:storage-error', function () {
     });
   }
 
+  /**
+   * Колонка «Точка» в табеле.
+   *
+   * Главное — точка, на которой сотрудник ОТМЕТИЛСЯ (entry.pointId).
+   * У продавца с несколькими точками именно она отвечает на вопрос
+   * «где он сегодня работал». Старые отметки (до 3.6.47) точки не знают —
+   * для них показываем назначенные точки и честную пометку.
+   */
+  function pointCellHtml(u, entry) {
+    var assigned = userPointIds(u);
+    var assignedNames = assigned.map(function (id) { return pointName(id, 'Удалена'); });
+    if (entry && entry.pointId) {
+      var name = pointName(entry.pointId, 'Точка удалена');
+      return '<span class="small semibold">' + esc(name) + '</span>' +
+        (assignedNames.length > 1
+          ? '<div class="cell-sub">отметка прихода · из ' + assignedNames.length + ' точек</div>'
+          : '');
+    }
+    if (!assignedNames.length) return '<span class="muted">—</span>';
+    return '<span class="small">' + assignedNames.map(esc).join(' · ') + '</span>' +
+      (assignedNames.length > 1 && entry && entry.arriveAt
+        ? '<div class="cell-sub" style="color:#b54708">точка отметки не записана</div>'
+        : '');
+  }
+
   PAGES.time = {
     cleanup: stopClock,
     render: function (root, ctx) {
@@ -17230,6 +17304,7 @@ window.addEventListener('pos:storage-error', function () {
               '<div class="clock" id="liveClock">' + fmtTime(Date.now()) + '</div>' +
               '<div class="status"><span class="' + (status.key === 'working' ? 'status-dot' : 'status-dot off') + '"></span>' + status.label +
                 (entry && entry.arriveAt ? ' · с ' + fmtTime(entry.arriveAt) : '') +
+                (entry && entry.pointId ? ' · ' + esc(pointName(entry.pointId, 'Точка удалена')) : '') +
                 (worked ? ' · ' + fmtDuration(worked) : '') +
               '</div>' +
               '<div class="time-actions">' +
@@ -17253,6 +17328,8 @@ window.addEventListener('pos:storage-error', function () {
                     '<div class="kpi-mini"><div class="l">Уход</div><div class="v">' + (entry && entry.leaveAt ? fmtTime(entry.leaveAt) : '—') + '</div></div>' +
                   '</div>' +
                   '<div class="kpi-mini" style="margin-top:10px"><div class="l">Отработано</div><div class="v">' + (worked ? fmtDuration(worked) : '—') + '</div></div>' +
+                  '<div class="kpi-mini" style="margin-top:10px"><div class="l">Точка отметки</div><div class="v" style="font-size:15px">' +
+                    (entry && entry.pointId ? esc(pointName(entry.pointId, 'Точка удалена')) : '<span class="muted" style="font-size:13px">не записана</span>') + '</div></div>' +
                   '<div class="divider"></div>' +
                   '<div class="small muted" style="line-height:1.6">За 7 дней: <b style="color:var(--ink)">' + fmtDuration(weekTotal) + '</b> · закрытых смен: <b style="color:var(--ink)">' + completedDays + '</b></div>' +
                 '</div>' +
@@ -17265,7 +17342,8 @@ window.addEventListener('pos:storage-error', function () {
                     var dur = h.entry && h.entry.arriveAt ? ((h.entry.leaveAt || Date.now()) - h.entry.arriveAt) : 0;
                     return '<div class="time-day-row" style="grid-template-columns:1fr auto auto">' +
                       '<div><div class="semibold" style="font-size:13px">' + (h === historyDays[0] ? 'Сегодня, ' : '') + fmtDateShort(h.date) + '</div>' +
-                        '<div class="tiny muted">' + WEEKDAYS_RU[h.date.getDay()] + '</div></div>' +
+                        '<div class="tiny muted">' + WEEKDAYS_RU[h.date.getDay()] +
+                          (h.entry && h.entry.pointId ? ' · ' + esc(pointName(h.entry.pointId, 'Точка удалена')) : '') + '</div></div>' +
                       '<div class="io"><b>' + (h.entry && h.entry.arriveAt ? fmtTime(h.entry.arriveAt) : '—') + '</b> → <b>' + (h.entry && h.entry.leaveAt ? fmtTime(h.entry.leaveAt) : '—') + '</b></div>' +
                       '<div class="dur">' + (dur ? fmtDuration(dur) : '—') + '</div>' +
                     '</div>';
@@ -17295,11 +17373,12 @@ window.addEventListener('pos:storage-error', function () {
         }, 1000);
 
         root.querySelector('#timeExport').addEventListener('click', function () {
-          var rows = [['Дата', 'Приход', 'Геометка прихода', 'Уход', 'Геометка ухода', 'Отработано']];
+          var rows = [['Дата', 'Точка отметки', 'Приход', 'Геометка прихода', 'Уход', 'Геометка ухода', 'Отработано']];
           historyDays.slice().reverse().forEach(function (h) {
             var e = h.entry;
             rows.push([
               fmtDate(h.date),
+              e && e.pointId ? pointName(e.pointId, 'Точка удалена') : '—',
               e && e.arriveAt ? fmtTime(e.arriveAt) : '—',
               e && e.arriveGeo ? e.arriveGeo.lat + ', ' + e.arriveGeo.lng : '—',
               e && e.leaveAt ? fmtTime(e.leaveAt) : '—',
@@ -17389,7 +17468,7 @@ window.addEventListener('pos:storage-error', function () {
                       return '<tr>' +
                         '<td><div class="user-cell">' + avatarHtml(u.fullName, 'avatar-sm') +
                           '<div style="min-width:0"><div class="nm truncate">' + esc(u.fullName) + '</div><div class="un">' + roleLabel(u.role) + '</div></div></div></td>' +
-                        '<td><span class="small">' + (userPointIds(u).length ? userPointIds(u).map(function (id) { return esc(pointName(id, 'Удалена')); }).join(' · ') : '<span class="muted">—</span>') + '</span></td>' +
+                        '<td>' + pointCellHtml(u, t) + '</td>' +
                         '<td><div class="cell-main">' + (t && t.arriveAt ? fmtTime(t.arriveAt) : '—') + '</div><div class="cell-sub">' + (t && t.arriveAt ? geoInline(t.arriveGeo) : '') + '</div></td>' +
                         '<td><div class="cell-main">' + (t && t.leaveAt ? fmtTime(t.leaveAt) : '—') + '</div><div class="cell-sub">' + (t && t.leaveAt
                           ? (t.autoClosed ? '<span class="tiny muted">закрыто автоматически</span>' : geoInline(t.leaveGeo))
@@ -17402,7 +17481,7 @@ window.addEventListener('pos:storage-error', function () {
                   : '<tr><td colspan="7" class="tbl-empty">Нет сотрудников по выбранному фильтру</td></tr>') +
               '</tbody></table></div>' +
               '<div class="form-note info" style="margin-top:14px">' + icon('pin', 15) +
-                '<span>Геометки отображаются у сотрудников, разрешивших доступ к геолокации. Нажмите «геометка», чтобы открыть точку на карте. Если уход не отмечен, смена закрывается автоматически в 02:00.</span></div>' +
+                '<span>В колонке «Точка» — та точка, на которой сотрудник отметил приход (важно, если точек несколько). Геометки отображаются у сотрудников, разрешивших доступ к геолокации: нажмите «геометка», чтобы открыть точку на карте. Если уход не отмечен, смена закрывается автоматически в 02:00.</span></div>' +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -17425,7 +17504,7 @@ window.addEventListener('pos:storage-error', function () {
       root.querySelector('#timeRefresh').addEventListener('click', function () { ctx.rerender(); });
 
       root.querySelector('#timeTeamExport').addEventListener('click', function () {
-        var rows = [['Дата', 'Сотрудник', 'Роль', 'Точка', 'Приход', 'Широта', 'Долгота', 'Уход', 'Широта', 'Долгота', 'Отработано', 'Сверка склада', 'Статус']];
+        var rows = [['Дата', 'Сотрудник', 'Роль', 'Точка отметки', 'Точки сотрудника', 'Приход', 'Широта', 'Долгота', 'Уход', 'Широта', 'Долгота', 'Отработано', 'Сверка склада', 'Статус']];
         var from = startOfDay(addDays(Date.now(), -29));
         DB.time.filter(function (t) { return t.arriveAt >= from; }).sort(function (a, b) { return (b.arriveAt || 0) - (a.arriveAt || 0); }).forEach(function (t) {
           var u = getUser(t.userId);
@@ -17433,6 +17512,7 @@ window.addEventListener('pos:storage-error', function () {
           var st = statusInfo(t, t.date);
           rows.push([
             fmtDate(t.arriveAt), u ? u.fullName : 'Удалённый пользователь', u ? roleLabel(u.role) : '',
+            t.pointId ? pointName(t.pointId, 'Точка удалена') : '—',
             u && userPointIds(u).length ? userPointIds(u).map(function (id) { return pointName(id); }).join(', ') : '—',
             fmtTime(t.arriveAt), t.arriveGeo ? t.arriveGeo.lat : '', t.arriveGeo ? t.arriveGeo.lng : '',
             t.leaveAt ? fmtTime(t.leaveAt) : '', t.leaveGeo ? t.leaveGeo.lat : '', t.leaveGeo ? t.leaveGeo.lng : '',

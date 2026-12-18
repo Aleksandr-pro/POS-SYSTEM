@@ -11,7 +11,14 @@
     if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
   }
 
-  async function markArrival(user, ctx, btn) {
+  /**
+   * Отметка прихода. Точка берётся та, на которой сотрудник сейчас работает
+   * (в кассе — выбранная точка, в разделе «Время» — активная), и записывается
+   * в отметку. Иначе у продавца с несколькими точками админ не поймёт,
+   * куда именно он пришёл.
+   */
+  async function markArrival(user, ctx, btn, pointIdArg) {
+    var workPointId = pointIdArg || activePointId(user) || null;
     var existing = timeEntryFor(user.id);
     setButtonBusy(btn, true, 'Определяем геопозицию…');
     var geo = null;
@@ -36,6 +43,7 @@
         date: dayKey(new Date()),
         arriveAt: Date.now(),
         arriveGeo: geo,
+        pointId: workPointId,
         leaveAt: null,
         leaveGeo: null,
         updatedAt: Date.now()
@@ -44,13 +52,16 @@
     } else {
       entry.arriveAt = Date.now();
       entry.arriveGeo = geo;
+      entry.pointId = workPointId;
       entry.leaveAt = null;
       entry.leaveGeo = null;
       entry.updatedAt = Date.now();
     }
     saveDB();
     setButtonBusy(btn, false);
-    toast('Приход отмечен в ' + fmtTime(entry.arriveAt) + (geo ? ' · геометка сохранена' : ' · без геометки'), 'success', 4200);
+    toast('Приход отмечен в ' + fmtTime(entry.arriveAt) +
+      (entry.pointId ? ' · ' + pointName(entry.pointId, 'Точка') : '') +
+      (geo ? ' · геометка сохранена' : ' · без геометки'), 'success', 4200);
     ctx.rerender();
   }
 
@@ -134,6 +145,31 @@
     });
   }
 
+  /**
+   * Колонка «Точка» в табеле.
+   *
+   * Главное — точка, на которой сотрудник ОТМЕТИЛСЯ (entry.pointId).
+   * У продавца с несколькими точками именно она отвечает на вопрос
+   * «где он сегодня работал». Старые отметки (до 3.6.47) точки не знают —
+   * для них показываем назначенные точки и честную пометку.
+   */
+  function pointCellHtml(u, entry) {
+    var assigned = userPointIds(u);
+    var assignedNames = assigned.map(function (id) { return pointName(id, 'Удалена'); });
+    if (entry && entry.pointId) {
+      var name = pointName(entry.pointId, 'Точка удалена');
+      return '<span class="small semibold">' + esc(name) + '</span>' +
+        (assignedNames.length > 1
+          ? '<div class="cell-sub">отметка прихода · из ' + assignedNames.length + ' точек</div>'
+          : '');
+    }
+    if (!assignedNames.length) return '<span class="muted">—</span>';
+    return '<span class="small">' + assignedNames.map(esc).join(' · ') + '</span>' +
+      (assignedNames.length > 1 && entry && entry.arriveAt
+        ? '<div class="cell-sub" style="color:#b54708">точка отметки не записана</div>'
+        : '');
+  }
+
   PAGES.time = {
     cleanup: stopClock,
     render: function (root, ctx) {
@@ -170,6 +206,7 @@
               '<div class="clock" id="liveClock">' + fmtTime(Date.now()) + '</div>' +
               '<div class="status"><span class="' + (status.key === 'working' ? 'status-dot' : 'status-dot off') + '"></span>' + status.label +
                 (entry && entry.arriveAt ? ' · с ' + fmtTime(entry.arriveAt) : '') +
+                (entry && entry.pointId ? ' · ' + esc(pointName(entry.pointId, 'Точка удалена')) : '') +
                 (worked ? ' · ' + fmtDuration(worked) : '') +
               '</div>' +
               '<div class="time-actions">' +
@@ -193,6 +230,8 @@
                     '<div class="kpi-mini"><div class="l">Уход</div><div class="v">' + (entry && entry.leaveAt ? fmtTime(entry.leaveAt) : '—') + '</div></div>' +
                   '</div>' +
                   '<div class="kpi-mini" style="margin-top:10px"><div class="l">Отработано</div><div class="v">' + (worked ? fmtDuration(worked) : '—') + '</div></div>' +
+                  '<div class="kpi-mini" style="margin-top:10px"><div class="l">Точка отметки</div><div class="v" style="font-size:15px">' +
+                    (entry && entry.pointId ? esc(pointName(entry.pointId, 'Точка удалена')) : '<span class="muted" style="font-size:13px">не записана</span>') + '</div></div>' +
                   '<div class="divider"></div>' +
                   '<div class="small muted" style="line-height:1.6">За 7 дней: <b style="color:var(--ink)">' + fmtDuration(weekTotal) + '</b> · закрытых смен: <b style="color:var(--ink)">' + completedDays + '</b></div>' +
                 '</div>' +
@@ -205,7 +244,8 @@
                     var dur = h.entry && h.entry.arriveAt ? ((h.entry.leaveAt || Date.now()) - h.entry.arriveAt) : 0;
                     return '<div class="time-day-row" style="grid-template-columns:1fr auto auto">' +
                       '<div><div class="semibold" style="font-size:13px">' + (h === historyDays[0] ? 'Сегодня, ' : '') + fmtDateShort(h.date) + '</div>' +
-                        '<div class="tiny muted">' + WEEKDAYS_RU[h.date.getDay()] + '</div></div>' +
+                        '<div class="tiny muted">' + WEEKDAYS_RU[h.date.getDay()] +
+                          (h.entry && h.entry.pointId ? ' · ' + esc(pointName(h.entry.pointId, 'Точка удалена')) : '') + '</div></div>' +
                       '<div class="io"><b>' + (h.entry && h.entry.arriveAt ? fmtTime(h.entry.arriveAt) : '—') + '</b> → <b>' + (h.entry && h.entry.leaveAt ? fmtTime(h.entry.leaveAt) : '—') + '</b></div>' +
                       '<div class="dur">' + (dur ? fmtDuration(dur) : '—') + '</div>' +
                     '</div>';
@@ -235,11 +275,12 @@
         }, 1000);
 
         root.querySelector('#timeExport').addEventListener('click', function () {
-          var rows = [['Дата', 'Приход', 'Геометка прихода', 'Уход', 'Геометка ухода', 'Отработано']];
+          var rows = [['Дата', 'Точка отметки', 'Приход', 'Геометка прихода', 'Уход', 'Геометка ухода', 'Отработано']];
           historyDays.slice().reverse().forEach(function (h) {
             var e = h.entry;
             rows.push([
               fmtDate(h.date),
+              e && e.pointId ? pointName(e.pointId, 'Точка удалена') : '—',
               e && e.arriveAt ? fmtTime(e.arriveAt) : '—',
               e && e.arriveGeo ? e.arriveGeo.lat + ', ' + e.arriveGeo.lng : '—',
               e && e.leaveAt ? fmtTime(e.leaveAt) : '—',
@@ -329,7 +370,7 @@
                       return '<tr>' +
                         '<td><div class="user-cell">' + avatarHtml(u.fullName, 'avatar-sm') +
                           '<div style="min-width:0"><div class="nm truncate">' + esc(u.fullName) + '</div><div class="un">' + roleLabel(u.role) + '</div></div></div></td>' +
-                        '<td><span class="small">' + (userPointIds(u).length ? userPointIds(u).map(function (id) { return esc(pointName(id, 'Удалена')); }).join(' · ') : '<span class="muted">—</span>') + '</span></td>' +
+                        '<td>' + pointCellHtml(u, t) + '</td>' +
                         '<td><div class="cell-main">' + (t && t.arriveAt ? fmtTime(t.arriveAt) : '—') + '</div><div class="cell-sub">' + (t && t.arriveAt ? geoInline(t.arriveGeo) : '') + '</div></td>' +
                         '<td><div class="cell-main">' + (t && t.leaveAt ? fmtTime(t.leaveAt) : '—') + '</div><div class="cell-sub">' + (t && t.leaveAt
                           ? (t.autoClosed ? '<span class="tiny muted">закрыто автоматически</span>' : geoInline(t.leaveGeo))
@@ -342,7 +383,7 @@
                   : '<tr><td colspan="7" class="tbl-empty">Нет сотрудников по выбранному фильтру</td></tr>') +
               '</tbody></table></div>' +
               '<div class="form-note info" style="margin-top:14px">' + icon('pin', 15) +
-                '<span>Геометки отображаются у сотрудников, разрешивших доступ к геолокации. Нажмите «геометка», чтобы открыть точку на карте. Если уход не отмечен, смена закрывается автоматически в 02:00.</span></div>' +
+                '<span>В колонке «Точка» — та точка, на которой сотрудник отметил приход (важно, если точек несколько). Геометки отображаются у сотрудников, разрешивших доступ к геолокации: нажмите «геометка», чтобы открыть точку на карте. Если уход не отмечен, смена закрывается автоматически в 02:00.</span></div>' +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -365,7 +406,7 @@
       root.querySelector('#timeRefresh').addEventListener('click', function () { ctx.rerender(); });
 
       root.querySelector('#timeTeamExport').addEventListener('click', function () {
-        var rows = [['Дата', 'Сотрудник', 'Роль', 'Точка', 'Приход', 'Широта', 'Долгота', 'Уход', 'Широта', 'Долгота', 'Отработано', 'Сверка склада', 'Статус']];
+        var rows = [['Дата', 'Сотрудник', 'Роль', 'Точка отметки', 'Точки сотрудника', 'Приход', 'Широта', 'Долгота', 'Уход', 'Широта', 'Долгота', 'Отработано', 'Сверка склада', 'Статус']];
         var from = startOfDay(addDays(Date.now(), -29));
         DB.time.filter(function (t) { return t.arriveAt >= from; }).sort(function (a, b) { return (b.arriveAt || 0) - (a.arriveAt || 0); }).forEach(function (t) {
           var u = getUser(t.userId);
@@ -373,6 +414,7 @@
           var st = statusInfo(t, t.date);
           rows.push([
             fmtDate(t.arriveAt), u ? u.fullName : 'Удалённый пользователь', u ? roleLabel(u.role) : '',
+            t.pointId ? pointName(t.pointId, 'Точка удалена') : '—',
             u && userPointIds(u).length ? userPointIds(u).map(function (id) { return pointName(id); }).join(', ') : '—',
             fmtTime(t.arriveAt), t.arriveGeo ? t.arriveGeo.lat : '', t.arriveGeo ? t.arriveGeo.lng : '',
             t.leaveAt ? fmtTime(t.leaveAt) : '', t.leaveGeo ? t.leaveGeo.lat : '', t.leaveGeo ? t.leaveGeo.lng : '',

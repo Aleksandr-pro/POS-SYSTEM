@@ -575,7 +575,12 @@
       var pointSalesUnits = pointSales.reduce(function (sum, x) {
         return sum + (x.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
       }, 0);
-      var salesRows = pointSales.map(function (x) {
+      // Продавцу в списке чеков — только свои. Остатки, «продано» и сверка
+      // склада считаются по всей точке: это склад, а не чужие деньги.
+      var visibleSales = seesOnlyOwnSales(user)
+        ? pointSales.filter(function (x) { return x.userId === user.id; })
+        : pointSales;
+      var salesRows = visibleSales.map(function (x) {
         var units = (x.items || []).reduce(function (n, it) { return n + Math.abs(Number(it.qty) || 0); }, 0);
         var itemsText = (x.items || []).map(function (it) { return (it.name || (getProduct(it.productId) || {}).name || 'Товар') + ' ×' + Math.abs(Number(it.qty) || 0); }).join(', ');
         return '<tr>' +
@@ -592,9 +597,13 @@
       var salesCard =
         '<div class="card" style="margin-bottom:16px">' +
           '<div class="card-head" style="padding-bottom:10px">' +
-            '<div><h3 style="display:flex;align-items:center;gap:8px">' + icon('cash', 17) + ' Продажи на точке' + (pointId ? ' · ' + esc(pointName(pointId)) : '') + '</h3>' +
-              '<div class="sub">' + esc(salesLabel) + ' · продано: <b>' + fmtNumber(pointSalesTotal) + ' ' + APP_CONFIG.currency + '</b> · ' +
-                fmtNumber(pointSalesUnits) + ' шт · чеков: ' + pointSales.length + '</div></div>' +
+            '<div><h3 style="display:flex;align-items:center;gap:8px">' + icon('cash', 17) +
+              (seesOnlyOwnSales(user) ? ' Мои продажи' : ' Продажи на точке') + (pointId ? ' · ' + esc(pointName(pointId)) : '') + '</h3>' +
+              '<div class="sub">' + esc(salesLabel) + ' · ' +
+                (seesOnlyOwnSales(user)
+                  ? 'ваших чеков: <b>' + fmtNumber(visibleSales.length) + '</b> на ' + fmtMoney(visibleSales.reduce(function (sum, x) { return sum + (Number(x.total) || 0); }, 0))
+                  : 'продано: <b>' + fmtNumber(pointSalesTotal) + ' ' + APP_CONFIG.currency + '</b> · ' +
+                    fmtNumber(pointSalesUnits) + ' шт · чеков: ' + pointSales.length) + '</div></div>' +
             '<div class="flex gap-8 wrap">' +
               '<select class="select" id="stockSalesPeriod" style="width:auto;height:36px">' +
                 '<option value="day"' + (salesPeriod === 'day' ? ' selected' : '') + '>День</option>' +
@@ -617,11 +626,13 @@
                 : '') +
             '</div>' +
           '</div>' +
-          (pointSales.length
+          (visibleSales.length
             ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Время</th><th>Продавец</th><th>Товары</th><th>Оплата</th><th class="text-right">Сумма</th><th></th></tr></thead><tbody>' +
               salesRows + '</tbody></table></div>' +
               ''
-            : '<div class="card-body"><div class="hint">За выбранный период продаж на этой точке нет.</div></div>') +
+            : '<div class="card-body"><div class="hint">' + (seesOnlyOwnSales(user)
+                ? 'За выбранный период ваших продаж нет.'
+                : 'За выбранный период продаж на этой точке нет.') + '</div></div>') +
         '</div>';
 
       // ---- финансы точки за тот же период, что и продажи ----

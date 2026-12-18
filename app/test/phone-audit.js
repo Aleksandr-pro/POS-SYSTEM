@@ -219,7 +219,8 @@ const noImpl = list => list.filter(e => !/Not implemented/i.test(e));
   const cashText = await go(seller, 'cash');
   add('касса открывается, товар своей точки виден', /Фигурка/.test(cashText), cashText.slice(0, 80));
   add('чек с чужой точки (Sky) не виден', !/C3/.test(cashText) && !/Sky/.test(cashText), cashText.slice(0, 100));
-  add('чеки коллег по своей точке в списке дня видны', /Гүлнар/.test(cashText));
+  add('чеки коллег по своей точке продавцу НЕ показываются', !/Гүлнар/.test(cashText), /Мои продажи/.test(cashText) ? 'карточка «Мои продажи»' : '');
+  add('своя карточка подписана «Мои продажи за сегодня»', /Мои продажи за сегодня/.test(cashText));
 
   const sale = seller.window.eval(`(function(){
     var u = DB.users.find(function(x){return x.id==='u_1';});
