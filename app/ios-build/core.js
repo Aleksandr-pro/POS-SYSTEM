@@ -3,7 +3,7 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.45',
+  version: '3.6.46',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -13,7 +13,11 @@ var APP_CONFIG = {
   expenseTtlDays: 36500,
   /* Сервер синхронизации по умолчанию — встроен в сборку,
      чтобы никто не вводил адрес вручную. Меняется в настройках при необходимости. */
-  serverUrl: 'https://pos-system.my-tt-accaunt235.workers.dev'
+  serverUrl: 'https://pos-system.my-tt-accaunt235.workers.dev',
+  /* Откуда приложение узнаёт о новой версии. В APK адрес сайта не совпадает
+     с адресом приложения (там локальный https://localhost), поэтому адрес
+     прописан полностью. Сайт берёт этот же файл со своего домена. */
+  updateUrl: 'https://pos-kontrol.vercel.app/version.json'
 };
 
 var DB = null;

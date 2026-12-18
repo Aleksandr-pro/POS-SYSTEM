@@ -684,6 +684,9 @@
 
   function renderApp(page, user) {
     watchServiceWorker();
+    // Проверка обновления: телефон со старой версией получает уведомление,
+    // а после трёх минут — блокировку до установки новой версии.
+    try { if (window.POSUpdate && window.POSUpdate.start) window.POSUpdate.start(); } catch (e) { /* не мешаем работе */ }
     activeUser = user;
     activePage = page;
     document.getElementById('app').innerHTML = shellHtml(user, page);

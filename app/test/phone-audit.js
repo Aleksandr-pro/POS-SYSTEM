@@ -168,6 +168,26 @@ const noImpl = list => list.filter(e => !/Not implemented/i.test(e));
   add('нет загрузки с localhost/127.0.0.1', !/(src|href)="[^"]*(localhost|127\.0\.0\.1)/.test(iosHtml + distHtml));
   const cdn = distHtml.match(/(src|href)="https?:\/\/[^"]+"/g) || [];
   add('нет внешних CDN в сборке', cdn.length === 0, cdn.slice(0, 3).join(' '));
+  // version.json — по нему телефоны узнают о новой версии
+  const verPath = path.join(IOS, 'version.json');
+  if (fs.existsSync(verPath)) {
+    let ver = null;
+    try { ver = JSON.parse(fs.readFileSync(verPath, 'utf8')); } catch (e) { ver = null; }
+    add('version.json на сайте читается', !!ver);
+    add('version.json: версия совпадает со сборкой (' + (ver && ver.version) + ')', !!ver && ver.version === BUILD_VERSION);
+    add('version.json: обновление принудительное, отсчёт 3 минуты',
+      !!ver && ver.forced === true && Number(ver.graceSec) === 180, ver ? ver.forced + '/' + ver.graceSec : '');
+    add('version.json: есть ссылка на APK', !!ver && /^https:\/\//.test(String(ver.apk || '')), ver ? String(ver.apk).slice(0, 48) : '');
+    add('version.json: есть строка «что нового»', !!ver && String(ver.notes || '').length > 10);
+  } else {
+    add('version.json на сайте', false, 'нет файла ios-build/version.json');
+  }
+  add('version.json отдаётся без кэша и с CORS',
+    /\/version\.json[\s\S]{0,220}no-store/.test(vercel) && /\/version\.json[\s\S]{0,220}Access-Control-Allow-Origin/.test(vercel));
+  const swText = fs.existsSync(path.join(IOS, 'sw.js')) ? fs.readFileSync(path.join(IOS, 'sw.js'), 'utf8') : '';
+  add('version.json не кешируется service worker\'ом',
+    /version\.json/.test(swText) && /no-store/.test(swText));
+
   const norm = t => t.replace(/version: '[^']*'/, "version: 'V'").replace(/pos-kontrol-v[\d.]+/g, 'pos-kontrol-vV');
   const syncDiff = fs.readdirSync(IOS).filter(f => /\.(js|css)$/.test(f))
     .filter(f => !fs.existsSync(path.join(APP, 'src', f)) || norm(fs.readFileSync(path.join(IOS, f), 'utf8')) !== norm(fs.readFileSync(path.join(APP, 'src', f), 'utf8')));

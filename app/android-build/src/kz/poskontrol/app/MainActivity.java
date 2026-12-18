@@ -354,6 +354,16 @@ public class MainActivity extends android.app.Activity {
             return "2.0.0";
         }
 
+        /**
+         * Открывает ссылку во внешнем браузере (обновление APK).
+         * Вызывается из update.js: AndroidPos.openUrl('https://…')
+         */
+        @JavascriptInterface
+        public void openUrl(String url) {
+            if (url == null || url.isEmpty()) return;
+            runOnUiThread(() -> handleUrl(Uri.parse(url)));
+        }
+
         @JavascriptInterface
         public void toast(String message) {
             runOnUiThread(() -> Toast.makeText(MainActivity.this,

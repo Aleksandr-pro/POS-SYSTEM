@@ -1,0 +1,11 @@
+{
+  "app": "pos-kontrol",
+  "version": "3.6.46",
+  "releasedAt": "2026-12-18",
+  "forced": true,
+  "graceSec": 180,
+  "notes": "Уведомление о новой версии на телефоне: если вышло обновление, приложение сообщает об этом и после трёх минут блокирует работу до установки новой версии.",
+  "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.46.apk",
+  "apkSource": "github",
+  "page": "https://pos-kontrol.vercel.app/"
+}
