@@ -6,7 +6,7 @@
   "graceSec": 180,
   "notes": "Уведомление о новой версии на телефоне: если вышло обновление, приложение сообщает об этом и после трёх минут блокирует работу до установки новой версии.",
   "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.46.apk",
-  "apkDrive": "https://drive.google.com/uc?export=download&id=1O9IICVklVMWjSOSHiBdl9BV8z2WpxBXN",
+  "apkDrive": "https://drive.google.com/uc?export=download&id=1WAYX9xtboKIjI4rTJ3N_nmvN9WSrS6Rs",
   "apkSource": "github",
   "page": "https://pos-kontrol.vercel.app/"
 }
