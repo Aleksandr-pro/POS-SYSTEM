@@ -468,6 +468,9 @@
                   '</select>'
                 : '') +
               '<button type="button" class="btn btn-secondary" id="salesWindowBtn">' + icon('history', 16) + ' Продажи за 2 суток</button>' +
+              (canManageManualSales(user)
+                ? '<button type="button" class="btn btn-secondary" id="cashManualSale">' + icon('edit', 16) + ' Внести продажу вручную</button>'
+                : '') +
               (isSeller ? '' : '<button type="button" class="btn btn-secondary" id="addExpenseBtn">' + icon('plus', 16) + ' Расход</button>') +
             '</div>' +
           '</div>' +
@@ -1124,6 +1127,16 @@
       var winBtn = root.querySelector('#salesWindowBtn');
       if (winBtn) winBtn.addEventListener('click', function () {
         openSalesWindowModal(user, pointId, function () { ctx.rerender(); });
+      });
+      // Ручная продажа задним числом: раньше это был отдельный раздел меню,
+      // теперь одна кнопка здесь — форма и правила те же (admin/dev).
+      var manualBtn = root.querySelector('#cashManualSale');
+      if (manualBtn) manualBtn.addEventListener('click', function () {
+        if (typeof window.openManualSaleModal !== 'function') {
+          toast('Форма ручной продажи не загрузилась', 'error', 5000);
+          return;
+        }
+        window.openManualSaleModal({ user: user, navigate: ctx.navigate, rerender: function () { ctx.rerender(); } }, { pointId: pointId });
       });
       var addExpBtn = root.querySelector('#addExpenseBtn');
       if (addExpBtn) addExpBtn.addEventListener('click', openExpense);

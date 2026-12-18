@@ -22,7 +22,7 @@ var ASSETS = [
   './pages-points.js',
   './pages-time.js',
   './pages-analytics.js',
-  './pages-manual.js',
+  './manual-sale.js',
   './pages-changes.js',
   './pages-help.js',
   './server-audit.js',

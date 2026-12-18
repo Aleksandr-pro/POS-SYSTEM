@@ -288,8 +288,8 @@ function paymentBadgeClass(p) {
 var PERMISSIONS = {
   // check — раздел «Проверка»: у продавца тоже, чтобы он сам видел состояние
   // данных и отправки и не писал «не работает» без деталей
-  admin: { dashboard: true, cash: true, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, check: true, settings: true },
-  dev: { dashboard: true, cash: false, products: true, stock: true, points: true, time: true, analytics: true, manual: true, changes: true, help: true, check: true, settings: true },
+  admin: { dashboard: true, cash: true, products: true, stock: true, points: true, time: true, analytics: true, changes: true, help: true, check: true, settings: true },
+  dev: { dashboard: true, cash: false, products: true, stock: true, points: true, time: true, analytics: true, changes: true, help: true, check: true, settings: true },
   seller: { dashboard: false, cash: true, products: false, stock: true, points: false, time: false, analytics: false, manual: false, changes: false, help: false, check: true, settings: true }
 };
 

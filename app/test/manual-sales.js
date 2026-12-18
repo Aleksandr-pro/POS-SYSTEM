@@ -68,14 +68,14 @@ const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms
 
     // ---------- 1. Доступ ----------
     const access = await page.evaluate((s) => ({
-      admin: canAccess(getUser(s.adminId), 'manual'),
-      dev: canAccess(getUser(s.devId), 'manual'),
-      seller: canAccess(getUser(s.sellerId), 'manual'),
+      admin: canManageManualSales(getUser(s.adminId)),
+      dev: canManageManualSales(getUser(s.devId)),
+      seller: canManageManualSales(getUser(s.sellerId)),
       devCash: canAccess(getUser(s.devId), 'cash')
     }), seed);
-    ok('владельцу раздел доступен', access.admin === true);
-    ok('разработчику раздел доступен', access.dev === true);
-    ok('продавцу раздел закрыт', access.seller === false);
+    ok('владельцу ручные продажи доступны', access.admin === true);
+    ok('разработчику ручные продажи доступны', access.dev === true);
+    ok('продавцу ручные продажи закрыты', access.seller === false);
     ok('касса разработчику по-прежнему закрыта', access.devCash === false);
 
     // ---------- 2. Разбор даты и времени ----------
@@ -237,24 +237,21 @@ const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms
     ok('без галочки склад не тронут', mixed.qty === 10 && mixed.deducted === false, String(mixed.qty));
     ok('но в отчёте дня продажа учтена', mixed.sold === 1, String(mixed.sold));
 
-    // ---------- 7. Интерфейс: раздел и форма ----------
-    await page.evaluate((id) => { setSession(id); location.hash = '#/manual'; }, seed.devId);
+    // ---------- 7. Интерфейс: кнопка в кассе и форма ----------
+    await page.evaluate((id) => { setSession(id); location.hash = '#/cash'; }, seed.adminId);
     await sleep(1100);
     const pageState = await page.evaluate(() => ({
       hash: location.hash,
       h1: (document.querySelector('.page-head h1') || {}).textContent,
       nav: document.querySelectorAll('[data-nav="manual"]').length,
-      rows: document.querySelectorAll('[data-manual-row]').length,
-      kpi: (document.querySelector('.kpi-mini .v') || {}).textContent,
-      addBtn: !!document.querySelector('#manualAdd')
+      addBtn: !!document.querySelector('#cashManualSale')
     }));
-    ok('раздел открывается у разработчика', pageState.hash === '#/manual' && pageState.h1 === 'Ручные продажи', pageState.h1);
-    ok('пункт меню «Ручные продажи» есть', pageState.nav > 0, 'пунктов: ' + pageState.nav);
-    ok('обе продажи в списке за 30 дней', pageState.rows === 2, 'строк: ' + pageState.rows);
-    ok('кнопка добавления на месте', pageState.addBtn);
-    await page.screenshot({ path: SHOTS + '/105-manual-sales.png' });
+    ok('касса открывается у владельца', pageState.hash === '#/cash' && /Касса/.test(pageState.h1 || ''), pageState.hash + ' ' + pageState.h1);
+    ok('пункта меню «Ручные продажи» больше нет', pageState.nav === 0, 'пунктов: ' + pageState.nav);
+    ok('кнопка «Внести продажу вручную» в кассе на месте', pageState.addBtn);
+    await page.screenshot({ path: SHOTS + '/105-manual-sale-button.png' });
 
-    await page.evaluate(() => document.querySelector('#manualAdd').click());
+    await page.evaluate(() => document.querySelector('#cashManualSale').click());
     await sleep(500);
     const modalState = await page.evaluate(() => ({
       open: !!document.querySelector('.modal-overlay'),
@@ -330,7 +327,6 @@ const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms
         deducted: last ? last.stockDeducted : null,
         count: DB.sales.length,
         modalClosed: !document.querySelector('.modal-overlay'),
-        rows: document.querySelectorAll('[data-manual-row]').length,
         saleTotal: last ? last.total : null,
         saleQty: last ? last.items[0].qty : null,
         isToday: last ? last.createdAt >= startOfDay(new Date()) : false,
@@ -340,7 +336,7 @@ const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms
     ok('продажа сохранена из формы', afterSave.count === beforeSave.count + 1, beforeSave.count + ' → ' + afterSave.count);
     ok('продажа за сегодня списала склад: 20 → 17', afterSave.deducted === true && afterSave.qty === beforeSave.qty - 3,
       beforeSave.qty + ' → ' + afterSave.qty);
-    ok('форма закрылась, список обновился', afterSave.modalClosed && afterSave.rows === 1, 'строк за сегодня: ' + afterSave.rows);
+    ok('форма закрылась', afterSave.modalClosed === true);
     ok('количество и сумма из формы', afterSave.saleQty === 3 && afterSave.saleTotal === 1500, afterSave.saleQty + ' × 500 = ' + afterSave.saleTotal);
     ok('дата — сегодня', afterSave.isToday === true);
     ok('показано подтверждение', /добавлена/i.test(afterSave.toast || ''), afterSave.toast);
@@ -369,54 +365,43 @@ const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms
     ok('на панели за неделю продажа помечена «вручную»', dashMark.mark === true);
 
     // ---------- 8. Удаление и возврат склада ----------
-    await page.evaluate((id) => { setSession(id); location.hash = '#/manual'; }, seed.devId);
-    await sleep(1000);
-    await page.evaluate(() => {
-      const btn = document.querySelector('[data-period="month"]');
-      if (btn) btn.click();
-    });
-    await sleep(700);
     const beforeDelete = await page.evaluate((s) => ({
       qty: stockRow(s.pt1, s.p1).qty,
       count: DB.sales.length,
-      rows: document.querySelectorAll('[data-manual-row]').length
+      manual: manualSales().length
     }), seed);
-    const delId = await page.evaluate(() => document.querySelector('[data-del-manual]').getAttribute('data-del-manual'));
-    await page.evaluate(() => document.querySelector('[data-del-manual]').click());
-    await sleep(500);
-    const confirmText = await page.evaluate(() => {
-      const m = document.querySelector('.modal-overlay');
-      return m ? m.textContent : '';
+    const delId = await page.evaluate(() => {
+      const list = manualSales().slice().sort((a, b) => a.createdAt - b.createdAt);
+      return list[list.length - 1].id;
     });
-    ok('перед удалением спрашивают подтверждение', /вернутся на склад/i.test(confirmText), 'вопрос задан');
-    await page.evaluate(() => {
-      const btns = document.querySelectorAll('.modal-overlay [data-ok]');
-      btns[btns.length - 1].click();
-    });
-    await sleep(900);
+    const delRes = await page.evaluate((s, saleId) => {
+      const res = deleteManualSale(saleId, getUser(s.devId));
+      return { error: res.error || null };
+    }, seed, delId);
+    ok('удаление прошло без ошибки', !delRes.error, delRes.error || 'ок');
+    await sleep(400);
     const afterDelete = await page.evaluate((s, saleId) => ({
       count: DB.sales.length,
-      rows: document.querySelectorAll('[data-manual-row]').length,
+      manual: manualSales().length,
       qty: stockRow(s.pt1, s.p1).qty,
       entries: (stockRow(s.pt1, s.p1).history || []).filter((h) => h.saleId === saleId).length,
       dayRevenue: summarize(startOfDay(new Date()), Date.now(), { pointId: s.pt1 }).revenue
     }), seed, delId);
     ok('продажа удалена', afterDelete.count === beforeDelete.count - 1, beforeDelete.count + ' → ' + afterDelete.count);
-    ok('список перерисован', afterDelete.rows === beforeDelete.rows - 1, 'строк: ' + afterDelete.rows);
+    ok('ручных продаж стало на одну меньше', afterDelete.manual === beforeDelete.manual - 1, beforeDelete.manual + ' → ' + afterDelete.manual);
     ok('товар вернулся на склад', afterDelete.qty === beforeDelete.qty + 3, beforeDelete.qty + ' → ' + afterDelete.qty);
     ok('движение склада убрано', afterDelete.entries === 0);
     ok('выручка сегодня снова 0', afterDelete.dayRevenue === 0, String(afterDelete.dayRevenue));
 
-    // ---------- 9. Продавцу раздел недоступен ----------
+    // ---------- 9. Продавцу кнопки нет ----------
     await page.evaluate((id) => { setSession(id); location.hash = '#/cash'; }, seed.sellerId);
-    await sleep(900);
-    await page.evaluate(() => { location.hash = '#/manual'; });
-    await sleep(1100);
+    await sleep(1000);
     const sellerView = await page.evaluate(() => ({
       hash: location.hash,
-      nav: document.querySelectorAll('[data-nav="manual"]').length
+      nav: document.querySelectorAll('[data-nav="manual"]').length,
+      btn: !!document.querySelector('#cashManualSale')
     }));
-    ok('продавца перебрасывает из раздела', sellerView.hash !== '#/manual', sellerView.hash);
+    ok('у продавца в кассе нет кнопки ручной продажи', sellerView.btn === false);
     ok('у продавца нет пункта меню', sellerView.nav === 0);
 
     ok('нет JS-ошибок', errors.length === 0, errors.slice(0, 3).join(' | ') || 'чисто');

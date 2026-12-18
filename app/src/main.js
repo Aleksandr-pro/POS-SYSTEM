@@ -12,13 +12,12 @@
     points: { label: 'Точки продаж', icon: 'pin' },
     time: { label: 'Время', icon: 'clock' },
     analytics: { label: 'Аналитика', icon: 'chart' },
-    manual: { label: 'Ручные продажи', icon: 'edit' },
     changes: { label: 'Изменения', icon: 'history' },
     help: { label: 'Помощь', icon: 'book' },
     check: { label: 'Проверка', icon: 'shield' },
     settings: { label: 'Настройки', icon: 'sliders' }
   };
-  var WORK_ORDER = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'manual', 'changes'];
+  var WORK_ORDER = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'changes'];
   var activePage = null;
   var activeUser = null;
 
@@ -321,7 +320,10 @@
     if (user.role === 'seller') {
       items.push({ group: 'Разделы', name: 'Новая продажа', sub: 'Касса', icon: 'cash', run: function () { navigate('cash'); } });
     } else {
-      items.push({ group: 'Действия', name: 'Ручная продажа за прошлую дату', sub: 'Раздел «Ручные продажи»', icon: 'edit', run: function () { navigate('manual'); } });
+      items.push({ group: 'Действия', name: 'Ручная продажа за прошлую дату', sub: 'Касса', icon: 'edit', run: function () {
+        navigate('cash');
+        setTimeout(function () { if (typeof window.openManualSaleModal === 'function') window.openManualSaleModal({ user: activeUser, navigate: navigate, rerender: function () { renderPageOnly(); } }, {}); }, 220);
+      } });
       items.push({ group: 'Действия', name: 'Добавить расход', sub: 'Панель → расходы', icon: 'wallet', run: function () {
         navigate('dashboard');
         setTimeout(function () { if (typeof window.openExpenseModal === 'function') window.openExpenseModal(); }, 220);

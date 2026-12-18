@@ -14,7 +14,7 @@ const { makeProductionDb, makeHostileDb } = require('./helpers/prod-fixtures');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'dist', 'index.html'), 'utf8');
 
-const PAGES = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'manual', 'changes', 'help', 'check', 'settings'];
+const PAGES = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'changes', 'help', 'check', 'settings'];
 const POINT_TABS = ['points', 'users', 'stock'];
 
 let pass = 0;

@@ -236,14 +236,14 @@ const noImpl = list => list.filter(e => !/Not implemented/i.test(e));
   /* ---------- 6. Админ ---------- */
   console.log('[6/7] Телефон админа: 12 разделов и «Проверка»');
   const admin = await boot(makeDB('admin'));
-  const allPages = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'manual', 'changes', 'help', 'check', 'settings'];
+  const allPages = ['dashboard', 'cash', 'products', 'stock', 'points', 'time', 'analytics', 'changes', 'help', 'check', 'settings'];
   const bad = [], empty = [];
   for (const p of allPages) {
     const t = await go(admin, p);
     if (/Не удалось открыть|ограничен для вашей роли/i.test(t)) bad.push(p);
     if (!t.trim()) empty.push(p);
   }
-  add('12 разделов админа открываются', bad.length === 0 && empty.length === 0, [...bad, ...empty].join(','));
+  add('11 разделов админа открываются', bad.length === 0 && empty.length === 0, [...bad, ...empty].join(','));
   const checkText = await go(admin, 'check');
   add('«Проверка»: блок «Вечернее окно»', /Вечернее окно/.test(checkText));
   add('«Проверка»: строка «Ночная копия»', /Ночная копия|Ночные копии/.test(checkText));

@@ -21,7 +21,7 @@ SCRIPTS = [
     'safety.js', 'xlsx.js', 'import-data.js', 'photo-store.js', 'core.js', 'api.js', 'selfcheck.js', 'day-copy.js', 'night-backup.js', 'ui.js',
     'pages-auth.js', 'pages-dashboard.js', 'pages-cash.js',
     'pages-products.js', 'pages-stock.js', 'pages-points.js', 'pages-time.js',
-    'pages-analytics.js', 'pages-manual.js', 'pages-changes.js', 'pages-help.js', 'server-audit.js',
+    'pages-analytics.js', 'manual-sale.js', 'pages-changes.js', 'pages-help.js', 'server-audit.js',
     'pages-settings.js', 'pages-check.js', 'main.js'
 ]
 
