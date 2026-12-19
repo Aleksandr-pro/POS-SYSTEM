@@ -6,7 +6,7 @@
       "ok": true,
       "app": "POS Контроль API",
       "version": "1.2.0",
-      "time": 1797697916597,
+      "time": 1797698052573,
       "users": 30,
       "hasSecret": true,
       "db": true,
@@ -100,7 +100,7 @@
           "d": 1796980622598
         }
       },
-      "serverTime": 1797697919260
+      "serverTime": 1797698054828
     }
   },
   "syncRepeat": {
