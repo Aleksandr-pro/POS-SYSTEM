@@ -84,6 +84,19 @@ function ok(name, cond, extra) {
   ok('продано сегодня — −4', cells[4] === '−4', cells[4]);
   ok('конец дня — 41 и совпадает с остатком', /^41/.test(cells[5] || '') && cells[5] === cells[1], cells[5]);
 
+  /* ---------- на телефоне (<=760px) эти колонки не должны пропадать ----------
+     Владелец чаще всего правит остаток с телефона: если колонку прятать классом
+     hide-sm, он её просто не увидит. Таблица лежит в .table-wrap и прокручивается. */
+  const hidesOnPhone = th => th.classList.contains('hide-sm');
+  const hiddenHeads = Array.from(table.querySelectorAll('thead th')).filter(hidesOnPhone)
+    .map(th => String(th.textContent || '').trim());
+  const wanted = ['Остаток вчера', 'Поставка', 'Продано', 'Конец дня'];
+  ok('на телефоне видны все четыре колонки', wanted.every(h => hiddenHeads.indexOf(h) === -1),
+    'скрыты: ' + (hiddenHeads.join(', ') || 'ничего'));
+  ok('размерные ячейки этих колонок тоже не скрываются',
+    !Array.from(table.querySelectorAll('tbody tr:first-child td')).slice(2, 6).some(td => td.classList.contains('hide-sm')));
+  ok('таблица прокручивается по горизонтали, а не обрезается', !!box.querySelector('.table-wrap'));
+
   /* ---------- за период подписи меняются, числа считаются по журналу ---------- */
   const periodSel = box.querySelector('#stockSalesPeriod');
   ok('есть выбор периода', !!periodSel);

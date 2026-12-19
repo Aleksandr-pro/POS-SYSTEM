@@ -507,10 +507,10 @@
           '<td' + (user.role === 'admin' ? ' data-qty="' + p.id + '" class="qty-cell" title="Нажмите, чтобы изменить остаток"' : '') + '>' +
             '<span class="stock-qty ' + qtyCls + '">' + (qty === null ? '<span class="stock-qty-none">не учтён</span>' : qty + ' шт') + '</span>' +
             (user.role === 'admin' ? '<span class="qty-edit-hint">' + icon('edit', 12) + '</span>' : '') + '</td>' +
-          '<td class="text-right hide-sm">' + (startQty === null ? '<span class="muted small">—</span>' : fmtNumber(startQty) + ' шт') + '</td>' +
+          '<td class="text-right">' + (startQty === null ? '<span class="muted small">—</span>' : fmtNumber(startQty) + ' шт') + '</td>' +
           '<td class="text-right"><span class="stock-qty ' + (supplyInPeriod ? '' : 'muted') + '">' + (supplyInPeriod ? '+' + fmtNumber(supplyInPeriod) : '0') + '</span></td>' +
           '<td class="text-right"><span class="stock-qty ' + (soldInPeriod ? '' : 'muted') + '">' + (soldInPeriod ? '−' + fmtNumber(soldInPeriod) : '0') + '</span></td>' +
-          '<td class="text-right hide-sm">' + (endQty === null ? '<span class="muted small">—</span>' : fmtNumber(endQty) + ' шт') + '</td>' +
+          '<td class="text-right">' + (endQty === null ? '<span class="muted small">—</span>' : fmtNumber(endQty) + ' шт') + '</td>' +
           '<td class="hide-sm">' + (row
             ? '<div class="muted small nowrap">' + fmtDateTime(row.updatedAt) + '</div>' +
               (row.history && row.history[0] ? '<div class="cell-sub truncate" style="max-width:170px" title="' + esc(row.history[0].note) + '">' + esc(row.history[0].note) + '</div>' : '')
@@ -729,10 +729,10 @@
           '<div class="card-body" style="padding-top:0">' +
             '<div class="table-wrap"><table class="tbl" id="stockTable"><thead><tr>' +
               '<th>Товар</th><th class="text-right">Остаток</th>' +
-              '<th class="text-right hide-sm">' + esc(L.start) + '</th>' +
+              '<th class="text-right">' + esc(L.start) + '</th>' +
               '<th class="text-right">' + esc(L.supply) + '</th>' +
               '<th class="text-right">' + esc(L.sold) + '</th>' +
-              '<th class="text-right hide-sm">' + esc(L.end) + '</th>' +
+              '<th class="text-right">' + esc(L.end) + '</th>' +
               '<th class="hide-sm">Обновлено</th><th style="width:170px"></th>' +
             '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
           '</div>' +
