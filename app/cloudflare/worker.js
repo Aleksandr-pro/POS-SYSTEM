@@ -585,6 +585,108 @@ function sanitizeRecord(record) {
   return copy;
 }
 
+/* ============================ склад: слияние вместо перезаписи ============================
+
+   Строка склада — это ЖУРНАЛ движений: остаток = baseQty + сумма history[].delta.
+   Раньше push писал запись целиком («кто последний, тот и прав»). Из-за этого
+   правка остатка, сделанная владельцем, исчезала с сервера после первой же
+   продажи с другого устройства: у того устройства в записи правки нет, а
+   updatedAt новее — оно затирало всю строку. Владелец видел свои цифры (они
+   остались у него на устройстве), продавец — старые. Теперь сервер сам
+   объединяет журналы: движения складываются, ничего не теряется.
+
+   Логика — точная копия mergeStockRows() из app/src/core.js (тест
+   test/stock-sync-level.js сверяет оба варианта на одних данных). */
+
+const STOCK_HISTORY_LIMIT = 2000;
+
+function stockMoveKey(h) {
+  if (!h) return '';
+  if (h.saleId) return 'sale:' + h.saleId + ':' + (h.productId || '') + ':' + (Number(h.delta) || 0);
+  if (h.supplyId) return 'supply:' + h.supplyId + ':' + (Number(h.delta) || 0);
+  if (h.repairDay) return 'repair:' + (h.productId || '') + ':' + h.repairDay + ':' + (h.kind || '');
+  return 'm:' + (Number(h.at) || 0) + ':' + (Number(h.delta) || 0) + ':' + (h.kind || '') + ':' + (h.note || '');
+}
+
+/** Обрезка журнала: старые движения сворачиваются в baseQty (как на клиенте). */
+function trimStockRow(row) {
+  if (!row || !Array.isArray(row.history) || row.history.length <= STOCK_HISTORY_LIMIT) return row;
+  const dropped = row.history.slice(STOCK_HISTORY_LIMIT);
+  let sum = 0;
+  let lastAt = Number(row.baseAt) || 0;
+  for (const h of dropped) {
+    sum += Number(h.delta) || 0;
+    const at = Number(h.at) || 0;
+    if (at > lastAt) lastAt = at;
+  }
+  row.baseQty = (Number(row.baseQty) || 0) + sum;
+  row.baseAt = lastAt;
+  row.history = row.history.slice(0, STOCK_HISTORY_LIMIT);
+  return row;
+}
+
+/** Слияние двух копий одной строки склада: журналы складываются без дублей. */
+function mergeStockRecord(local, incoming) {
+  const l = local || {};
+  const inc = incoming || {};
+  const localBaseAt = Number(l.baseAt) || 0;
+  const incomingBaseAt = Number(inc.baseAt) || 0;
+  let base, baseAt;
+  if (localBaseAt >= incomingBaseAt) {
+    base = Number(l.baseQty) || 0;
+    baseAt = localBaseAt;
+  } else {
+    base = Number(inc.baseQty) || 0;
+    baseAt = incomingBaseAt;
+  }
+  const seen = {};
+  const out = [];
+  const add = function (h) {
+    if (!h || !h.delta) return;
+    if ((Number(h.at) || 0) <= baseAt) return; // уже учтено в baseQty
+    const k = stockMoveKey(h);
+    if (seen[k]) return;
+    seen[k] = 1;
+    out.push(h);
+  };
+  (Array.isArray(inc.history) ? inc.history : []).forEach(add);
+  (Array.isArray(l.history) ? l.history : []).forEach(add);
+  out.sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); });
+
+  let sum = 0;
+  out.forEach(function (h) { sum += Number(h.delta) || 0; });
+
+  const row = Object.assign({}, l, inc);
+  row.baseQty = base;
+  if (baseAt) row.baseAt = baseAt;
+  row.history = out;
+  row.qty = base + sum;
+  row.updatedAt = Math.max(Number(l.updatedAt) || 0, Number(inc.updatedAt) || 0);
+  return trimStockRow(row);
+}
+
+/** Отпечаток содержимого строки: по нему видно, изменилось ли что-то после слияния. */
+function stockFingerprint(row) {
+  const h = (row && Array.isArray(row.history)) ? row.history : [];
+  return [Number(row && row.baseQty) || 0, Number(row && row.baseAt) || 0,
+    Number(row && row.qty) || 0, h.map(stockMoveKey).sort().join(',')].join('|');
+}
+
+/** Текущая строка склада на сервере (без удалённых). */
+async function getStockRecord(env, id) {
+  const row = await env.DB.prepare(
+    "SELECT data, updated_at FROM records WHERE collection='stock' AND id=? AND deleted_at IS NULL"
+  ).bind(id).first();
+  if (!row) return null;
+  try {
+    const record = JSON.parse(row.data);
+    record.updatedAt = Math.max(Number(record.updatedAt) || 0, Number(row.updated_at) || 0);
+    return record;
+  } catch (e) {
+    return null;
+  }
+}
+
 /**
  * Товары, по которым у продавца есть остаток на его точках.
  * Нужны, чтобы товар с потерянной привязкой всё равно доехал до его устройства.
@@ -1223,6 +1325,37 @@ async function handleSync(request, env, actor) {
         const current = await getUserRecord(env, record.id);
         if (current && current.pass) record.pass = current.pass;
         else delete record.pass;
+      }
+
+      // Склад: не перезаписываем строку целиком, а сливаем журналы движений.
+      // Иначе правка остатка, сделанная на одном устройстве, исчезает после
+      // первой продажи с другого — там этой правки нет, а updatedAt новее.
+      if (collection === 'stock') {
+        const stored = await getStockRecord(env, record.id);
+        if (stored) {
+          const merged = mergeStockRecord(stored, record);
+          const changed = stockFingerprint(merged) !== stockFingerprint(stored);
+          accepted[collection].push(record.id);
+          if (changed) {
+            // отметку времени ставим серверную: это новое содержимое,
+            // и другие устройства обязаны его забрать
+            const stamp = nowMs();
+            merged.updatedAt = Math.max(Number(stored.updatedAt) || 0, Number(record.updatedAt) || 0);
+            statements.push(
+              env.DB.prepare(
+                `INSERT INTO records (collection, id, data, updated_at, deleted_at)
+                 VALUES (?,?,?,?,NULL)
+                 ON CONFLICT(collection, id) DO UPDATE SET
+                   data = excluded.data,
+                   updated_at = excluded.updated_at,
+                   deleted_at = NULL`
+              ).bind('stock', record.id, JSON.stringify(merged), stamp)
+            );
+            written++;
+            touchVersion(versionTouches, collection, stamp, 0);
+          }
+          continue;
+        }
       }
 
       statements.push(
