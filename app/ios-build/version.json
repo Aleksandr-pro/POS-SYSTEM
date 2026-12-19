@@ -1,12 +1,12 @@
 {
   "app": "pos-kontrol",
-  "version": "3.6.49",
+  "version": "3.6.50",
   "releasedAt": "2026-12-19",
   "forced": true,
   "graceSec": 180,
-  "notes": "Склад точки: все четыре колонки — остаток вчера, поставка, продано, конец дня — видны и на телефоне (таблица прокручивается).",
-  "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.49.apk",
-  "apkDrive": "https://drive.google.com/uc?export=download&id=1huqjDZW9B0-7BkpXn_nEaiE7pyH_Fcmf",
+  "notes": "Назначенные точки доезжают до телефона сами, без повторного входа: продавец снова видит свои точки.",
+  "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.50.apk",
+  "apkDrive": "",
   "apkSource": "github",
   "page": "https://pos-kontrol.vercel.app/"
 }

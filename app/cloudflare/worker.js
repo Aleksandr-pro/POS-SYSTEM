@@ -324,6 +324,13 @@ async function authenticate(request, env) {
 
 /* ============================ регистрация и вход ============================ */
 
+/** Копия записи сотрудника без хеша пароля — её можно отдавать на устройство. */
+function stripUserSecrets(user) {
+  const copy = Object.assign({}, user);
+  delete copy.pass;
+  return copy;
+}
+
 function publicUser(user) {
   const copy = Object.assign({}, user);
   delete copy.pass;
@@ -825,7 +832,14 @@ function scopeRecordsForActor(actor, collection, list, extra) {
     if (!pointId) return false;
     return allowed.indexOf(pointId) !== -1;
   };
-  if (collection === 'users') return [];
+  if (collection === 'users') {
+    // Сотруднику отдаём только его собственную запись — без хеша пароля.
+    // Раньше не-администратору не приходило ничего, и назначенные точки
+    // доезжали до устройства лишь при повторном входе: продавец неделями
+    // не видел новую точку (а после строгого фильтра в 3.6.47 — вообще ничего).
+    return list.filter(function (row) { return row && row.id === actor.id; })
+      .map(stripUserSecrets);
+  }
   if (collection === 'categories' || collection === 'settings') return list;
   if (collection === 'points') return list.filter(function (row) { return allowed.indexOf(row.id) !== -1; });
   if (collection === 'products') {

@@ -1005,6 +1005,14 @@ function updateUser(userId, patch) {
   if (!user) throw new Error('Пользователь не найден');
   if (patch && (patch.pointIds || patch.pointId !== undefined)) {
     var nextIds = normalizePointIds(patch.pointIds, patch.pointId);
+    // Точки, которых на этом устройстве ещё нет (не доехали из синхронизации),
+    // не выбрасываем: иначе сохранение карточки сотрудника молча лишает его
+    // доступа к точке, которая просто не успела появиться локально.
+    (Array.isArray(user.pointIds) ? user.pointIds : []).forEach(function (id) {
+      if (!id || nextIds.indexOf(id) !== -1) return;
+      if (DB.points.some(function (p) { return p.id === id; })) return;   // такую точку сняли осознанно
+      nextIds.push(id);
+    });
     patch = Object.assign({}, patch, { pointIds: nextIds, pointId: nextIds[0] || null });
   }
   Object.assign(user, patch);
