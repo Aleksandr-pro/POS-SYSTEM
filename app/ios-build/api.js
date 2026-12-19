@@ -843,6 +843,46 @@
     return applied;
   }
 
+  /**
+   * Своя запись сотрудника из ответа синхронизации.
+   *
+   * Назначенные точки приезжали на устройство только при входе: продавец, который
+   * не выходил из приложения, мог неделями не видеть новую точку, а после
+   * строгого фильтра в 3.6.47 — не видеть ни одной. Сервер теперь присылает
+   * запись сотрудника в каждом ответе (`user`), здесь её и применяем.
+   */
+  function applySelfUser(serverUser) {
+    if (!serverUser || !serverUser.id) return false;
+    if (serverUser.pointIds === undefined && serverUser.pointId === undefined) return false;
+    var local = (DB.users || []).filter(function (u) { return u && u.id === serverUser.id; })[0];
+    if (!local) return false;
+
+    var serverIds = Array.isArray(serverUser.pointIds) ? serverUser.pointIds.filter(Boolean) : [];
+    if (!serverIds.length && serverUser.pointId) serverIds = [serverUser.pointId];
+    var localIds = Array.isArray(local.pointIds) ? local.pointIds.filter(Boolean) : [];
+    if (!localIds.length && local.pointId) localIds = [local.pointId];
+
+    var same = serverIds.length === localIds.length && serverIds.every(function (id) {
+      return localIds.indexOf(id) !== -1;
+    });
+
+    var changed = false;
+    if (!same) {
+      // сервер — источник правды по назначениям: убираем и добавляем ровно то, что он сказал
+      local.pointIds = serverIds.slice();
+      local.pointId = local.pointIds[0] || null;
+      changed = true;
+      var session = DB.session;
+      if (session && session.pointId && local.pointIds.indexOf(session.pointId) === -1) {
+        session.pointId = null;   // активной точки больше нет — приложение выберет первую доступную
+      }
+    }
+    if (serverUser.updatedAt && serverUser.updatedAt > (local.updatedAt || 0)) {
+      local.updatedAt = serverUser.updatedAt;
+    }
+    return changed;
+  }
+
   function pruneDeletions(sent) {
     var state = ensureSyncState();
     Object.keys(sent || {}).forEach(function (collection) {
@@ -1060,6 +1100,8 @@
       });
 
       var applied = mergeCollections(result.changes, result.deletions);
+      // своя запись: назначенные точки должны доехать без повторного входа
+      if (applySelfUser(result.user)) applied++;
       if (!pushOnly) {
         var patch = { lastPullAt: Date.now() };
         if (result.collections) patch.catalogVer = result.collections;
@@ -1963,6 +2005,7 @@
     markVersions: markVersions,
     markDeleted: markDeleted,
     mergeCollections: mergeCollections,
+    applySelfUser: applySelfUser,
     serverLogin: serverLogin,
     adoptLocalAccount: adoptLocalAccount,
     remapUserId: remapUserId,
