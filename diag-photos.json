@@ -5,7 +5,23 @@
     "body": "{\"error\":\"Нет такого снимка\"}"
   },
   "login": {
-    "status": 503,
-    "ok": false
+    "status": 200,
+    "ok": true
+  },
+  "upload": {
+    "status": 200,
+    "key": "p:7890f25cd6a63aec87448c181ac0774f13dbe1ed1e656fe482883e608be0aa73",
+    "url": "https://pos-system.my-tt-accaunt235.workers.dev/api/photos/p:7890f25cd6a63aec87448c181ac0774f13dbe1ed1e656fe482883e608be0aa73"
+  },
+  "download": {
+    "status": 200,
+    "bytes": 66,
+    "sameBytes": true,
+    "contentType": "image/png",
+    "cache": "public, max-age=31536000, immutable"
+  },
+  "dedupe": {
+    "sameKey": true,
+    "status": 200
   }
 }
