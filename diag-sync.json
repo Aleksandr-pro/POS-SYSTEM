@@ -3,19 +3,23 @@
   "health": {
     "status": 200,
     "body": {
-      "ok": false,
+      "ok": true,
       "app": "POS Контроль API",
-      "version": "1.0.0",
-      "time": 1796661458861,
-      "users": -1,
+      "version": "1.2.0",
+      "time": 1797697916597,
+      "users": 30,
       "hasSecret": true,
       "db": true,
       "dbBinding": "DB",
-      "dbError": "D1_ERROR: Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue. See https://developers.cloudflare.com/d1/platform/limits/ for more details.",
+      "dbError": null,
       "features": [
         "init",
         "db-alias",
-        "health"
+        "health",
+        "revenue",
+        "versions",
+        "paged-bootstrap",
+        "budget"
       ],
       "photos": true,
       "bindings": [
@@ -27,7 +31,81 @@
     }
   },
   "login": {
-    "status": 503,
-    "error": "Дневной лимит базы исчерпан — данные обновятся после 05:00 (полночь UTC)"
+    "status": 200,
+    "error": null
+  },
+  "sync": {
+    "status": 200,
+    "error": null,
+    "details": null,
+    "counts": {
+      "sales": 200
+    },
+    "raw": null
+  },
+  "photos": {
+    "status": 404,
+    "body": "{\"error\":\"Нет такого снимка\"}"
+  },
+  "ping": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "v": 1797697020880,
+      "d": 1796980622598,
+      "catalog": "1797658092328",
+      "collections": {
+        "categories": {
+          "v": 1796926955941,
+          "d": 0
+        },
+        "points": {
+          "v": 1796630251597,
+          "d": 1796629908838
+        },
+        "products": {
+          "v": 1796643454278,
+          "d": 1796643454278
+        },
+        "saleChanges": {
+          "v": 1797596310412,
+          "d": 0
+        },
+        "sales": {
+          "v": 1797697019538,
+          "d": 1792431705430
+        },
+        "settings": {
+          "v": 1797474393200,
+          "d": 0
+        },
+        "stock": {
+          "v": 1797697020880,
+          "d": 1795979217432
+        },
+        "stockChecks": {
+          "v": 1797695185905,
+          "d": 0
+        },
+        "supplies": {
+          "v": 1797420441511,
+          "d": 0
+        },
+        "time": {
+          "v": 1797695182105,
+          "d": 0
+        },
+        "users": {
+          "v": 1797658092310,
+          "d": 1796980622598
+        }
+      },
+      "serverTime": 1797697919260
+    }
+  },
+  "syncRepeat": {
+    "status": 200,
+    "error": null,
+    "details": null
   }
 }
