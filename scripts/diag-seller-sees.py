@@ -75,6 +75,31 @@ def summary(payload):
     return out
 
 
+def bootstrap_all(url, token, collection, limit=1000, max_pages=20):
+    """Все записи коллекции через /api/bootstrap (постранично).
+
+    Синхронизация отдаёт коллекции вперемешку и упирается в первую страницу —
+    из-за этого отчёт раньше показывал «точек 0». Здесь тянем именно точки и
+    сотрудников, чтобы видеть назначения.
+    """
+    out = []
+    after, after_id = 0, ''
+    for _ in range(max_pages):
+        query = '/api/bootstrap?collection=%s&limit=%d' % (collection, limit)
+        if after or after_id:
+            query += '&after=%d&afterId=%s' % (after, after_id)
+        code, payload = call(url, query, token=token)
+        if code != 200:
+            return out, code
+        rows = ((payload.get('changes') or {}).get(collection)) or []
+        out.extend(rows)
+        nxt = payload.get('next') or {}
+        if not payload.get('hasMore') or not nxt:
+            break
+        after, after_id = int(nxt.get('after') or 0), str(nxt.get('afterId') or '')
+    return out, 200
+
+
 def main():
     if len(sys.argv) < 2:
         print('укажите адрес сервера')
@@ -104,7 +129,13 @@ def main():
         report['owner']['sync'] = code
         report['owner']['counts'] = summary(payload)
         changes = payload.get('changes') or {}
-        points = changes.get('points') or []
+        # точки и сотрудников тянем отдельно: в синхронизации они попадают
+        # не на первую страницу, и отчёт показывал пустой список
+        points, points_code = bootstrap_all(url, token, 'points')
+        users_boot, users_code = bootstrap_all(url, token, 'users')
+        report['owner']['bootstrap'] = {'points': points_code, 'users': users_code}
+        if not points:
+            points = changes.get('points') or []
         point_names = {p.get('id'): p.get('name') for p in points}
         report['owner']['points'] = [{'id': p.get('id'), 'name': p.get('name'),
                                       'deleted': bool(p.get('deleted'))} for p in points]
@@ -125,7 +156,7 @@ def main():
         dups = Counter((p.get('name') or '').strip().lower() for p in points)
         report['owner']['duplicatePointNames'] = {name: count for name, count in dups.items() if count > 1}
 
-        users = changes.get('users') or []
+        users = users_boot or (changes.get('users') or [])
         people = []
         for row in users:
             ids = row.get('pointIds') or ([row.get('pointId')] if row.get('pointId') else [])
