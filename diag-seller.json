@@ -8,10 +8,413 @@
       "sales": 200,
       "hasMore": true
     },
-    "points": [],
+    "bootstrap": {
+      "points": 200,
+      "users": 200
+    },
+    "points": [
+      {
+        "id": "a3e100b8-e0b9-4338-94f8-1d031c862198",
+        "name": "Гипс • My kids",
+        "deleted": false
+      },
+      {
+        "id": "01d38980-f7b8-4f4e-aca9-1ff0b519a265",
+        "name": "Косички •MyKids",
+        "deleted": false
+      },
+      {
+        "id": "6437a74e-adfe-4c6c-b8f0-a5ec0120872c",
+        "name": "Косички • Керуен",
+        "deleted": false
+      },
+      {
+        "id": "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+        "name": "Аквагрим • Керуен",
+        "deleted": false
+      },
+      {
+        "id": "ead00954-9dc0-44df-a030-5020a382d7c9",
+        "name": "Гипс • Керуен",
+        "deleted": false
+      },
+      {
+        "id": "633eae9f-cde3-424e-b370-59b81a7181de",
+        "name": "Косички •Skay",
+        "deleted": false
+      },
+      {
+        "id": "0c182b2f-5394-4331-a66d-3df0067a1f36",
+        "name": "Гипс • Skay",
+        "deleted": false
+      }
+    ],
     "stockPerPoint": [],
     "duplicatePointNames": {},
-    "users": [],
+    "users": [
+      {
+        "username": "testus",
+        "fullName": "ТЕСТОВЫЙ ПОЛЬЗОВАТЕЛЬ",
+        "role": "seller",
+        "points": [],
+        "pointIds": [],
+        "hasPassword": true
+      },
+      {
+        "username": "aleksei12",
+        "fullName": "Александр",
+        "role": "dev",
+        "points": [],
+        "pointIds": [],
+        "hasPassword": true
+      },
+      {
+        "username": "owner",
+        "fullName": "owner",
+        "role": "admin",
+        "points": [],
+        "pointIds": [],
+        "hasPassword": true
+      },
+      {
+        "username": "Almina",
+        "fullName": "Исанова Альмина",
+        "role": "seller",
+        "points": [
+          "Гипс • Skay"
+        ],
+        "pointIds": [
+          "0c182b2f-5394-4331-a66d-3df0067a1f36"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Karlygash",
+        "fullName": "Ануарова Қарлығаш",
+        "role": "seller",
+        "points": [
+          "Гипс • Skay"
+        ],
+        "pointIds": [
+          "0c182b2f-5394-4331-a66d-3df0067a1f36"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Aisulu",
+        "fullName": "Тлес Айсулу",
+        "role": "seller",
+        "points": [
+          "Гипс • Skay",
+          "Косички •Skay"
+        ],
+        "pointIds": [
+          "0c182b2f-5394-4331-a66d-3df0067a1f36",
+          "633eae9f-cde3-424e-b370-59b81a7181de"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Aisha_",
+        "fullName": "Тулеу Айша",
+        "role": "seller",
+        "points": [
+          "Гипс • Керуен"
+        ],
+        "pointIds": [
+          "ead00954-9dc0-44df-a030-5020a382d7c9"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Adylbai",
+        "fullName": "Адильбай Адия",
+        "role": "seller",
+        "points": [
+          "Косички •Skay"
+        ],
+        "pointIds": [
+          "633eae9f-cde3-424e-b370-59b81a7181de"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Salima",
+        "fullName": "Кайса Салима",
+        "role": "seller",
+        "points": [
+          "Гипс • Керуен"
+        ],
+        "pointIds": [
+          "ead00954-9dc0-44df-a030-5020a382d7c9"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Nurdana_",
+        "fullName": "Мусаева Нурдана",
+        "role": "seller",
+        "points": [
+          "Косички •Skay"
+        ],
+        "pointIds": [
+          "633eae9f-cde3-424e-b370-59b81a7181de"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Nurdana_1",
+        "fullName": "Калыбай Нурдана",
+        "role": "seller",
+        "points": [
+          "Гипс • Skay"
+        ],
+        "pointIds": [
+          "0c182b2f-5394-4331-a66d-3df0067a1f36"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Sarsenbaeva",
+        "fullName": "Сарсенбаева Адина",
+        "role": "seller",
+        "points": [
+          "Косички •Skay"
+        ],
+        "pointIds": [
+          "633eae9f-cde3-424e-b370-59b81a7181de"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Phatima",
+        "fullName": "Артур Фатима",
+        "role": "seller",
+        "points": [
+          "Гипс • Skay"
+        ],
+        "pointIds": [
+          "0c182b2f-5394-4331-a66d-3df0067a1f36"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Alina_1",
+        "fullName": "Шойонова Алина",
+        "role": "seller",
+        "points": [
+          "Косички • Керуен"
+        ],
+        "pointIds": [
+          "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Angelina",
+        "fullName": "Ангелина Сыпко",
+        "role": "seller",
+        "points": [
+          "Аквагрим • Керуен",
+          "Косички • Керуен"
+        ],
+        "pointIds": [
+          "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+          "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "adikona",
+        "fullName": "Адия",
+        "role": "seller",
+        "points": [
+          "Косички •MyKids"
+        ],
+        "pointIds": [
+          "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "kamila.keryen",
+        "fullName": "kamila.keryen",
+        "role": "seller",
+        "points": [
+          "Аквагрим • Керуен",
+          "Косички • Керуен"
+        ],
+        "pointIds": [
+          "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+          "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Kamilla",
+        "fullName": "Дюсенова Камилла",
+        "role": "seller",
+        "points": [
+          "Гипс • Skay",
+          "Гипс • Керуен"
+        ],
+        "pointIds": [
+          "0c182b2f-5394-4331-a66d-3df0067a1f36",
+          "ead00954-9dc0-44df-a030-5020a382d7c9"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "milanayralsk",
+        "fullName": "milanayralsk",
+        "role": "seller",
+        "points": [
+          "Гипс • My kids"
+        ],
+        "pointIds": [
+          "a3e100b8-e0b9-4338-94f8-1d031c862198"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "adiiayralsk",
+        "fullName": "adiiayralsk",
+        "role": "seller",
+        "points": [
+          "Косички •MyKids"
+        ],
+        "pointIds": [
+          "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "dariiayralsk",
+        "fullName": "dariiayralsk",
+        "role": "seller",
+        "points": [
+          "Гипс • My kids",
+          "Косички •MyKids"
+        ],
+        "pointIds": [
+          "a3e100b8-e0b9-4338-94f8-1d031c862198",
+          "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "saltanatyralsk",
+        "fullName": "saltanatyralsk",
+        "role": "seller",
+        "points": [
+          "Гипс • My kids"
+        ],
+        "pointIds": [
+          "a3e100b8-e0b9-4338-94f8-1d031c862198"
+        ],
+        "hasPassword": false
+      },
+      {
+        "username": "akbotakeryen",
+        "fullName": "akbotakeryen",
+        "role": "seller",
+        "points": [
+          "Аквагрим • Керуен",
+          "Косички • Керуен"
+        ],
+        "pointIds": [
+          "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+          "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Arina_keruen",
+        "fullName": "Арина Керуен",
+        "role": "seller",
+        "points": [
+          "Косички • Керуен",
+          "Аквагрим • Керуен"
+        ],
+        "pointIds": [
+          "6437a74e-adfe-4c6c-b8f0-a5ec0120872c",
+          "e26b0fe1-6199-462a-a3ed-b3ff157900e5"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Ainellya",
+        "fullName": "Айнэлля Нагметова",
+        "role": "seller",
+        "points": [
+          "Гипс • My kids",
+          "Косички •MyKids"
+        ],
+        "pointIds": [
+          "a3e100b8-e0b9-4338-94f8-1d031c862198",
+          "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Aigaeim_Z",
+        "fullName": "Айганым",
+        "role": "seller",
+        "points": [
+          "Косички •Skay"
+        ],
+        "pointIds": [
+          "633eae9f-cde3-424e-b370-59b81a7181de"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Saltanat",
+        "fullName": "Салтанат уральск",
+        "role": "seller",
+        "points": [
+          "Гипс • My kids"
+        ],
+        "pointIds": [
+          "a3e100b8-e0b9-4338-94f8-1d031c862198"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "Zhangeldi",
+        "fullName": "Жангельді Айжан",
+        "role": "seller",
+        "points": [
+          "Гипс • Керуен"
+        ],
+        "pointIds": [
+          "ead00954-9dc0-44df-a030-5020a382d7c9"
+        ],
+        "hasPassword": true
+      },
+      {
+        "username": "admin2025",
+        "fullName": "Юлия",
+        "role": "admin",
+        "points": [],
+        "pointIds": [],
+        "hasPassword": true
+      },
+      {
+        "username": "Zhanerke_A",
+        "fullName": "Жанерке",
+        "role": "seller",
+        "points": [
+          "Косички •MyKids",
+          "Косички •Skay"
+        ],
+        "pointIds": [
+          "01d38980-f7b8-4f4e-aca9-1ff0b519a265",
+          "633eae9f-cde3-424e-b370-59b81a7181de"
+        ],
+        "hasPassword": true
+      }
+    ],
     "productPointKinds": {},
     "productsWithStockLimited": 0,
     "productsPerPoint": [],
@@ -21,40 +424,563 @@
   },
   "sellers": [
     {
-      "username": "yerkenaz_1",
+      "username": "testus",
+      "login": 200,
+      "error": null,
+      "userPointIds": [],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "НЕТ НИ ОДНОЙ ТОЧКИ в аккаунте"
+    },
+    {
+      "username": "Almina",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Karlygash",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Aisulu",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36",
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Aisha_",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "ead00954-9dc0-44df-a030-5020a382d7c9"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Adylbai",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Salima",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "ead00954-9dc0-44df-a030-5020a382d7c9"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Nurdana_",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Nurdana_1",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Sarsenbaeva",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Phatima",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Alina_1",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Angelina",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+        "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "adikona",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "kamila.keryen",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+        "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Kamilla",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "0c182b2f-5394-4331-a66d-3df0067a1f36",
+        "ead00954-9dc0-44df-a030-5020a382d7c9"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "milanayralsk",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "a3e100b8-e0b9-4338-94f8-1d031c862198"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "adiiayralsk",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "dariiayralsk",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "a3e100b8-e0b9-4338-94f8-1d031c862198",
+        "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "saltanatyralsk",
       "login": 401,
       "error": "Неверное имя пользователя или пароль",
       "verdict": "вход не выполнен (пароль не совпадает с логином): Неверное имя пользователя или пароль"
     },
     {
-      "username": "veronika_",
-      "login": 401,
-      "error": "Неверное имя пользователя или пароль",
-      "verdict": "вход не выполнен (пароль не совпадает с логином): Неверное имя пользователя или пароль"
+      "username": "akbotakeryen",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "e26b0fe1-6199-462a-a3ed-b3ff157900e5",
+        "6437a74e-adfe-4c6c-b8f0-a5ec0120872c"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
     },
     {
-      "username": "alina",
-      "login": 401,
-      "error": "Неверное имя пользователя или пароль",
-      "verdict": "вход не выполнен (пароль не совпадает с логином): Неверное имя пользователя или пароль"
+      "username": "Arina_keruen",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "6437a74e-adfe-4c6c-b8f0-a5ec0120872c",
+        "e26b0fe1-6199-462a-a3ed-b3ff157900e5"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
     },
     {
-      "username": "kamillagips",
-      "login": 401,
-      "error": "Неверное имя пользователя или пароль",
-      "verdict": "вход не выполнен (пароль не совпадает с логином): Неверное имя пользователя или пароль"
+      "username": "Ainellya",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "a3e100b8-e0b9-4338-94f8-1d031c862198",
+        "01d38980-f7b8-4f4e-aca9-1ff0b519a265"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
     },
     {
-      "username": "aissulu_04",
-      "login": 401,
-      "error": "Неверное имя пользователя или пароль",
-      "verdict": "вход не выполнен (пароль не совпадает с логином): Неверное имя пользователя или пароль"
+      "username": "Aigaeim_Z",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
     },
     {
-      "username": "qaraqat",
-      "login": 401,
-      "error": "Неверное имя пользователя или пароль",
-      "verdict": "вход не выполнен (пароль не совпадает с логином): Неверное имя пользователя или пароль"
+      "username": "Saltanat",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "a3e100b8-e0b9-4338-94f8-1d031c862198"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Zhangeldi",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "ead00954-9dc0-44df-a030-5020a382d7c9"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
+    },
+    {
+      "username": "Zhanerke_A",
+      "login": 200,
+      "error": null,
+      "userPointIds": [
+        "01d38980-f7b8-4f4e-aca9-1ff0b519a265",
+        "633eae9f-cde3-424e-b370-59b81a7181de"
+      ],
+      "role": "seller",
+      "sync": 200,
+      "counts": {
+        "hasMore": true
+      },
+      "points": [],
+      "stockPointIds": [],
+      "stockRows": 0,
+      "stockQty": 0,
+      "products": 0,
+      "sales": 0,
+      "hasMore": true,
+      "verdict": "точки назначены, но сервер их не нашёл"
     }
   ]
 }
