@@ -1,62 +1,118 @@
 /**
- * Таблица склада точки показывает не только остаток:
- *  - сколько продано за выбранный период;
- *  - сколько пришло (поставки/пополнения);
- *  - сколько было на начало периода (вчерашний остаток).
+ * Таблица склада точки (Точки продаж → Склад) показывает те же четыре числа,
+ * что и отчёт «Склад»: остаток вчера, поставка, продано, конец дня.
+ *
+ * Зачем: владелец выравнивает остатки именно здесь (нажимает «Остаток» и правит),
+ * и раньше приходилось держать в голове цифры из другого раздела.
+ *
+ * Проверяем не строки исходника, а то, что реально нарисовано: заголовки колонок
+ * и числа в ячейках для известного журнала движений.
+ *
+ * Запуск: cd app && node test/stock-period-columns.js
  */
 const fs = require('fs');
 const { VirtualConsole, JSDOM } = require('jsdom');
 const html = fs.readFileSync(__dirname + '/../dist/index.html', 'utf8');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
+let passed = 0, failed = 0;
+function ok(name, cond, extra) {
+  if (cond) { passed++; console.log('  ✓ ' + name + (extra ? ' — ' + extra : '')); }
+  else { failed++; console.log('  ✗ ' + name + (extra ? ' — ' + extra : '')); }
+}
+
 (async () => {
+  console.log('\n=== Склад точки: остаток вчера / поставка / продано / конец дня ===');
   const now = Date.now();
+  const H = 3600000;
+
   const db = {
     version: 1,
-    users: [{ id: 'u_a', username: 'o', fullName: 'В', role: 'admin', createdAt: 1 }],
+    users: [{ id: 'u_a', username: 'o', fullName: 'Владелец', role: 'admin', createdAt: 1 }],
     points: [{ id: 'p1', name: 'Керуен' }],
     categories: [{ id: 'c1', name: 'Гипс' }],
     products: [{ id: 'pr1', name: 'Маленькие', price: 1200, pointIds: ['p1'], createdAt: 1 }],
     sales: [], supplies: [], saleChanges: [], expenses: [], time: [], stockChecks: [],
+    // вчера остаток был 40 → упал до 35; сегодня +10 поставка, две продажи (−3 и −1) → 41
     stock: [{
-      id: 'st1', pointId: 'p1', productId: 'pr1', qty: 46, baseQty: 40, updatedAt: now,
+      id: 'st1', pointId: 'p1', productId: 'pr1', qty: 41, baseQty: 40, updatedAt: now,
       history: [
-        { at: now - 6 * 3600000, delta: 10, kind: 'supply', note: 'Поставка' },
-        { at: now - 3 * 3600000, delta: -3, kind: 'sale', note: 'Продажа' },
-        { at: now - 1 * 3600000, delta: -1, kind: 'sale', note: 'Продажа' },
-        { at: now - 40 * 3600000, delta: -5, kind: 'sale', note: 'Вчерашняя продажа' }
+        { at: now - 1 * H, delta: -1, qtyAfter: 41, kind: 'sale', note: 'Продажа' },
+        { at: now - 3 * H, delta: -3, qtyAfter: 42, kind: 'sale', note: 'Продажа' },
+        { at: now - 6 * H, delta: 10, qtyAfter: 45, kind: 'supply', note: 'Поставка' },
+        { at: now - 40 * H, delta: -5, qtyAfter: 35, kind: 'sale', note: 'Вчерашняя продажа' }
       ]
     }],
     settings: { companyName: 'POS', importedRanges: [] },
     session: { userId: 'u_a', at: now }
   };
+
   const dom = new JSDOM(html, {
-    url: 'https://pos.test/#/stock', runScripts: 'dangerously', pretendToBeVisual: true,
+    url: 'https://pos.test/#/points', runScripts: 'dangerously', pretendToBeVisual: true,
     virtualConsole: new VirtualConsole(),
     beforeParse(w) {
       w.localStorage.setItem('poskontrol_db_v1', JSON.stringify(db));
       w.matchMedia = w.matchMedia || function () { return { matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }; };
       w.fetch = () => Promise.reject(new Error('offline'));
+      w.scrollTo = function () {};
     }
   });
   const w = dom.window;
-
   await wait(1800);
 
-  const built = html + '\n' + fs.readdirSync(__dirname + '/../dist')
-    .filter(f => /\.(js|css)$/.test(f)).map(f => fs.readFileSync(__dirname + '/../dist/' + f, 'utf8')).join('\n');
+  const admin = w.DB.users[0];
+  const box = w.document.createElement('div');
+  w.document.body.appendChild(box);
+  w.renderStockTable(box, { user: admin, pointId: 'p1', showPointSelect: true, ctx: { navigate() {}, rerender() {} } });
+  await wait(120);
 
-  const results = [
-    ['есть колонка «Продано» за период', built.indexOf("Продано · ' + esc(periodInfo.label)") !== -1],
-    ['есть колонка «Приход»', built.indexOf("'<th class=\"text-right\">Приход</th>'") !== -1],
-    ['есть колонка «Было на начало»', built.indexOf('Было на начало') !== -1],
-    ['остаток считается по журналу движений', built.indexOf('stockPeriod()') !== -1 && built.indexOf('netInPeriod') !== -1],
-    ['период у склада и продаж общий', built.indexOf('var unifiedPeriod = stockPeriod();') !== -1],
-    ['движения считаются только внутри периода', built.indexOf('if (at < periodInfo.from || at > periodInfo.to) return;') !== -1]
-  ];
+  const table = box.querySelector('#stockTable');
+  ok('таблица остатков отрисована', !!table);
+  if (!table) { console.log('\n=== Итог: ' + passed + ' успешно, ' + failed + ' с ошибками ==='); process.exit(1); }
 
-  let bad = 0;
-  results.forEach(([n, c]) => { if (!c) bad++; console.log((c ? '  ✓ ' : '  ✗ ') + n); });
-  console.log('\n=== Итог: ' + (results.length - bad) + ' успешно, ' + bad + ' с ошибками ===');
-  process.exit(bad ? 1 : 0);
+  const heads = Array.from(table.querySelectorAll('thead th')).map(th => String(th.textContent || '').trim());
+  ok('колонка «Остаток вчера»', heads.indexOf('Остаток вчера') !== -1, heads.join(' | '));
+  ok('колонка «Поставка»', heads.indexOf('Поставка') !== -1);
+  ok('колонка «Продано»', heads.indexOf('Продано') !== -1);
+  ok('колонка «Конец дня»', heads.indexOf('Конец дня') !== -1);
+  ok('остаток остался первым и редактируемым', heads[1] === 'Остаток' && !!table.querySelector('td[data-qty]'));
+
+  const cells = Array.from(table.querySelectorAll('tbody tr:first-child td')).map(td => String(td.textContent || '').replace(/\u00a0/g, ' ').trim());
+  ok('остаток сейчас — 41', /^41/.test(cells[1] || ''), cells[1]);
+  ok('остаток вчера — 35', /^35/.test(cells[2] || ''), cells[2]);
+  ok('поставка сегодня — +10', cells[3] === '+10', cells[3]);
+  ok('продано сегодня — −4', cells[4] === '−4', cells[4]);
+  ok('конец дня — 41 и совпадает с остатком', /^41/.test(cells[5] || '') && cells[5] === cells[1], cells[5]);
+
+  /* ---------- за период подписи меняются, числа считаются по журналу ---------- */
+  const periodSel = box.querySelector('#stockSalesPeriod');
+  ok('есть выбор периода', !!periodSel);
+  if (periodSel) {
+    periodSel.value = 'month';
+    periodSel.dispatchEvent(new w.Event('change'));
+    await wait(300);
+    const box2 = w.document.createElement('div');
+    w.document.body.appendChild(box2);
+    w.renderStockTable(box2, { user: admin, pointId: 'p1', showPointSelect: true, ctx: { navigate() {}, rerender() {} } });
+    await wait(120);
+    const heads2 = Array.from(box2.querySelectorAll('#stockTable thead th')).map(th => String(th.textContent || '').trim());
+    ok('за период: «Остаток на начало»', heads2.indexOf('Остаток на начало') !== -1, heads2.join(' | '));
+    ok('за период: «Остаток на конец»', heads2.indexOf('Остаток на конец') !== -1);
+    const cells2 = Array.from(box2.querySelectorAll('#stockTable tbody tr:first-child td')).map(td => String(td.textContent || '').replace(/\u00a0/g, ' ').trim());
+    ok('за месяц вчерашний остаток — 40 (до вчерашней продажи)', /^40/.test(cells2[2] || ''), cells2[2]);
+    ok('за месяц продано — 9 (5 + 3 + 1)', cells2[4] === '−9', cells2[4]);
+    ok('за месяц конец — 41', /^41/.test(cells2[5] || ''), cells2[5]);
+  }
+
+  /* ---------- продавцу править остаток по-прежнему нельзя ---------- */
+  const seller = { id: 'u_1', role: 'seller', fullName: 'Гүлнар', pointIds: ['p1'] };
+  const box3 = w.document.createElement('div');
+  w.document.body.appendChild(box3);
+  w.DB.users.push(seller);
+  w.renderStockTable(box3, { user: seller, pointId: 'p1', showPointSelect: false, ctx: { navigate() {}, rerender() {} } });
+  await wait(120);
+  ok('у продавца остаток не редактируется', !box3.querySelector('td[data-qty]'));
+
+  console.log('\n=== Итог: ' + passed + ' успешно, ' + failed + ' с ошибками ===');
+  process.exit(failed ? 1 : 0);
 })();

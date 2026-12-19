@@ -114,6 +114,7 @@ echo '{"tool_input":{"command":"git push origin main"}}' | .claude/hooks/block-d
 | Продавец видит только свои чеки | tdd | `app/test/seller-cash.js` |
 | Точка в отметке прихода | tdd | `app/test/time-point.js` |
 | Склад: правка остатка доезжает до второго устройства | diagnosing-bugs | `app/test/stock-sync-level.js` |
+| Склад точки: колонки «вчера / поставка / продано / конец дня» | tdd | `app/test/stock-period-columns.js` |
 | Перед PR / после серии коммитов | code-review (2 оси) | `docs/skills/code-review.md` |
 | Выпуск версии | release | `docs/skills/release.md` |
 | Незнакомый участок кода (>10 файлов) | разведка по `explore` (локально, `rg`) | `docs/skills/README.md` §5 |

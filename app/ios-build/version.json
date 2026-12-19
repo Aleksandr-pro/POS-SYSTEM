@@ -1,12 +1,12 @@
 {
   "app": "pos-kontrol",
-  "version": "3.6.47",
-  "releasedAt": "2026-12-18",
+  "version": "3.6.48",
+  "releasedAt": "2026-12-19",
   "forced": true,
   "graceSec": 180,
-  "notes": "В кассе продавец видит только свои чеки. В табеле у сотрудника показана точка, на которой он отметил приход.",
-  "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.47.apk",
-  "apkDrive": "https://drive.google.com/uc?export=download&id=1cyiEnsE8QhrfsdIjdlq0CEE5797NKSHX",
+  "notes": "Склад точки показывает остаток вчера, поставку, продано и конец дня — выравнивать остатки можно там же, где вы их правите.",
+  "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.48.apk",
+  "apkDrive": "",
   "apkSource": "github",
   "page": "https://pos-kontrol.vercel.app/"
 }
