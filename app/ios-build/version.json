@@ -6,7 +6,7 @@
   "graceSec": 180,
   "notes": "Склад стал понятным: остатки меняются на самой странице «Склад», «0» значит «нет в наличии», а «Пересчёт» выравнивает весь склад за один проход.",
   "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.52.apk",
-  "apkDrive": "",
+  "apkDrive": "https://drive.google.com/uc?export=download&id=1Byd6pktgqJJpbAV-llCDunIvm88FTl2-",
   "apkSource": "github",
   "page": "https://pos-kontrol.vercel.app/"
 }
