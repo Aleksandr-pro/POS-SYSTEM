@@ -75,14 +75,16 @@ function ok(name, cond, extra) {
   ok('колонка «Поставка»', heads.indexOf('Поставка') !== -1);
   ok('колонка «Продано»', heads.indexOf('Продано') !== -1);
   ok('колонка «Конец дня»', heads.indexOf('Конец дня') !== -1);
-  ok('остаток остался первым и редактируемым', heads[1] === 'Остаток' && !!table.querySelector('td[data-qty]'));
+  // По просьбе владельца графы «Остаток» больше нет: то же число стоит в «Конец дня»,
+  // две одинаковые цифры под разными названиями путали. «Остаток вчера» остался.
+  ok('графы «Остаток» больше нет', heads.indexOf('Остаток') === -1, heads.join(' | '));
+  ok('первой числовой колонкой идёт «Остаток вчера»', heads[1] === 'Остаток вчера', heads[1]);
 
   const cells = Array.from(table.querySelectorAll('tbody tr:first-child td')).map(td => String(td.textContent || '').replace(/\u00a0/g, ' ').trim());
-  ok('остаток сейчас — 41', /^41/.test(cells[1] || ''), cells[1]);
-  ok('остаток вчера — 35', /^35/.test(cells[2] || ''), cells[2]);
-  ok('поставка сегодня — +10', cells[3] === '+10', cells[3]);
-  ok('продано сегодня — −4', cells[4] === '−4', cells[4]);
-  ok('конец дня — 41 и совпадает с остатком', /^41/.test(cells[5] || '') && cells[5] === cells[1], cells[5]);
+  ok('остаток вчера — 35', /^35/.test(cells[1] || ''), cells[1]);
+  ok('поставка сегодня — +10', cells[2] === '+10', cells[2]);
+  ok('продано сегодня — −4', cells[3] === '−4', cells[3]);
+  ok('конец дня — 41 (текущий остаток)', /^41/.test(cells[4] || ''), cells[4]);
 
   /* ---------- на телефоне (<=760px) эти колонки не должны пропадать ----------
      Владелец чаще всего правит остаток с телефона: если колонку прятать классом
@@ -94,7 +96,7 @@ function ok(name, cond, extra) {
   ok('на телефоне видны все четыре колонки', wanted.every(h => hiddenHeads.indexOf(h) === -1),
     'скрыты: ' + (hiddenHeads.join(', ') || 'ничего'));
   ok('размерные ячейки этих колонок тоже не скрываются',
-    !Array.from(table.querySelectorAll('tbody tr:first-child td')).slice(2, 6).some(td => td.classList.contains('hide-sm')));
+    !Array.from(table.querySelectorAll('tbody tr:first-child td')).slice(1, 5).some(td => td.classList.contains('hide-sm')));
   ok('таблица прокручивается по горизонтали, а не обрезается', !!box.querySelector('.table-wrap'));
 
   /* ---------- за период подписи меняются, числа считаются по журналу ---------- */
@@ -112,9 +114,9 @@ function ok(name, cond, extra) {
     ok('за период: «Остаток на начало»', heads2.indexOf('Остаток на начало') !== -1, heads2.join(' | '));
     ok('за период: «Остаток на конец»', heads2.indexOf('Остаток на конец') !== -1);
     const cells2 = Array.from(box2.querySelectorAll('#stockTable tbody tr:first-child td')).map(td => String(td.textContent || '').replace(/\u00a0/g, ' ').trim());
-    ok('за месяц вчерашний остаток — 40 (до вчерашней продажи)', /^40/.test(cells2[2] || ''), cells2[2]);
-    ok('за месяц продано — 9 (5 + 3 + 1)', cells2[4] === '−9', cells2[4]);
-    ok('за месяц конец — 41', /^41/.test(cells2[5] || ''), cells2[5]);
+    ok('за месяц остаток на начало — 40 (до вчерашней продажи)', /^40/.test(cells2[1] || ''), cells2[1]);
+    ok('за месяц продано — 9 (5 + 3 + 1)', cells2[3] === '−9', cells2[3]);
+    ok('за месяц остаток на конец — 41', /^41/.test(cells2[4] || ''), cells2[4]);
   }
 
   /* ---------- продавцу править остаток по-прежнему нельзя ---------- */
@@ -124,7 +126,8 @@ function ok(name, cond, extra) {
   w.DB.users.push(seller);
   w.renderStockTable(box3, { user: seller, pointId: 'p1', showPointSelect: false, ctx: { navigate() {}, rerender() {} } });
   await wait(120);
-  ok('у продавца остаток не редактируется', !box3.querySelector('td[data-qty]'));
+  ok('у продавца остаток не редактируется',
+    !box3.querySelector('[data-edit]') && !box3.querySelector('[data-step]'));
 
   console.log('\n=== Итог: ' + passed + ' успешно, ' + failed + ' с ошибками ===');
   process.exit(failed ? 1 : 0);

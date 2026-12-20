@@ -167,8 +167,13 @@ async function boot(db, hash) {
     stepBtns.length >= 2 && stepBtns.some(b => b.textContent.indexOf('−1') !== -1) && stepBtns.some(b => b.textContent.indexOf('+1') !== -1));
   ok('и текстовая кнопка «Изменить»',
     Array.prototype.slice.call(w.document.querySelectorAll('#stockQtyBox [data-edit]')).some(b => b.textContent.indexOf('Изменить') !== -1));
-  ok('остаток правится нажатием на число',
-    !!w.document.querySelector('#stockQtyBox [data-qty]'));
+  // Графы «Остаток» в таблице больше нет (дублировала «Конец дня»),
+  // а «Остаток вчера» осталась.
+  const stockHeads = Array.prototype.slice.call(w.document.querySelectorAll('#stockQtyBox #stockTable thead th'))
+    .map(th => String(th.textContent || '').trim());
+  ok('графы «Остаток» в таблице нет', stockHeads.indexOf('Остаток') === -1, stockHeads.join(' | '));
+  ok('графа «Остаток вчера» на месте', stockHeads.indexOf('Остаток вчера') !== -1);
+  ok('текущее количество видно в графе «Конец дня»', stockHeads.indexOf('Конец дня') !== -1);
 
   /* ================= 3. модалка пересчёта работает ================= */
   if (recountBtn) recountBtn.click();
@@ -195,7 +200,8 @@ async function boot(db, hash) {
   const sellerDom = await boot(baseDB('seller', 'u_s'), '#/stock');
   const sw = sellerDom.window;
   ok('продавцу не показывают кнопку «Пересчёт»', !sw.document.getElementById('stockPageRecount'));
-  ok('в таблице остатков у продавца нет правки по числу', !sw.document.querySelector('#stockQtyBox [data-qty]'));
+  ok('у продавца нет кнопок правки в строках',
+    !sw.document.querySelector('#stockQtyBox [data-edit]') && !sw.document.querySelector('#stockQtyBox [data-step]'));
   ok('у продавца нет кнопок «−1 / +1»', !sw.document.querySelector('#stockQtyBox [data-step]'));
   const sellerBox = sw.document.getElementById('stockQtyBox');
   ok('и подписано «только просмотр»', !!sellerBox && /только просмотр/.test(sellerBox.textContent));
