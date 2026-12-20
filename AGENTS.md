@@ -117,6 +117,7 @@ echo '{"tool_input":{"command":"git push origin main"}}' | .claude/hooks/block-d
 | Склад точки: колонки «вчера / поставка / продано / конец дня» | tdd | `app/test/stock-period-columns.js` |
 | Сотрудник не видит назначенные точки | diagnosing-bugs | `app/test/point-assign-sync.js`, `app/test/point-assign-server.js` |
 | Таблица на телефоне «слетает» при прокрутке | diagnosing-bugs | `app/test/table-scroll.js` |
+| Склад: как менять остаток, «0» вместо «не учитывается», пересчёт | diagnosing-bugs | `app/test/stock-level.js` |
 | Перед PR / после серии коммитов | code-review (2 оси) | `docs/skills/code-review.md` |
 | Выпуск версии | release | `docs/skills/release.md` |
 | Незнакомый участок кода (>10 файлов) | разведка по `explore` (локально, `rg`) | `docs/skills/README.md` §5 |

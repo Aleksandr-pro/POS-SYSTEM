@@ -599,7 +599,14 @@
           var stock = availableStock(pointId, p.id);
           var inCart = state.cart[p.id] || 0;
           var isOut = stock !== null && stock <= inCart;
-          var stockLabel = stock === null ? 'не учтён' : (stock === 0 ? 'нет' : stock + ' шт');
+          // «без учёта» — остаток не ведётся, продавать можно сколько угодно;
+          // «нет» — товар на учёте и его не осталось. Это разные вещи, и раньше
+          // обе назывались почти одинаково — отсюда жалобы «наличие шалит».
+          var stockLabel = stock === null ? 'без учёта' : (stock === 0 ? 'нет' : stock + ' шт');
+          var stockTitle = stock === null
+            ? 'Остаток этого товара не учитывается — продаётся без ограничения'
+            : (stock === 0 ? 'Товар на учёте и закончился — продать нельзя, пока не внесёте остаток'
+              : 'На точке ' + stock + ' шт');
           var stockCls = stock === null ? 'none' : (stock === 0 ? 'zero' : (stock <= 5 ? 'low' : ''));
           return '<button type="button" class="product-card' + (isOut ? ' out' : '') + '" data-product="' + p.id + '"' + (isOut ? ' aria-disabled="true"' : '') + '>' +
             '<div class="product-photo">' + productPhotoHtml(p) +
@@ -610,7 +617,7 @@
               '<div class="nm">' + esc(p.name) + '</div>' +
               '<div class="cat">' + esc(categoryName(p.categoryId)) + '</div>' +
               '<div class="foot"><span class="price">' + fmtMoney(p.price) + '</span>' +
-              '<span class="stock ' + stockCls + '">' + stockLabel + '</span></div>' +
+              '<span class="stock ' + stockCls + '" title="' + esc(stockTitle) + '">' + stockLabel + '</span></div>' +
             '</div>' +
           '</button>';
         }).join('');

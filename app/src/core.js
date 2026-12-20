@@ -1447,6 +1447,107 @@ function setStockQty(pointId, productId, qty, note, actor, at) {
   return res || row;
 }
 
+/* ============================================================
+   Склад: кто меняет остатки и как «взять / снять с учёта»
+
+   Раньше правка количества была доступна только роли admin, хотя dev
+   по правам выше; а нулевая разница ничего не создавала — администратор
+   вводил 0, видел «Остаток: 0 шт», а товар оставался НЕ учтённым
+   (в кассе «не учтён» = продаётся без ограничения). Отсюда и жалобы:
+   «поставил ноль, а он всё равно продаётся», «наличие шалит».
+   ============================================================ */
+
+/** Остатки меняют администратор и разработчик. Продавец только смотрит. */
+function canManageStock(user) {
+  return !!user && (user.role === 'admin' || user.role === 'dev');
+}
+
+/**
+ * Поставить фактическое количество. Если строки склада ещё нет — она
+ * создаётся, даже когда количество 0: «нет в наличии» и «не учитывается» —
+ * это разные вещи, и человек должен получать ровно то, что выбрал.
+ */
+function trackStock(pointId, productId, qty, note, actor) {
+  if (!pointId || !productId) return { error: 'Не указан товар или точка' };
+  var next = Math.round(Number(qty) || 0);
+  if (!isFinite(next) || next < 0) return { error: 'Укажите корректное количество' };
+  var row = stockRow(pointId, productId);
+  if (row) return setStockQty(pointId, productId, next, note, actor);
+
+  var now = Date.now();
+  var label = note || 'Взято на учёт';
+  var created = {
+    id: uid(),
+    pointId: pointId,
+    productId: productId,
+    qty: next,
+    baseQty: 0,
+    updatedAt: now,
+    history: []
+  };
+  // первая запись журнала: откуда взялся остаток. Инвариант
+  // row.qty === baseQty + сумма delta при этом держится (0 + next).
+  stockAppendEntry(created, {
+    at: now,
+    delta: next,
+    qtyAfter: next,
+    note: label,
+    kind: 'manual',
+    by: actor ? actor.fullName : 'Система'
+  });
+  DB.stock.push(created);
+  ensureProductPointLink(productId, pointId);
+  saveDB();
+  return created;
+}
+
+/**
+ * Убрать товар из учёта. Важно: строка не просто исчезает локально —
+ * ставится отметка удаления, иначе при следующей синхронизации сервер
+ * присылает её обратно и «убранный» остаток возвращается.
+ */
+function untrackStock(pointId, productId) {
+  var row = stockRow(pointId, productId);
+  if (!row) return false;
+  DB.stock = DB.stock.filter(function (r) { return r !== row && !(r.pointId === pointId && r.productId === productId); });
+  if (window.POS_API && window.POS_API.markDeleted) {
+    try { window.POS_API.markDeleted('stock', row.id); } catch (e) { /* не критично */ }
+  }
+  saveDB();
+  return true;
+}
+
+/**
+ * Пересчёт (инвентаризация): человек вписывает фактические количества,
+ * разница уходит в журнал движений одной пачкой.
+ * entries: [{ productId, qty }] — пустые значения пропускаем, их не трогаем.
+ */
+function stockRecount(pointId, entries, actor) {
+  var res = { changed: 0, plus: 0, minus: 0, created: 0, skipped: 0, empty: 0 };
+  (entries || []).forEach(function (entry) {
+    if (!entry || !entry.productId) return;
+    var raw = entry.qty;
+    if (raw === '' || raw === null || raw === undefined) { res.empty++; return; }
+    var next = Math.round(Number(String(raw).replace(',', '.').replace(/\s/g, '')));
+    if (!isFinite(next) || next < 0) { res.skipped++; return; }
+    var row = stockRow(pointId, entry.productId);
+    if (!row) {
+      trackStock(pointId, entry.productId, next, 'Пересчёт склада', actor);
+      res.created++;
+      res.changed++;
+      if (next) res.plus += next;
+      return;
+    }
+    var current = Number(row.qty) || 0;
+    var delta = next - current;
+    if (!delta) return;
+    stockMove(pointId, entry.productId, delta, 'Пересчёт склада', 'check', actor);
+    res.changed++;
+    if (delta > 0) res.plus += delta; else res.minus += -delta;
+  });
+  return res;
+}
+
 /* Движение остатка с типом: так фиксируются правки, сделанные прямо в отчёте склада */
 function stockMove(pointId, productId, delta, note, kind, actor, at, qtyAfterOverride) {
   var res = stockApply(pointId, productId, delta, {

@@ -122,6 +122,114 @@
     });
   }
 
+  /**
+   * Пересчёт (инвентаризация). Человек идёт по складу с телефоном и вписывает,
+   * сколько товара на самом деле. Разница применяется одной пачкой, каждая
+   * правка остаётся в истории как «Пересчёт склада».
+   */
+  function openRecountModal(args) {
+    var user = args.user;
+    var pointId = args.pointId;
+    if (!pointId) { toast('Выберите точку продаж', 'warn'); return; }
+    var data = stockData(pointId);
+    if (!data.length) { toast('На этой точке нет товаров', 'warn'); return; }
+
+    var rowsHtml = data.map(function (item) {
+      var p = item.product, row = item.row;
+      var program = row ? (Number(row.qty) || 0) : null;
+      return '<tr data-recount-row data-pid="' + p.id + '">' +
+        '<td><div class="cell-main">' + esc(p.name) + '</div><div class="cell-sub">' + esc(categoryName(p.categoryId)) + '</div></td>' +
+        '<td class="text-right">' + (program === null ? '<span class="stock-qty-none">не учитывается</span>' : program + ' шт') + '</td>' +
+        '<td class="text-right" style="width:120px"><input class="input" data-recount-input inputmode="numeric" ' +
+          'value="' + (program === null ? '' : program) + '" placeholder="—" style="height:36px;text-align:right"></td>' +
+        '<td class="text-right" data-recount-diff><span class="muted">—</span></td>' +
+      '</tr>';
+    }).join('');
+
+    openModal({
+      title: 'Пересчёт склада',
+      subtitle: pointName(pointId) + ' · впишите фактическое количество',
+      size: 'lg',
+      body:
+        '<div class="form-note info" style="margin-bottom:12px">' + icon('info', 15) +
+          '<span>Впишите, сколько товара на самом деле. Программа сама посчитает разницу и запишет её в историю как «Пересчёт склада». Поля с «—» не трогаем — товар останется не учтённым.</span>' +
+        '</div>' +
+        '<div class="table-wrap" style="max-height:54vh">' +
+          '<table class="tbl"><thead><tr>' +
+            '<th>Товар</th><th class="text-right">По программе</th><th class="text-right">Фактически</th><th class="text-right">Разница</th>' +
+          '</tr></thead><tbody>' + rowsHtml + '</tbody></table>' +
+        '</div>' +
+        '<div id="recountSummary" class="form-note" style="margin-top:12px"></div>',
+      footer:
+        '<button type="button" class="btn btn-secondary" data-cancel>Отмена</button>' +
+        '<button type="button" class="btn btn-primary" id="recountApply">Применить пересчёт</button>',
+      onMount: function (el, close) {
+        var body = el;
+        function rowsData() {
+          return Array.prototype.slice.call(body.querySelectorAll('[data-recount-row]')).map(function (tr) {
+            var input = tr.querySelector('[data-recount-input]');
+            var productId = tr.getAttribute('data-pid');
+            var row = stockRow(pointId, productId);
+            return {
+              productId: productId,
+              value: input ? input.value.trim() : '',
+              current: row ? (Number(row.qty) || 0) : null,
+              diffCell: tr.querySelector('[data-recount-diff]')
+            };
+          });
+        }
+        function paint() {
+          var list = rowsData();
+          var plus = 0, minus = 0, positions = 0;
+          list.forEach(function (item) {
+            if (!item.diffCell) return;
+            if (item.value === '') { item.diffCell.innerHTML = '<span class="muted">—</span>'; return; }
+            var next = parseAmount(item.value);
+            if (!isFinite(next)) { item.diffCell.innerHTML = '<span style="color:var(--danger)">?</span>'; return; }
+            if (item.current === null) {
+              item.diffCell.innerHTML = '<span style="color:var(--success, #16a34a)">на учёт: ' + next + '</span>';
+              positions++;
+              plus += next;
+              return;
+            }
+            var delta = next - item.current;
+            if (!delta) { item.diffCell.innerHTML = '<span class="muted">0</span>'; return; }
+            positions++;
+            if (delta > 0) plus += delta; else minus += -delta;
+            item.diffCell.innerHTML = '<b style="color:' + (delta > 0 ? 'var(--success, #16a34a)' : 'var(--danger)') + '">' +
+              (delta > 0 ? '+' : '−') + Math.abs(delta) + '</b>';
+          });
+          var summary = body.querySelector('#recountSummary');
+          if (!summary) return;
+          summary.className = 'form-note ' + (positions ? 'info' : '');
+          summary.innerHTML = positions
+            ? icon('check', 15) + '<span>Изменится позиций: <b>' + positions + '</b>' +
+                (plus ? ' · прибавится <b>' + plus + ' шт</b>' : '') +
+                (minus ? ' · спишется <b>' + minus + ' шт</b>' : '') + '</span>'
+            : icon('info', 15) + '<span>Пока ничего не изменено: впишите фактическое количество там, где оно отличается.</span>';
+        }
+        body.querySelectorAll('[data-recount-input]').forEach(function (input) {
+          input.addEventListener('input', paint);
+        });
+        paint();
+
+        body.querySelector('[data-cancel]').addEventListener('click', close);
+        body.querySelector('#recountApply').addEventListener('click', function () {
+          var entries = rowsData().map(function (item) {
+            return { productId: item.productId, qty: item.value };
+          });
+          var res = stockRecount(pointId, entries, user);
+          if (res.skipped) toast('Часть строк пропущена: неверное количество', 'warn', 4200);
+          if (!res.changed) { toast('Изменений нет — всё уже сходится', 'info'); close(); return; }
+          close();
+          toast('Пересчёт применён: выровнено ' + res.changed + ' ' + plural(res.changed, 'позиция', 'позиции', 'позиций') +
+            (res.plus ? ', +' + res.plus + ' шт' : '') + (res.minus ? ', −' + res.minus + ' шт' : ''), 'success', 5200);
+          if (args.onDone) args.onDone();
+        });
+      }
+    });
+  }
+
   function openStockModal(args) {
     var user = args.user;
     var pointId = args.pointId;
@@ -132,6 +240,7 @@
     }
     var presetProduct = args.product || null;
     var currentRow = presetProduct ? stockRow(pointId, presetProduct.id) : null;
+    var startQty = currentRow ? (Number(currentRow.qty) || 0) : null;
 
     var selectField = presetProduct
       ? '<div class="field"><label>Товар</label><div class="input" style="display:flex;align-items:center">' + esc(presetProduct.name) + '</div></div>'
@@ -143,54 +252,130 @@
         '</select></div>';
 
     openModal({
-      title: presetProduct ? 'Изменить остаток' : 'Добавить остаток',
-      subtitle: pointName(pointId),
+      title: startQty === null ? 'Взять товар на учёт' : 'Изменить остаток',
+      subtitle: pointName(pointId) + (startQty === null ? ' · сейчас товар не учитывается' : ' · сейчас ' + startQty + ' шт'),
       size: 'sm',
       body: '<form id="stockForm" style="display:flex;flex-direction:column;gap:14px">' +
         selectField +
-        '<div class="field"><label for="stockQty">Количество, шт</label>' +
-          '<input class="input" id="stockQty" inputmode="numeric" value="' + (currentRow ? currentRow.qty : '') + '" placeholder="0" autofocus></div>' +
+        '<div class="field"><label for="stockQty">Сколько штук на точке сейчас</label>' +
+          '<input class="input" id="stockQty" inputmode="numeric" value="' + (startQty === null ? '' : startQty) + '" placeholder="0" autofocus>' +
+          '<div class="flex gap-8 wrap" style="margin-top:8px">' +
+            [1, 5, 10].map(function (n) {
+              return '<button type="button" class="btn btn-sm btn-secondary" data-add="' + n + '">+' + n + '</button>';
+            }).join('') +
+            '<button type="button" class="btn btn-sm btn-secondary" data-add="0">0</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="form-note" id="stockDiffNote"></div>' +
         '<div class="field"><label for="stockNote">Комментарий</label>' +
           '<input class="input" id="stockNote" placeholder="Например: поставка, пересчёт, списание"></div>' +
-        '<div class="form-note info">' + icon('info', 15) + '<span>Все изменения остатков сохраняются в истории с датой и сотрудником.</span></div>' +
+        '<div class="form-note info">' + icon('info', 15) +
+          '<span>Каждое изменение попадает в историю с датой и сотрудником. «0 шт» значит «нет в наличии» — в кассе такой товар не продаётся. Пока товар вообще не учтён, он продаётся без ограничения.</span></div>' +
       '</form>',
       footer:
         (currentRow ? '<button type="button" class="btn btn-danger-soft" id="stockRemove">' + icon('trash', 15) + ' Убрать из учёта</button>' : '') +
         '<button type="button" class="btn btn-secondary" id="stockCancel">Отмена</button>' +
         '<button type="button" class="btn btn-primary" id="stockSave">Сохранить</button>',
       onMount: function (el, close) {
+        var qtyInput = el.querySelector('#stockQty');
+        var noteInput = el.querySelector('#stockNote');
+        var productSel = el.querySelector('#stockProduct');
+        var diffNote = el.querySelector('#stockDiffNote');
+
+        function pickedProductId() {
+          return presetProduct ? presetProduct.id : (productSel ? productSel.value : '');
+        }
+        function pickedQty() {
+          var row = stockRow(pointId, pickedProductId());
+          return row ? (Number(row.qty) || 0) : null;
+        }
+        function paintDiff() {
+          if (!diffNote) return;
+          var was = pickedQty();
+          var raw = qtyInput.value.trim();
+          var next = parseAmount(raw);
+          var text;
+          if (raw === '' || !isFinite(next)) {
+            text = was === null
+              ? 'Товар не учитывается: остаток не ограничивает продажи.'
+              : 'Сейчас на точке: <b>' + was + ' шт</b>. Введите новое количество.';
+            diffNote.className = 'form-note';
+            diffNote.innerHTML = icon('info', 15) + '<span>' + text + '</span>';
+            return;
+          }
+          var delta = next - (was === null ? 0 : was);
+          if (was === null) {
+            text = next === 0
+              ? 'Товар будет <b>на учёте с нулём</b>: в кассе он станет «нет в наличии».'
+              : 'Товар будет <b>на учёте</b>: сейчас <b>' + next + ' шт</b>.';
+            diffNote.className = 'form-note info';
+          } else if (!delta) {
+            text = 'Количество не изменится: <b>' + next + ' шт</b>.';
+            diffNote.className = 'form-note';
+          } else {
+            text = 'Было <b>' + was + ' шт</b> → станет <b>' + next + ' шт</b> (' +
+              (delta > 0 ? '+' : '−') + Math.abs(delta) + ' в истории).';
+            diffNote.className = 'form-note ' + (delta > 0 ? 'info' : 'warn');
+          }
+          diffNote.innerHTML = icon('info', 15) + '<span>' + text + '</span>';
+        }
+
+        qtyInput.addEventListener('input', paintDiff);
+        if (productSel) productSel.addEventListener('change', function () {
+          qtyInput.value = pickedQty() === null ? '' : pickedQty();
+          paintDiff();
+        });
+        el.querySelectorAll('[data-add]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var base = parseAmount(qtyInput.value);
+            if (!isFinite(base)) base = pickedQty() === null ? 0 : pickedQty();
+            var add = Number(btn.getAttribute('data-add'));
+            qtyInput.value = String(Math.max(0, base + add));
+            paintDiff();
+            qtyInput.focus();
+          });
+        });
+        paintDiff();
+
         el.querySelector('#stockCancel').addEventListener('click', close);
         var removeBtn = el.querySelector('#stockRemove');
         if (removeBtn) {
           removeBtn.addEventListener('click', async function () {
+            var product = presetProduct;
             var ok = await confirmDialog({
               title: 'Убрать из учёта?',
-              message: 'Остаток товара «' + esc(presetProduct.name) + '» на этой точке перестанет учитываться. История удалится.',
+              message: 'Остаток товара «' + esc(product ? product.name : '') + '» на этой точке перестанет учитываться, и в кассе он будет продаваться без ограничения. История движений по нему скроется.',
               confirmText: 'Убрать',
               danger: true
             });
             if (!ok) return;
-            DB.stock = DB.stock.filter(function (r) { return !(r.pointId === pointId && r.productId === presetProduct.id); });
-            saveDB();
+            untrackStock(pointId, product.id);
             close();
-            toast('Товар убран из учёта остатков');
+            toast('Товар убран из учёта: продаётся без ограничения');
             if (args.onDone) args.onDone();
           });
         }
         el.querySelector('#stockSave').addEventListener('click', function () {
-          var productId = presetProduct ? presetProduct.id : el.querySelector('#stockProduct').value;
-          var qty = parseAmount(el.querySelector('#stockQty').value);
-          var note = el.querySelector('#stockNote').value.trim();
-          if (el.querySelector('#stockQty').value === '' || !isFinite(qty) || qty < 0) {
+          var productId = pickedProductId();
+          if (!productId) { toast('Выберите товар', 'error'); return; }
+          var raw = qtyInput.value.trim();
+          var qty = parseAmount(raw);
+          if (raw === '' || !isFinite(qty) || qty < 0) {
             toast('Укажите корректное количество', 'error');
-            el.querySelector('#stockQty').focus();
+            qtyInput.focus();
             return;
           }
-          if (!productId) { toast('Выберите товар', 'error'); return; }
           var product = getProduct(productId);
-          setStockQty(pointId, productId, qty, note || (currentRow ? 'Корректировка остатка' : 'Добавление остатка'), user);
+          var before = pickedQty();
+          var note = noteInput.value.trim();
+          var res = stockRow(pointId, productId)
+            ? setStockQty(pointId, productId, qty, note || 'Корректировка остатка', user)
+            : trackStock(pointId, productId, qty, note || 'Взято на учёт', user);
           close();
-          toast('Остаток «' + (product ? product.name : '') + '»: ' + qty + ' шт', 'success');
+          if (res && res.error) { toast(res.error, 'error'); return; }
+          toast('«' + (product ? product.name : '') + '»: ' +
+            (before === null ? 'было не учтено' : 'было ' + before + ' шт') +
+            ' → стало ' + qty + ' шт', 'success', 4200);
           if (args.onDone) args.onDone();
         });
       }
@@ -451,6 +636,12 @@
     var user = opts.user;
     var pointId = opts.pointId;
     var showPointSelect = !!opts.showPointSelect;
+    // Остатки меняют администратор и разработчик. Продавец видит те же цифры,
+    // но править их не может — так и подписано в подсказке над таблицей.
+    var canEdit = (typeof canManageStock === 'function') ? canManageStock(user) : user.role === 'admin';
+    // На странице «Склад» нужны только остатки: продажи и финансы живут в кассе
+    // и в «Точках продаж», дублировать их там же незачем.
+    var showSalesCards = opts.salesCards !== false;
     var onChanged = opts.onChange || function () {};
 
     function render() {
@@ -504,9 +695,9 @@
             '</div>' +
             '<div style="min-width:0"><div class="nm truncate">' + esc(p.name) + '</div><div class="un">' + esc(categoryName(p.categoryId)) + ' · ' + fmtMoney(p.price) + '</div></div>' +
           '</div></td>' +
-          '<td' + (user.role === 'admin' ? ' data-qty="' + p.id + '" class="qty-cell" title="Нажмите, чтобы изменить остаток"' : '') + '>' +
-            '<span class="stock-qty ' + qtyCls + '">' + (qty === null ? '<span class="stock-qty-none">не учтён</span>' : qty + ' шт') + '</span>' +
-            (user.role === 'admin' ? '<span class="qty-edit-hint">' + icon('edit', 12) + '</span>' : '') + '</td>' +
+          '<td' + (canEdit ? ' data-qty="' + p.id + '" class="qty-cell" title="Нажмите, чтобы изменить остаток"' : '') + '>' +
+            '<span class="stock-qty ' + qtyCls + '">' + (qty === null ? '<span class="stock-qty-none">не учитывается</span>' : qty + ' шт') + '</span>' +
+            (canEdit ? '<span class="qty-edit-hint">' + icon('edit', 12) + '</span>' : '') + '</td>' +
           '<td class="text-right">' + (startQty === null ? '<span class="muted small">—</span>' : fmtNumber(startQty) + ' шт') + '</td>' +
           '<td class="text-right"><span class="stock-qty ' + (supplyInPeriod ? '' : 'muted') + '">' + (supplyInPeriod ? '+' + fmtNumber(supplyInPeriod) : '0') + '</span></td>' +
           '<td class="text-right"><span class="stock-qty ' + (soldInPeriod ? '' : 'muted') + '">' + (soldInPeriod ? '−' + fmtNumber(soldInPeriod) : '0') + '</span></td>' +
@@ -515,15 +706,15 @@
             ? '<div class="muted small nowrap">' + fmtDateTime(row.updatedAt) + '</div>' +
               (row.history && row.history[0] ? '<div class="cell-sub truncate" style="max-width:170px" title="' + esc(row.history[0].note) + '">' + esc(row.history[0].note) + '</div>' : '')
             : '<span class="muted small">—</span>') + '</td>' +
-          '<td><div class="actions">' +
-            (row
-              ? '<div class="stock-btns">' +
-                  '<button type="button" class="icon-btn" data-step="-1" data-id="' + p.id + '" title="Убавить">' + icon('minus', 15) + '</button>' +
-                  '<button type="button" class="icon-btn" data-step="1" data-id="' + p.id + '" title="Прибавить">' + icon('plus', 15) + '</button>' +
-                '</div>' +
-                '<button type="button" class="icon-btn" data-edit="' + p.id + '" title="Изменить остаток">' + icon('edit', 15) + '</button>' +
-                '<button type="button" class="icon-btn" data-history="' + p.id + '" title="История">' + icon('history', 16) + '</button>'
-              : '<button type="button" class="btn btn-sm btn-secondary" data-edit="' + p.id + '">' + icon('plus', 14) + ' Добавить</button>') +
+          '<td><div class="actions stock-actions">' +
+            (!canEdit
+              ? '<span class="muted small nowrap">только просмотр</span>'
+              : (row
+                ? '<button type="button" class="btn btn-sm btn-secondary stock-step" data-step="-1" data-id="' + p.id + '" title="Убавить на 1">−1</button>' +
+                  '<button type="button" class="btn btn-sm btn-secondary stock-step" data-step="1" data-id="' + p.id + '" title="Прибавить 1">+1</button>' +
+                  '<button type="button" class="btn btn-sm btn-secondary" data-edit="' + p.id + '">Изменить</button>' +
+                  '<button type="button" class="icon-btn" data-history="' + p.id + '" title="История остатка">' + icon('history', 16) + '</button>'
+                : '<button type="button" class="btn btn-sm btn-primary" data-edit="' + p.id + '">Взять на учёт</button>')) +
           '</div></td>' +
         '</tr>';
       }).join('');
@@ -698,8 +889,7 @@
 
       container.innerHTML =
         auditCard +
-        salesCard +
-        financeCard +
+        (showSalesCards ? salesCard + financeCard : '') +
         '<div class="kpi-inline" style="margin-bottom:16px">' +
           '<div class="kpi-mini"><div class="l">Остаток сейчас · ' + fmtNumber(s.total) + ' шт</div><div class="v">' + s.positions + ' <span class="tiny muted">поз. из ' + s.products + '</span></div></div>' +
           '<div class="kpi-mini"><div class="l">Продано · ' + esc(salesLabel) + '</div><div class="v">' + fmtNumber(periodSoldUnits) + ' <span class="tiny muted">шт · ' + fmtNumber(pointSalesTotal) + ' ' + APP_CONFIG.currency + '</span></div></div>' +
@@ -718,14 +908,22 @@
                     points.map(function (p) { return '<option value="' + p.id + '"' + (p.id === pointId ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') +
                   '</select>'
                 : '') +
+              (canEdit && showPointSelect
+                ? '<button type="button" class="btn btn-secondary btn-sm" id="stockRecountBtn">' + icon('check', 15) + ' Пересчёт</button>'
+                : '') +
               (showPointSelect
-                ? (user.role === 'admin'
+                ? (canEdit
                     ? '<button type="button" class="btn btn-primary btn-sm" id="stockSupplyBtn">' + icon('package', 15) + ' Поставка</button>'
                     : '') +
-                  '<button type="button" class="btn btn-secondary btn-sm" id="stockAddBtn">' + icon('plus', 15) + ' Добавить остаток</button>'
+                  (canEdit ? '<button type="button" class="btn btn-secondary btn-sm" id="stockAddBtn">' + icon('plus', 15) + ' Добавить остаток</button>' : '')
                 : '') +
             '</div>' +
           '</div>' +
+          '<div class="card-body" style="padding:0 20px 6px"><div class="tiny muted">' +
+            (canEdit
+              ? 'Остаток меняется прямо здесь: нажмите на число, кнопки «−1 / +1» или «Изменить». «Пересчёт» — когда нужно вписать фактическое количество по всем товарам сразу.'
+              : 'Остатки вносит и правит администратор. Вы видите актуальные цифры; сверку остатка можно сделать на этой же странице выше.') +
+          '</div></div>' +
           '<div class="card-body" style="padding-top:0">' +
             '<div class="table-wrap"><table class="tbl" id="stockTable"><thead><tr>' +
               '<th>Товар</th><th class="text-right">Остаток</th>' +
@@ -872,7 +1070,7 @@
             }
             if (next === oldQty) { render(); return; }
             setStockQty(pointId, productId, next, 'Правка остатка в таблице', user);
-            toast('Остаток «' + (product ? product.name : '') + '»: ' + next + ' шт', 'success');
+            toast('«' + (product ? product.name : '') + '»: было ' + oldQty + ' → стало ' + next + ' шт', 'success', 4200);
             render();
             onChanged();
           }
@@ -897,6 +1095,10 @@
           render();
           onChanged();
         });
+      });
+      var recountBtn = container.querySelector('#stockRecountBtn');
+      if (recountBtn) recountBtn.addEventListener('click', function () {
+        openRecountModal({ user: user, pointId: pointId, onDone: function () { render(); onChanged(); } });
       });
       var addBtnEl = container.querySelector('#stockAddBtn');
       if (addBtnEl) addBtnEl.addEventListener('click', function () {
@@ -955,7 +1157,7 @@
     var showAdjust = !!report.hasAdjust;
     // админ правит числа прямо в таблице, и только в отчёте за сегодня:
     // любая правка меняет остаток на точке, а следующие цифры считаются уже от него
-    var canEditQty = user.role === 'admin' && single && fromKey === todayKey;
+    var canEditQty = ((typeof canManageStock === 'function') ? canManageStock(user) : user.role === 'admin') && single && fromKey === todayKey;
 
     function cell(v) {
       if (v === null || v === undefined) return '<span class="muted">—</span>';
@@ -1128,7 +1330,11 @@
           if (res && res.error) {
             toast(res.error, 'error');
           } else if (res && res.changed) {
-            toast('«' + (FIELD_LABEL[field] || '') + '» — ' + (product ? product.name : '') + ': ' + next, 'success');
+            // любая правка цифры в отчёте меняет и текущий остаток — говорим об этом прямо,
+            // иначе кажется, что «склад шалит» сам по себе
+            var nowRow = stockRow(pointId, productId);
+            toast('«' + (FIELD_LABEL[field] || '') + '» — ' + (product ? product.name : '') + ': ' + next +
+              (nowRow ? ' · остаток на точке стал ' + nowRow.qty + ' шт' : ''), 'success', 4500);
           }
           finish();
         }
@@ -1235,7 +1441,7 @@
       root.innerHTML =
         '<div class="page">' +
           '<div class="page-head">' +
-            '<div><h1>Склад</h1><div class="sub">' + (pointId ? esc(pointName(pointId)) + ' · отчёт по складу' : 'Отчёт по складу') + '</div></div>' +
+            '<div><h1>Склад</h1><div class="sub">' + (pointId ? esc(pointName(pointId)) + ' · остатки и отчёт по складу' : 'Остатки и отчёт по складу') + '</div></div>' +
             '<div class="page-actions">' +
               (points.length > 1 && !isSeller
                 ? '<select class="select" id="stockPagePoint" style="width:auto;height:40px;min-width:170px">' +
@@ -1248,10 +1454,14 @@
               (user.role !== 'seller'
                 ? '<button type="button" class="btn btn-secondary" id="stockPageAdd">' + icon('plus', 16) + ' Добавить остаток</button>'
                 : '') +
+              ((typeof canManageStock === 'function' ? canManageStock(user) : user.role === 'admin')
+                ? '<button type="button" class="btn btn-secondary" id="stockPageRecount">' + icon('check', 16) + ' Пересчёт</button>'
+                : '') +
             '</div>' +
           '</div>' +
           '<div id="stockHint"></div>' +
           '<div id="stockCheckBox"></div>' +
+          '<div id="stockQtyBox"></div>' +
           '<div id="stockSection"></div>' +
         '</div>';
 
@@ -1307,10 +1517,31 @@
         checkBox.remove();
       }
 
+      // Текущие остатки — на этой же странице: количество меняется здесь,
+      // а не «где-то в другом разделе». Ниже — отчёт за день за тот же склад.
+      var qtyBox = root.querySelector('#stockQtyBox');
+      if (qtyBox && pointId) {
+        guardBlock('Склад · остатки', function () {
+          window.renderStockTable(qtyBox, {
+            user: user,
+            pointId: pointId,
+            ctx: ctx,
+            showPointSelect: false,
+            salesCards: false,
+            onChange: function () { ctx.rerender(); }
+          });
+        }, qtyBox);
+      }
+
       var section = root.querySelector('#stockSection');
       guardBlock('Склад · отчёт за день', function () {
         renderDayReport(section, { user: user, pointId: pointId, ctx: ctx });
       }, section);
+
+      var pageRecount = root.querySelector('#stockPageRecount');
+      if (pageRecount) pageRecount.addEventListener('click', function () {
+        openRecountModal({ user: user, pointId: pointId, onDone: function () { ctx.rerender(); } });
+      });
 
       var pageAdd = root.querySelector('#stockPageAdd');
       if (pageAdd) pageAdd.addEventListener('click', function () {
