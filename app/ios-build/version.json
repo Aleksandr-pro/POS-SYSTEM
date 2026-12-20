@@ -1,12 +1,12 @@
 {
   "app": "pos-kontrol",
-  "version": "3.6.50",
-  "releasedAt": "2026-12-19",
+  "version": "3.6.51",
+  "releasedAt": "2026-12-20",
   "forced": true,
   "graceSec": 180,
-  "notes": "Назначенные точки доезжают до телефона сами, без повторного входа: продавец снова видит свои точки.",
-  "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.50.apk",
-  "apkDrive": "https://drive.google.com/uc?export=download&id=12CMSQoWKoRnZUyHSLDI2hUQl-gqPWmRK",
+  "notes": "Таблицы на телефоне листаются нормально: список больше не возвращается в начало, пока вы его прокручиваете.",
+  "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.51.apk",
+  "apkDrive": "",
   "apkSource": "github",
   "page": "https://pos-kontrol.vercel.app/"
 }
