@@ -687,7 +687,6 @@
         });
         var startQty = qty === null ? null : qty - netInPeriod;
         var endQty = qty === null ? null : qty - afterPeriod;
-        var qtyCls = qty === null ? '' : (qty < 0 ? 'neg' : (qty === 0 ? 'zero' : (qty <= 5 ? 'low' : '')));
         return '<tr data-stock-row data-name="' + esc(p.name.toLowerCase()) + '" data-cat="' + esc(categoryName(p.categoryId).toLowerCase()) + '">' +
           '<td><div class="user-cell">' +
             '<div class="thumb" style="width:36px;height:36px;border-radius:9px;overflow:hidden;flex:0 0 auto;background:' + productGradient(p.name) + ';display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700">' +
@@ -695,9 +694,6 @@
             '</div>' +
             '<div style="min-width:0"><div class="nm truncate">' + esc(p.name) + '</div><div class="un">' + esc(categoryName(p.categoryId)) + ' · ' + fmtMoney(p.price) + '</div></div>' +
           '</div></td>' +
-          '<td' + (canEdit ? ' data-qty="' + p.id + '" class="qty-cell" title="Нажмите, чтобы изменить остаток"' : '') + '>' +
-            '<span class="stock-qty ' + qtyCls + '">' + (qty === null ? '<span class="stock-qty-none">не учитывается</span>' : qty + ' шт') + '</span>' +
-            (canEdit ? '<span class="qty-edit-hint">' + icon('edit', 12) + '</span>' : '') + '</td>' +
           '<td class="text-right">' + (startQty === null ? '<span class="muted small">—</span>' : fmtNumber(startQty) + ' шт') + '</td>' +
           '<td class="text-right"><span class="stock-qty ' + (supplyInPeriod ? '' : 'muted') + '">' + (supplyInPeriod ? '+' + fmtNumber(supplyInPeriod) : '0') + '</span></td>' +
           '<td class="text-right"><span class="stock-qty ' + (soldInPeriod ? '' : 'muted') + '">' + (soldInPeriod ? '−' + fmtNumber(soldInPeriod) : '0') + '</span></td>' +
@@ -921,12 +917,15 @@
           '</div>' +
           '<div class="card-body" style="padding:0 20px 6px"><div class="tiny muted">' +
             (canEdit
-              ? 'Остаток меняется прямо здесь: нажмите на число, кнопки «−1 / +1» или «Изменить». «Пересчёт» — когда нужно вписать фактическое количество по всем товарам сразу.'
+              ? 'Остаток меняется кнопками «−1 / +1» или «Изменить» в строке товара; текущее количество — в колонке «' + esc(L.end) + '». «Пересчёт» — когда нужно вписать фактическое количество по всем товарам сразу.'
               : 'Остатки вносит и правит администратор. Вы видите актуальные цифры; сверку остатка можно сделать на этой же странице выше.') +
           '</div></div>' +
           '<div class="card-body" style="padding-top:0">' +
             '<div class="table-wrap"><table class="tbl" id="stockTable"><thead><tr>' +
-              '<th>Товар</th><th class="text-right">Остаток</th>' +
+              // Графы «Остаток» больше нет: то же число уже есть в «' + L.end + '»
+              // (за сегодня «Конец дня» = текущий остаток). Две одинаковые
+              // цифры под разными названиями только путали.
+              '<th>Товар</th>' +
               '<th class="text-right">' + esc(L.start) + '</th>' +
               '<th class="text-right">' + esc(L.supply) + '</th>' +
               '<th class="text-right">' + esc(L.sold) + '</th>' +
@@ -1040,49 +1039,6 @@
           if (p) openHistoryModal(user, pointId, p);
         });
       });
-      // правка остатка прямо в таблице: новая цифра сразу становится текущей
-      container.querySelectorAll('[data-qty]').forEach(function (td) {
-        td.addEventListener('click', function () {
-          if (td.querySelector('input')) return;
-          var productId = td.getAttribute('data-qty');
-          var product = getProduct(productId);
-          var row = stockRow(pointId, productId);
-          var oldQty = row ? row.qty : 0;
-          td.innerHTML = '<input class="input qty-inline" inputmode="numeric" value="' + oldQty + '">';
-          var input = td.querySelector('input');
-          input.focus();
-          input.select();
-          var done = false;
-          function cancel() {
-            if (done) return;
-            done = true;
-            render();
-          }
-          function commit() {
-            if (done) return;
-            done = true;
-            var raw = input.value.trim();
-            var next = parseAmount(raw);
-            if (raw === '' || !isFinite(next) || next < 0) {
-              toast('Укажите корректное количество', 'error');
-              render();
-              return;
-            }
-            if (next === oldQty) { render(); return; }
-            setStockQty(pointId, productId, next, 'Правка остатка в таблице', user);
-            toast('«' + (product ? product.name : '') + '»: было ' + oldQty + ' → стало ' + next + ' шт', 'success', 4200);
-            render();
-            onChanged();
-          }
-          input.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter') { e.preventDefault(); commit(); }
-            else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-          });
-          input.addEventListener('blur', commit);
-          td.addEventListener('click', function (e) { e.stopPropagation(); }, { once: true });
-        });
-      });
-
       container.querySelectorAll('[data-step]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var productId = btn.getAttribute('data-id');
