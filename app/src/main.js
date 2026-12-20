@@ -49,6 +49,64 @@
     };
   }
 
+  /* ============================================================
+     Прокрутка таблиц на телефоне
+     ------------------------------------------------------------
+     Раздел перерисовывается целиком (внутренний HTML заменяется), а вместе с
+     ним обнуляется прокрутка каждой обёртки таблицы — и по горизонтали тоже.
+     На телефоне это выглядит так: человек ведёт пальцем таблицу, а она
+     «слетает» в исходное положение. Поэтому:
+       • перед перерисовкой запоминаем положение всех прокручиваемых блоков,
+         после — возвращаем его (в следующем кадре, иначе iOS сбрасывает);
+       • пока палец на экране или идёт инерционная прокрутка, перерисовку
+         откладываем до паузы.
+     ============================================================ */
+
+  var SCROLL_BLOCKS = '.table-wrap, [data-keep-scroll], .cart-items';
+  var SCROLL_QUIET_MS = 900;   // столько тишины после прокрутки ждём перед перерисовкой
+  var TOUCH_QUIET_MS = 500;    // палец на экране — не трогаем страницу
+  var lastScrollAt = 0;
+  var lastTouchAt = 0;
+
+  function scrollBlocks() {
+    var pageRoot = document.getElementById('pageRoot');
+    if (!pageRoot || !pageRoot.querySelectorAll) return [];
+    return Array.prototype.slice.call(pageRoot.querySelectorAll(SCROLL_BLOCKS));
+  }
+
+  function captureScroll() {
+    return scrollBlocks().map(function (el) {
+      return { top: el.scrollTop || 0, left: el.scrollLeft || 0 };
+    });
+  }
+
+  function applyScroll(saved) {
+    if (!saved || !saved.length) return;
+    var blocks = scrollBlocks();
+    for (var i = 0; i < saved.length && i < blocks.length; i++) {
+      var el = blocks[i];
+      var pos = saved[i];
+      if (pos.top) el.scrollTop = pos.top;
+      if (pos.left) el.scrollLeft = pos.left;
+    }
+  }
+
+  function scrollIsBusy() {
+    var now = Date.now();
+    return (now - lastScrollAt) < SCROLL_QUIET_MS || (now - lastTouchAt) < TOUCH_QUIET_MS;
+  }
+
+  function bindScrollActivity() {
+    if (window.__posScrollBound) return;
+    window.__posScrollBound = true;
+    // scroll не всплывает — слушаем на фазе перехвата, тогда видно и прокрутку
+    // самой страницы, и прокрутку каждой таблицы (включая инерцию после пальца)
+    document.addEventListener('scroll', function () { lastScrollAt = Date.now(); }, { passive: true, capture: true });
+    ['touchstart', 'touchmove'].forEach(function (name) {
+      document.addEventListener(name, function () { lastTouchAt = Date.now(); }, { passive: true, capture: true });
+    });
+  }
+
   /**
    * Касса и склад показывают остатки из своей базы. Если база давно не
    * обновлялась, продавец видит «нет в наличии» при живом товаре на точке.
@@ -61,6 +119,17 @@
    * картину: при открытии подтягиваем новые продажи с сервера, если прошло
    * больше 3 минут. Запрос инкрементальный — читаются только новые строки.
    */
+  /**
+   * Фоновое обновление данных закончилось. Раздел с таблицами перерисовываем
+   * бережно (с сохранением прокрутки), остальные — как раньше. Открытое
+   * модальное окно не рвём: данные появятся, когда его закроют.
+   */
+  function refreshAfterBackgroundSync() {
+    if (document.querySelector('.modal-overlay')) return;
+    if (canSafeRerender()) { scheduleSafeRerender(); return; }
+    try { window.dispatchEvent(new Event('hashchange')); } catch (e) { /* ignore */ }
+  }
+
   function refreshSalesOnOpen(page) {
     if (page !== 'dashboard' && page !== 'analytics' && page !== 'changes') return;
     var api = window.POS_API;
@@ -70,7 +139,7 @@
     salesFreshAt = Date.now();
     setTimeout(function () {
       api.syncNow({ silent: true, only: ['sales', 'saleChanges', 'expenses', 'time'], pull: true })
-        .then(function () { try { window.dispatchEvent(new Event('hashchange')); } catch (e) {} })
+        .then(refreshAfterBackgroundSync)
         .catch(function () {});
     }, 300);
   }
@@ -88,7 +157,7 @@
         ? { silent: true, full: true, pull: true, force: true }
         : { silent: true, only: ['stock', 'products'], pull: true, force: true };
       api.syncNow(options)
-        .then(function () { try { window.dispatchEvent(new Event('hashchange')); } catch (e) {} })
+        .then(refreshAfterBackgroundSync)
         .catch(function () {});
     }, 300);
   }
@@ -682,6 +751,54 @@
     try { refreshStockOnOpen(activePage); refreshSalesOnOpen(activePage); } catch (e) { /* не критично */ }
   }
 
+  /* Разделы, которые можно безопасно перерисовать «на ходу»: в них нет
+     незаконченного ввода (формы и модальные окна не трогаем). */
+  var SAFE_RERENDER = { dashboard: 1, analytics: 1, changes: 1, stock: 1 };
+  var safeRerenderTimer = null;
+
+  function canSafeRerender() {
+    if (!activePage || !SAFE_RERENDER[activePage]) return false;
+    if (!document.getElementById('pageRoot')) return false;
+    if (document.querySelector('.modal-overlay')) return false;
+    var focused = document.activeElement;
+    if (focused && /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName)) return false;
+    return true;
+  }
+
+  function safeRerenderNow() {
+    if (!canSafeRerender()) return;
+    var page = document.getElementById('pageRoot');
+    var scroller = document.scrollingElement || document.documentElement;
+    var savedBlocks = captureScroll();
+    var pageTop = scroller ? scroller.scrollTop : 0;
+    var innerTop = page ? (page.scrollTop || 0) : 0;
+    renderPageOnly();
+    // Прокрутку возвращаем в следующем кадре (и закрепляем во втором):
+    // сразу после innerHTML телефоны сбрасывают её обратно.
+    var restore = function () {
+      if (scroller) scroller.scrollTop = pageTop;
+      var fresh = document.getElementById('pageRoot');
+      if (fresh) fresh.scrollTop = innerTop;
+      applyScroll(savedBlocks);
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(function () { restore(); requestAnimationFrame(restore); });
+    } else {
+      restore();
+    }
+  }
+
+  /** Перерисовать раздел после синхронизации — но не под пальцем. */
+  function scheduleSafeRerender() {
+    if (!canSafeRerender()) return;
+    clearTimeout(safeRerenderTimer);
+    if (scrollIsBusy()) {
+      safeRerenderTimer = setTimeout(scheduleSafeRerender, 400);
+      return;
+    }
+    safeRerenderNow();
+  }
+
   function renderApp(page, user) {
     watchServiceWorker();
     // Проверка обновления: телефон со старой версией получает уведомление,
@@ -765,6 +882,7 @@
 
   function startApp() {
     applyTheme();
+    bindScrollActivity();
     // фотографии живут в IndexedDB: возвращаем их в память до отрисовки,
     // чтобы картинки были на месте с первого кадра
     // у продавца база приходит только по его точкам, поэтому чинить привязку
@@ -784,25 +902,19 @@
     } catch (e) { /* ignore */ }
     if (window.POS_API) {
       window.POS_API.startAutoSync();
-      window.addEventListener('pos:sync', function () {
+      window.addEventListener('pos:sync', function (ev) {
         refreshCloudPill();
         // Пришли чужие записи — открытый список должен их показать сразу.
         // Раньше обновлялась только «Панель», а «Аналитика», «Изменения» и
         // «Склад» показывали вчерашнюю картину до переключения раздела.
-        // Формы и модальные окна не трогаем: там человек печатает.
-        var SAFE_RERENDER = { dashboard: 1, analytics: 1, changes: 1, stock: 1 };
-        var page = document.getElementById('pageRoot');
-        if (!page || !activePage || !SAFE_RERENDER[activePage]) return;
-        if (document.querySelector('.modal-overlay')) return;
-        var focused = document.activeElement;
-        if (focused && /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName)) return;
-        var scroller = document.scrollingElement || document.documentElement;
-        var pageTop = scroller ? scroller.scrollTop : 0;
-        var innerTop = page.scrollTop || 0;
-        renderPageOnly();
-        // не дёргаем экран: возвращаем человека туда, где он читал
-        if (scroller) scroller.scrollTop = pageTop;
-        if (typeof page.scrollTop === 'number') page.scrollTop = innerTop;
+        // Формы и модальные окна не трогаем: там человек печатает, а во время
+        // прокрутки таблицы перерисовку откладываем (иначе список «слетает»).
+        var detail = (ev && ev.detail) || {};
+        // Синхронизация бывает и пустой (отправили своё, ничего не приехало).
+        // Перерисовывать в этом случае нечего — а лишняя перерисовка как раз
+        // и сбрасывала прокрутку таблиц под пальцем.
+        if (!detail.replaced && !Number(detail.pulled)) return;
+        scheduleSafeRerender();
       });
       window.addEventListener('pos:sync-error', function () { refreshCloudPill(); });
 

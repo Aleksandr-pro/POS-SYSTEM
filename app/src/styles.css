@@ -247,7 +247,10 @@ textarea.input { height: auto; min-height: 84px; padding: 11px 13px; resize: ver
 .delta.down { color: var(--danger-600); background: var(--danger-soft); }
 .delta.flat { color: var(--muted); background: var(--surface-3); }
 
-.table-wrap { overflow: auto; max-height: 70vh; -webkit-overflow-scrolling: touch; }
+/* Обёртка таблицы — единственное место, где листается сама таблица.
+   overscroll-behavior: contain не даёт прокрутке «утекать» на страницу и
+   вызывать жест «назад»/обновление, когда палец доходит до края. */
+.table-wrap { overflow: auto; max-height: 70vh; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .card-body .table-wrap { max-height: 70vh; }
 table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .tbl thead th {
@@ -798,6 +801,10 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .cash-layout { grid-template-columns: 1fr; }
   .cart { position: static; max-height: none; }
   .cart-items { max-height: none; }
+  /* Таблицы на телефоне. Вложенная «коробка» с max-height и своей прокруткой
+     дралась с прокруткой страницы: палец вёл список, а он возвращался в
+     начало. Теперь вбок листается таблица, а вверх-вниз — страница. */
+  .table-wrap, .card-body .table-wrap { max-height: none; }
   .cart.mobile-hidden { display: none; }
   .report-grid { grid-template-columns: 1fr; }
   .settings-grid { grid-template-columns: 1fr; }
@@ -1365,7 +1372,9 @@ html {
 body {
   min-height: -webkit-fill-available;
   overscroll-behavior-y: none;
-  -webkit-overflow-scrolling: touch;
+  /* legacy-свойство плавной прокрутки iOS здесь не нужно: страница и так
+     листается нативно, а лишний композитный слой на iOS заставлял вложенные
+     прокрутки (таблицы) «отпрыгивать» в начало после жеста. */
 }
 input, select, textarea, button { -webkit-appearance: none; appearance: none; }
 @media (max-width: 1020px) {
