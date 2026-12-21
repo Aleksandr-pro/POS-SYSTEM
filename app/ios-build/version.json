@@ -1,12 +1,12 @@
 {
   "app": "pos-kontrol",
-  "version": "3.6.53",
-  "releasedAt": "2026-12-20",
+  "version": "3.6.54",
+  "releasedAt": "2026-12-21",
   "forced": true,
   "graceSec": 180,
-  "notes": "В таблице склада убрана лишняя графа «Остаток» — текущее количество и так видно в «Конце дня».",
-  "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.53.apk",
-  "apkDrive": "https://drive.google.com/uc?export=download&id=1i-slrFfx4f0c1VrGAPDHFLzsEMrDNRUk",
+  "notes": "Склад больше не путает поставку с правкой: у каждой цифры своя колонка, а брак и порчу можно списать кнопкой «Списать» — это не продажа и выручку не меняет.",
+  "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.54.apk",
+  "apkDrive": "",
   "apkSource": "github",
   "page": "https://pos-kontrol.vercel.app/"
 }

@@ -602,12 +602,14 @@
           // «без учёта» — остаток не ведётся, продавать можно сколько угодно;
           // «нет» — товар на учёте и его не осталось. Это разные вещи, и раньше
           // обе назывались почти одинаково — отсюда жалобы «наличие шалит».
-          var stockLabel = stock === null ? 'без учёта' : (stock === 0 ? 'нет' : stock + ' шт');
+          var stockLabel = stock === null ? 'без учёта' : (stock <= 0 ? 'нет' : stock + ' шт');
           var stockTitle = stock === null
             ? 'Остаток этого товара не учитывается — продаётся без ограничения'
-            : (stock === 0 ? 'Товар на учёте и закончился — продать нельзя, пока не внесёте остаток'
-              : 'На точке ' + stock + ' шт');
-          var stockCls = stock === null ? 'none' : (stock === 0 ? 'zero' : (stock <= 5 ? 'low' : ''));
+            : (stock < 0
+              ? 'Остаток минусовой (' + stock + ' шт): товар продали без прихода. Поправьте остаток в разделе «Склад» — «Изменить» или «Пересчёт».'
+              : (stock === 0 ? 'Товар на учёте и закончился — продать нельзя, пока не внесёте остаток'
+                : 'На точке ' + stock + ' шт'));
+          var stockCls = stock === null ? 'none' : (stock <= 0 ? 'zero' : (stock <= 5 ? 'low' : ''));
           return '<button type="button" class="product-card' + (isOut ? ' out' : '') + '" data-product="' + p.id + '"' + (isOut ? ' aria-disabled="true"' : '') + '>' +
             '<div class="product-photo">' + productPhotoHtml(p) +
               (inCart ? '<span class="badge badge-admin photo-badge">' + inCart + ' в корзине</span>' : '') +
@@ -629,7 +631,7 @@
             var stock = availableStock(pointId, p.id);
             var inCart = state.cart[p.id] || 0;
             if (stock !== null && inCart >= stock) {
-              toast(stock === 0 ? 'Товара нет в наличии на этой точке' : 'Доступно только ' + stock + ' шт «' + p.name + '»', 'warn');
+              toast(stock <= 0 ? 'Товара нет в наличии на этой точке' : 'Доступно только ' + stock + ' шт «' + p.name + '»', 'warn');
               return;
             }
             state.cart[p.id] = inCart + 1;
@@ -795,7 +797,7 @@
                       (it.product.photo ? '<img src="' + it.product.photo + '" alt="">' : esc(it.product.name.slice(0, 1).toUpperCase())) +
                     '</div>' +
                     '<div class="info"><div class="nm">' + esc(it.product.name) + '</div>' +
-                      '<div class="pr">' + fmtMoney(it.product.price) + ' × ' + it.qty + (stock !== null && stock < it.qty ? ' · <span style="color:var(--danger)">остаток ' + stock + '</span>' : '') + '</div></div>' +
+                      '<div class="pr">' + fmtMoney(it.product.price) + ' × ' + it.qty + (stock !== null && stock < it.qty ? ' · <span style="color:var(--danger)">остаток ' + Math.max(0, stock) + '</span>' : '') + '</div></div>' +
                     '<div class="qty">' +
                       '<button type="button" data-dec="' + it.product.id + '" aria-label="Меньше">' + icon('minus', 13) + '</button>' +
                       '<span class="v">' + it.qty + '</span>' +
@@ -835,7 +837,7 @@
               var stock = availableStock(pointId, id);
               var current = state.cart[id] || 0;
               if (stock !== null && current >= stock) {
-                toast('Больше нет в наличии: доступно ' + stock + ' шт', 'warn');
+                toast(stock <= 0 ? 'Товара нет в наличии' : 'Больше нет в наличии: доступно ' + stock + ' шт', 'warn');
                 return;
               }
               state.cart[id] = current + 1;
@@ -881,7 +883,7 @@
         for (var i = 0; i < items.length; i++) {
           var stock = availableStock(pointId, items[i].product.id);
           if (stock !== null && items[i].qty > stock) {
-            toast('Недостаточно «' + items[i].product.name + '»: остаток ' + stock + ' шт', 'error', 4200);
+            toast('Недостаточно «' + items[i].product.name + '»: остаток ' + Math.max(0, stock) + ' шт', 'error', 4200);
             return;
           }
         }
