@@ -11,7 +11,7 @@ import re
 import shutil
 import sys
 
-VERSION = '3.6.53'
+VERSION = '3.6.54'
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, 'src')

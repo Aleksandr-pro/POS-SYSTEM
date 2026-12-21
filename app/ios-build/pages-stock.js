@@ -109,11 +109,12 @@
       size: 'sm',
       body: history.length
         ? '<div class="history-list">' + history.slice(0, 40).map(function (h) {
+            var kind = stockMoveKind(h);
             return '<div class="history-row">' +
               '<div class="d ' + (h.delta >= 0 ? 'plus' : 'minus') + '">' + (h.delta > 0 ? '+' : '') + h.delta + '</div>' +
               '<div class="grow"><div class="flex between gap-8"><span class="semibold">' + esc(h.note || 'Изменение') + '</span>' +
                 '<span class="stock-qty" style="font-size:12px">' + h.qtyAfter + ' шт</span></div>' +
-                '<div class="tm">' + fmtDateTime(h.at) + ' · ' + esc(h.by || '') + '</div></div>' +
+                '<div class="tm">' + fmtDateTime(h.at) + ' · ' + '<span class="badge neutral tiny">' + esc(stockKindLabel(kind)) + '</span> · ' + esc(h.by || '') + '</div></div>' +
             '</div>';
           }).join('') + '</div>'
         : '<div class="muted small" style="padding:6px 0 10px">История пуста — остаток ещё не изменялся.</div>',
@@ -230,6 +231,106 @@
     });
   }
 
+  /**
+   * Списание: брак, порча, просрочка, потеря. Отдельный тип движения остатка —
+   * владельцу больше не нужно оформлять брак «продажей», а выручка и «Продано»
+   * остаются честными.
+   */
+  function openWriteoffModal(args) {
+    var user = args.user;
+    var pointId = args.pointId;
+    var product = args.product;
+    var row = stockRow(pointId, product.id);
+    var current = row ? (Number(row.qty) || 0) : 0;
+    if (!row) { toast('Товара нет на учёте — сначала возьмите его на учёт', 'warn'); return; }
+    if (current <= 0) { toast('Списывать нечего: остаток ' + current + ' шт — добавьте приход', 'warn'); return; }
+
+    var reasons = (typeof STOCK_WRITEOFF_REASONS !== 'undefined' && STOCK_WRITEOFF_REASONS.length)
+      ? STOCK_WRITEOFF_REASONS
+      : ['Брак', 'Порча', 'Просрочка', 'Потеря', 'Другое'];
+
+    openModal({
+      title: 'Списать товар',
+      subtitle: product.name + ' · ' + pointName(pointId) + ' · сейчас ' + current + ' шт',
+      size: 'sm',
+      body: '<form id="woForm" style="display:flex;flex-direction:column;gap:14px">' +
+        '<div class="field"><label for="woQty">Сколько списать</label>' +
+          '<input class="input" id="woQty" inputmode="numeric" value="1" autofocus>' +
+          '<div class="flex gap-8 wrap" style="margin-top:8px">' +
+            [1, 2, 5].map(function (n) {
+              return '<button type="button" class="btn btn-sm btn-secondary" data-wo-add="' + n + '">+' + n + '</button>';
+            }).join('') +
+            '<button type="button" class="btn btn-sm btn-secondary" data-wo-set="' + current + '">весь остаток</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="field"><label for="woReason">Причина</label>' +
+          '<select class="select" id="woReason">' +
+            reasons.map(function (r) { return '<option value="' + esc(r) + '">' + esc(r) + '</option>'; }).join('') +
+          '</select></div>' +
+        '<div class="form-note" id="woNote"></div>' +
+        '<div class="form-note info">' + icon('info', 15) +
+          '<span>Списание уменьшает остаток и попадает в колонку «Списано». Это <b>не продажа</b>: «Продано» и выручка не меняются.</span></div>' +
+      '</form>',
+      footer:
+        '<button type="button" class="btn btn-secondary" id="woCancel">Отмена</button>' +
+        '<button type="button" class="btn btn-primary" id="woSave">Списать</button>',
+      onMount: function (el, close) {
+        var qtyInput = el.querySelector('#woQty');
+        var reasonSel = el.querySelector('#woReason');
+        var note = el.querySelector('#woNote');
+
+        function paint() {
+          if (!note) return;
+          var qty = parseAmount(qtyInput.value);
+          if (!isFinite(qty) || qty <= 0) {
+            note.className = 'form-note';
+            note.innerHTML = icon('info', 15) + '<span>Укажите, сколько штук списать.</span>';
+            return;
+          }
+          var left = current - qty;
+          if (left < 0) {
+            note.className = 'form-note warn';
+            note.innerHTML = icon('alert', 15) + '<span>Списываете больше, чем есть: остаток станет <b>' + left + ' шт</b>. ' +
+              'Обычно так не делают — проверьте количество.</span>';
+          } else {
+            note.className = 'form-note info';
+            note.innerHTML = icon('check', 15) + '<span>Останется <b>' + left + ' шт</b>. Запись появится в истории как «Списание».</span>';
+          }
+        }
+        qtyInput.addEventListener('input', paint);
+        el.querySelectorAll('[data-wo-add]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var base = parseAmount(qtyInput.value);
+            if (!isFinite(base)) base = 0;
+            qtyInput.value = String(base + Number(btn.getAttribute('data-wo-add')));
+            paint();
+            qtyInput.focus();
+          });
+        });
+        el.querySelectorAll('[data-wo-set]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            qtyInput.value = btn.getAttribute('data-wo-set');
+            paint();
+            qtyInput.focus();
+          });
+        });
+        paint();
+
+        el.querySelector('#woCancel').addEventListener('click', close);
+        el.querySelector('#woSave').addEventListener('click', function () {
+          var qty = parseAmount(qtyInput.value);
+          if (!isFinite(qty) || qty <= 0) { toast('Укажите, сколько списать', 'error'); qtyInput.focus(); return; }
+          var reason = reasonSel ? reasonSel.value : 'Другое';
+          var res = writeoffStock(pointId, product.id, qty, reason, user);
+          if (res && res.error) { toast(res.error, 'error'); return; }
+          close();
+          toast('«' + product.name + '»: списано ' + res.qty + ' шт (' + res.reason.toLowerCase() + ')', 'success', 4200);
+          if (args.onDone) args.onDone();
+        });
+      }
+    });
+  }
+
   function openStockModal(args) {
     var user = args.user;
     var pointId = args.pointId;
@@ -270,7 +371,7 @@
         '<div class="field"><label for="stockNote">Комментарий</label>' +
           '<input class="input" id="stockNote" placeholder="Например: поставка, пересчёт, списание"></div>' +
         '<div class="form-note info">' + icon('info', 15) +
-          '<span>Каждое изменение попадает в историю с датой и сотрудником. «0 шт» значит «нет в наличии» — в кассе такой товар не продаётся. Пока товар вообще не учтён, он продаётся без ограничения.</span></div>' +
+          '<span>Здесь вы вписываете фактическое количество — разница запишется в историю как <b>корректировка</b>, а не как поставка. Приход товара оформляйте кнопкой «Поставка», брак и порчу — кнопкой «Списать». «0 шт» значит «нет в наличии» — в кассе такой товар не продаётся; пока товар не учтён, он продаётся без ограничения.</span></div>' +
       '</form>',
       footer:
         (currentRow ? '<button type="button" class="btn btn-danger-soft" id="stockRemove">' + icon('trash', 15) + ' Убрать из учёта</button>' : '') +
@@ -310,11 +411,13 @@
               : 'Товар будет <b>на учёте</b>: сейчас <b>' + next + ' шт</b>.';
             diffNote.className = 'form-note info';
           } else if (!delta) {
-            text = 'Количество не изменится: <b>' + next + ' шт</b>.';
-            diffNote.className = 'form-note';
+            text = 'Количество не изменится: <b>' + next + ' шт</b>.' +
+              (was < 0 ? ' Сейчас остаток минусовой: товар продали, а прихода не было. Впишите фактическое количество — например 0, если товара нет.' : '');
+            diffNote.className = 'form-note' + (was < 0 ? ' warn' : '');
           } else {
             text = 'Было <b>' + was + ' шт</b> → станет <b>' + next + ' шт</b> (' +
-              (delta > 0 ? '+' : '−') + Math.abs(delta) + ' в истории).';
+              (delta > 0 ? '+' : '−') + Math.abs(delta) + ' в «Корректировке»).' +
+              (was < 0 ? ' Минус убираем: это не поставка, а выравнивание остатка.' : '');
             diffNote.className = 'form-note ' + (delta > 0 ? 'info' : 'warn');
           }
           diffNote.innerHTML = icon('info', 15) + '<span>' + text + '</span>';
@@ -671,22 +774,32 @@
       // за период — «на начало / поставка / продано / на конец».
       var singleDay = dayKey(new Date(periodInfo.from)) === dayKey(new Date(periodInfo.to));
       var L = singleDay
-        ? { start: 'Остаток вчера', supply: 'Поставка', sold: 'Продано', end: 'Конец дня' }
-        : { start: 'Остаток на начало', supply: 'Поставка', sold: 'Продано', end: 'Остаток на конец' };
-      var rowsHtml = data.map(function (item) {
+        ? { start: 'Остаток вчера', supply: 'Поставка', adjust: 'Корректировка', sold: 'Продано', writeoff: 'Списано', end: 'Конец дня' }
+        : { start: 'Остаток на начало', supply: 'Поставка', adjust: 'Корректировка', sold: 'Продано', writeoff: 'Списано', end: 'Остаток на конец' };
+
+      // Движения считаем по типу из журнала, а не по знаку разницы. Раньше любая
+      // правка вверх попадала в «Поставку» (владелец привёз 1 шт, видел +3),
+      // а правка вниз — в «Продано». Теперь у каждой цифры свой смысл.
+      var tableRows = data.map(function (item) {
         var p = item.product, row = item.row;
         var qty = row ? row.qty : null;
-        var soldInPeriod = 0, supplyInPeriod = 0, netInPeriod = 0, afterPeriod = 0;
-        ((row && row.history) || []).forEach(function (h) {
-          var at = (h && h.at) || 0;
-          var d = Number(h.delta) || 0;
-          if (at > periodInfo.to) { afterPeriod += d; return; }   // было уже после периода
-          if (at < periodInfo.from) return;                       // было до периода
-          netInPeriod += d;
-          if (d < 0) soldInPeriod += -d; else supplyInPeriod += d;
-        });
-        var startQty = qty === null ? null : qty - netInPeriod;
-        var endQty = qty === null ? null : qty - afterPeriod;
+        var mv = stockMovesBetween(row, periodInfo.from, periodInfo.to);
+        return {
+          product: p,
+          row: row,
+          mv: mv,
+          start: qty === null ? null : qty - mv.net,
+          end: qty === null ? null : qty - mv.after
+        };
+      });
+      // Пустые колонки не показываем: за неделю без брака «Списано» только мешает.
+      var showAdjust = tableRows.some(function (r) { return !!r.mv.adjust; });
+      var showWriteoff = tableRows.some(function (r) { return !!r.mv.writeoff; });
+      var hasNegative = tableRows.some(function (r) { return (r.start !== null && r.start < 0) || (r.end !== null && r.end < 0); });
+
+      var rowsHtml = tableRows.map(function (item) {
+        var p = item.product, row = item.row, mv = item.mv;
+        var startQty = item.start, endQty = item.end;
         return '<tr data-stock-row data-name="' + esc(p.name.toLowerCase()) + '" data-cat="' + esc(categoryName(p.categoryId).toLowerCase()) + '">' +
           '<td><div class="user-cell">' +
             '<div class="thumb" style="width:36px;height:36px;border-radius:9px;overflow:hidden;flex:0 0 auto;background:' + productGradient(p.name) + ';display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700">' +
@@ -694,10 +807,28 @@
             '</div>' +
             '<div style="min-width:0"><div class="nm truncate">' + esc(p.name) + '</div><div class="un">' + esc(categoryName(p.categoryId)) + ' · ' + fmtMoney(p.price) + '</div></div>' +
           '</div></td>' +
-          '<td class="text-right">' + (startQty === null ? '<span class="muted small">—</span>' : fmtNumber(startQty) + ' шт') + '</td>' +
-          '<td class="text-right"><span class="stock-qty ' + (supplyInPeriod ? '' : 'muted') + '">' + (supplyInPeriod ? '+' + fmtNumber(supplyInPeriod) : '0') + '</span></td>' +
-          '<td class="text-right"><span class="stock-qty ' + (soldInPeriod ? '' : 'muted') + '">' + (soldInPeriod ? '−' + fmtNumber(soldInPeriod) : '0') + '</span></td>' +
-          '<td class="text-right">' + (endQty === null ? '<span class="muted small">—</span>' : fmtNumber(endQty) + ' шт') + '</td>' +
+          '<td class="text-right">' + (startQty === null
+            ? '<span class="muted small">—</span>'
+            : '<span class="stock-qty' + (startQty < 0 ? ' neg' : '') + '"' + (startQty < 0
+                ? ' title="Минус: товар продали, а прихода не было. Исправьте «Изменить» или «Пересчёт»."' : '') + '>' +
+              fmtNumber(startQty) + ' шт</span>') + '</td>' +
+          '<td class="text-right">' + (mv.supply
+            ? '<span class="stock-qty" title="Приход по поставкам">' + (mv.supply > 0 ? '+' : '−') + fmtNumber(Math.abs(mv.supply)) + '</span>'
+            : '<span class="stock-qty muted">0</span>') + '</td>' +
+          (showAdjust ? '<td class="text-right">' + (mv.adjust
+            ? '<span class="stock-qty" style="color:' + (mv.adjust > 0 ? 'var(--success-600)' : 'var(--danger-600)') + '" title="Ручные правки, пересчёт, сверка — не поставка и не продажа">' +
+              (mv.adjust > 0 ? '+' : '−') + fmtNumber(Math.abs(mv.adjust)) + '</span>'
+            : '<span class="stock-qty muted">0</span>') + '</td>' : '') +
+          '<td class="text-right">' + (mv.sold
+            ? '<span class="stock-qty" title="' + (mv.sold > 0 ? 'Продано по чекам' : 'Возвратов больше, чем продаж') + '">' +
+              (mv.sold > 0 ? '−' : '+') + fmtNumber(Math.abs(mv.sold)) + '</span>'
+            : '<span class="stock-qty muted">0</span>') + '</td>' +
+          (showWriteoff ? '<td class="text-right">' + (mv.writeoff
+            ? '<span class="stock-qty" style="color:var(--danger-600)" title="Списано: брак, порча, потеря">−' + fmtNumber(mv.writeoff) + '</span>'
+            : '<span class="stock-qty muted">0</span>') + '</td>' : '') +
+          '<td class="text-right">' + (endQty === null
+            ? '<span class="muted small">—</span>'
+            : '<span class="stock-qty' + (endQty < 0 ? ' neg' : '') + '">' + fmtNumber(endQty) + ' шт</span>') + '</td>' +
           '<td class="hide-sm">' + (row
             ? '<div class="muted small nowrap">' + fmtDateTime(row.updatedAt) + '</div>' +
               (row.history && row.history[0] ? '<div class="cell-sub truncate" style="max-width:170px" title="' + esc(row.history[0].note) + '">' + esc(row.history[0].note) + '</div>' : '')
@@ -709,6 +840,9 @@
                 ? '<button type="button" class="btn btn-sm btn-secondary stock-step" data-step="-1" data-id="' + p.id + '" title="Убавить на 1">−1</button>' +
                   '<button type="button" class="btn btn-sm btn-secondary stock-step" data-step="1" data-id="' + p.id + '" title="Прибавить 1">+1</button>' +
                   '<button type="button" class="btn btn-sm btn-secondary" data-edit="' + p.id + '">Изменить</button>' +
+                  ((Number(row.qty) || 0) > 0
+                    ? '<button type="button" class="btn btn-sm btn-danger-soft" data-writeoff="' + p.id + '" title="Списать: брак, порча, потеря">' + icon('trash', 14) + ' Списать</button>'
+                    : '') +
                   '<button type="button" class="icon-btn" data-history="' + p.id + '" title="История остатка">' + icon('history', 16) + '</button>'
                 : '<button type="button" class="btn btn-sm btn-primary" data-edit="' + p.id + '">Взять на учёт</button>')) +
           '</div></td>' +
@@ -734,7 +868,7 @@
         auditList.push('<li>Минус на складе: <b>' + audit.negative.length + '</b> поз. — ' +
           audit.negative.slice(0, 3).map(function (x) { return esc(x.name) + ' (' + x.qty + ')'; }).join(', ') +
           (audit.negative.length > 3 ? ' и ещё ' + (audit.negative.length - 3) : '') +
-          '. Минус значит, что товар продали, а прихода не было — добавьте поставку или инвентаризацию.</li>');
+          '. Минус значит, что товар продали, а прихода не было: выровняйте остаток кнопкой «Изменить» или «Пересчётом» — это будет корректировка, а не поставка.</li>');
       }
       var auditCard =
         '<div class="card" style="margin-bottom:16px">' +
@@ -917,9 +1051,18 @@
           '</div>' +
           '<div class="card-body" style="padding:0 20px 6px"><div class="tiny muted">' +
             (canEdit
-              ? 'Остаток меняется кнопками «−1 / +1» или «Изменить» в строке товара; текущее количество — в колонке «' + esc(L.end) + '». «Пересчёт» — когда нужно вписать фактическое количество по всем товарам сразу.'
+              ? 'Остаток меняется кнопками «−1 / +1» или «Изменить» в строке товара; текущее количество — в колонке «' + esc(L.end) + '». «Пересчёт» — когда нужно вписать фактическое количество по всем товарам сразу. Брак, порчу и потерю списывайте кнопкой «Списать»: это не продажа и на выручку не влияет.'
               : 'Остатки вносит и правит администратор. Вы видите актуальные цифры; сверку остатка можно сделать на этой же странице выше.') +
-          '</div></div>' +
+          '</div>' +
+          '<div class="tiny muted" style="margin-top:6px">' + esc(L.start) + ' + ' + esc(L.supply) +
+            (showAdjust ? ' + ' + esc(L.adjust) : '') + ' − ' + esc(L.sold) +
+            (showWriteoff ? ' − ' + esc(L.writeoff) : '') + ' = ' + esc(L.end) +
+            '. Правка через «Изменить» — это корректировка, а не поставка.' +
+          '</div>' +
+          (hasNegative
+            ? '<div class="tiny" style="margin-top:6px;color:var(--danger)">Минус в остатке значит, что товар продали без прихода (или списали больше, чем было). Исправляется «Изменить» или «Пересчётом» — не поставкой задним числом.</div>'
+            : '') +
+          '</div>' +
           '<div class="card-body" style="padding-top:0">' +
             '<div class="table-wrap"><table class="tbl" id="stockTable"><thead><tr>' +
               // Графы «Остаток» больше нет: то же число уже есть в «' + L.end + '»
@@ -928,9 +1071,11 @@
               '<th>Товар</th>' +
               '<th class="text-right">' + esc(L.start) + '</th>' +
               '<th class="text-right">' + esc(L.supply) + '</th>' +
+              (showAdjust ? '<th class="text-right">' + esc(L.adjust) + '</th>' : '') +
               '<th class="text-right">' + esc(L.sold) + '</th>' +
+              (showWriteoff ? '<th class="text-right">' + esc(L.writeoff) + '</th>' : '') +
               '<th class="text-right">' + esc(L.end) + '</th>' +
-              '<th class="hide-sm">Обновлено</th><th style="width:170px"></th>' +
+              '<th class="hide-sm">Обновлено</th><th style="width:250px"></th>' +
             '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
           '</div>' +
         '</div>' +
@@ -1039,6 +1184,12 @@
           if (p) openHistoryModal(user, pointId, p);
         });
       });
+      container.querySelectorAll('[data-writeoff]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var p = getProduct(btn.getAttribute('data-writeoff'));
+          if (p) openWriteoffModal({ user: user, pointId: pointId, product: p, onDone: function () { render(); onChanged(); } });
+        });
+      });
       container.querySelectorAll('[data-step]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var productId = btn.getAttribute('data-id');
@@ -1047,7 +1198,7 @@
           if (!row) return;
           var next = Math.max(0, row.qty + step);
           if (next === row.qty) { toast('Остаток уже 0', 'warn'); return; }
-          setStockQty(pointId, productId, next, step > 0 ? 'Быстрое пополнение' : 'Быстрое списание', user);
+          setStockQty(pointId, productId, next, step > 0 ? 'Правка остатка: +1' : 'Правка остатка: −1', user);
           render();
           onChanged();
         });
@@ -1108,9 +1259,10 @@
     var single = report.single;
     var t = report.totals;
     var L = single
-      ? { start: 'Остаток вчера', supply: 'Поставка сегодня', adjust: 'Корректировка', sold: 'Продано', end: 'Конец дня', head: 'Отчёт по складу за день' }
-      : { start: 'Остаток на начало', supply: 'Поставка за период', adjust: 'Корректировка', sold: 'Продано', end: 'Остаток на конец', head: 'Отчёт по складу за период' };
+      ? { start: 'Остаток вчера', supply: 'Поставка сегодня', adjust: 'Корректировка', sold: 'Продано', writeoff: 'Списано', end: 'Конец дня', head: 'Отчёт по складу за день' }
+      : { start: 'Остаток на начало', supply: 'Поставка за период', adjust: 'Корректировка', sold: 'Продано', writeoff: 'Списано', end: 'Остаток на конец', head: 'Отчёт по складу за период' };
     var showAdjust = !!report.hasAdjust;
+    var showWriteoff = !!report.hasWriteoff;
     // админ правит числа прямо в таблице, и только в отчёте за сегодня:
     // любая правка меняет остаток на точке, а следующие цифры считаются уже от него
     var canEditQty = ((typeof canManageStock === 'function') ? canManageStock(user) : user.role === 'admin') && single && fromKey === todayKey;
@@ -1147,6 +1299,9 @@
           (r.sold ? '<b style="color:var(--danger-600)">−' + fmtNumber(r.sold) + '</b>' : '<span class="muted">0</span>') +
             (r.manualSold ? '<div class="cell-sub">ручных: ' + fmtNumber(r.manualSold) + '</div>' : ''),
           { needTracked: true, zero: zero }) +
+        (showWriteoff ? '<td class="text-right num">' + (r.writeoff
+          ? '<b style="color:var(--danger-600)" title="Списано: брак, порча, потеря">−' + fmtNumber(r.writeoff) + '</b>'
+          : '<span class="muted">0</span>') + '</td>' : '') +
         editCell('end', r.productId, zero ? 0 : r.end,
           (zero ? '<span class="muted">—</span>' : '<b>' + fmtNumber(r.end) + '</b> <span class="tiny muted">шт</span>'),
           { needTracked: true, zero: zero }) +
@@ -1199,21 +1354,24 @@
             '<th class="text-right">' + L.supply + '</th>' +
             (showAdjust ? '<th class="text-right">' + L.adjust + '</th>' : '') +
             '<th class="text-right">' + L.sold + '</th>' +
+            (showWriteoff ? '<th class="text-right">' + L.writeoff + '</th>' : '') +
             '<th class="text-right">' + L.end + '</th>' +
           '</tr></thead><tbody>' +
-            (rowsHtml || '<tr><td colspan="' + (showAdjust ? 7 : 6) + '"><div class="tbl-empty">На этой точке нет товаров</div></td></tr>') +
+            (rowsHtml || '<tr><td colspan="' + (6 + (showAdjust ? 1 : 0) + (showWriteoff ? 1 : 0)) + '"><div class="tbl-empty">На этой точке нет товаров</div></td></tr>') +
             '<tr class="row-total"><td colspan="2"><b>Итого</b></td>' +
               '<td class="text-right num"><b>' + fmtNumber(t.yesterday) + '</b></td>' +
               '<td class="text-right num"><b>' + (t.supply ? '+' + fmtNumber(t.supply) : '0') + '</b></td>' +
               (showAdjust ? '<td class="text-right num"><b>' + (t.adjust ? (t.adjust > 0 ? '+' : '−') + fmtNumber(Math.abs(t.adjust)) : '0') + '</b></td>' : '') +
               '<td class="text-right num"><b>' + (t.sold ? '−' + fmtNumber(t.sold) : '0') + '</b></td>' +
+              (showWriteoff ? '<td class="text-right num"><b>' + (t.writeoff ? '−' + fmtNumber(t.writeoff) : '0') + '</b></td>' : '') +
               '<td class="text-right num"><b>' + fmtNumber(t.end) + '</b></td>' +
             '</tr>' +
           '</tbody></table></div>' +
         '</div>' +
       '</div>' +
       '<div class="form-note info" style="margin-top:14px">' + icon('info', 15) +
-        '<span>Остаток на начало + поставки ' + (showAdjust ? '+ корректировки ' : '') + '− продажи = остаток на конец. Продажи и поставки подтягиваются автоматически.' +
+        '<span>Остаток на начало + поставки ' + (showAdjust ? '+ корректировки ' : '') + '− продажи' +
+        (showWriteoff ? ' − списания' : '') + ' = остаток на конец. Продажи и поставки подтягиваются автоматически.' +
         (canEditQty
           ? ' Администратор может изменить любую цифру — «' + L.start + '», «' + L.supply + '», «' + L.sold + '», «' + L.end + '»: нажмите на число и введите новое. Все следующие цифры будут считаться от новых данных.'
           : '') + '</span>' +

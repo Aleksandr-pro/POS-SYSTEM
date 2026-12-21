@@ -1418,7 +1418,7 @@ function stockApply(pointId, productId, delta, opts) {
     at: Number(opts.at) || Date.now(),
     delta: d,
     qtyAfter: opts.qtyAfter === undefined ? row.qty : Math.round(Number(opts.qtyAfter) || 0),
-    note: opts.note || (d >= 0 ? 'Пополнение' : 'Списание'),
+    note: opts.note || (d >= 0 ? 'Пополнение' : 'Корректировка остатка'),
     kind: opts.kind || 'manual',
     by: opts.by || 'Система'
   };
@@ -1439,7 +1439,7 @@ function setStockQty(pointId, productId, qty, note, actor, at) {
   var current = row ? (Number(row.qty) || 0) : 0;
   var res = stockApply(pointId, productId, qty - current, {
     kind: 'manual',
-    note: note || (qty >= current ? 'Пополнение' : 'Списание'),
+    note: note || 'Корректировка остатка',
     by: actor ? actor.fullName : 'Система',
     at: at
   });
@@ -1776,6 +1776,83 @@ function deleteSupply(supplyId, actor) {
   return true;
 }
 
+/* ---------- Тип движения остатка ----------
+   Раньше таблица склада делила движения по знаку: плюс — «Поставка»,
+   минус — «Продано». Из-за этого ручная правка («Изменить остаток») вверх
+   выглядела как поставка (владелец привёз 1 шт, а в колонке стояло +3),
+   а правка вниз — как отрицательная продажа. Тип уже записан в журнале
+   (kind) — берём его оттуда, а по знаку угадываем только старые записи. */
+function stockMoveKind(h) {
+  if (!h) return 'adjust';
+  var kind = String(h.kind || '');
+  if (kind === 'supply' || kind === 'supply-cancel' || kind === 'supply-manual') return 'supply';
+  if (kind === 'sale' || kind === 'sale-cancel' || kind === 'sold-manual') return 'sale';
+  if (kind === 'writeoff') return 'writeoff';
+  if (kind === 'manual' || kind === 'check' || kind === 'repair' ||
+      kind === 'sale-repair' || kind === 'carry-manual') return 'adjust';
+  // записи, сделанные до появления kind: смотрим ссылки и подпись
+  if (h.supplyId) return 'supply';
+  if (h.saleId) return 'sale';
+  var note = String(h.note || '');
+  if (/^Поставка/.test(note)) return 'supply';
+  if (/^(Продажа|Отмена продажи|Удаление продажи)/.test(note)) return 'sale';
+  if (/^(Списание|Брак|Порча|Просрочка|Потеря)/.test(note)) return 'writeoff';
+  return 'adjust';
+}
+
+/** Человеческое название типа движения — для истории остатка и подсказок. */
+function stockKindLabel(kind) {
+  if (kind === 'supply') return 'Поставка';
+  if (kind === 'sale') return 'Продажа';
+  if (kind === 'writeoff') return 'Списание';
+  return 'Корректировка';
+}
+
+/**
+ * Разбор журнала строки за период [from, to].
+ * supply   — приход по поставкам (минус, если поставку отменили);
+ * sold     — продано (минус, если возвратов больше, чем продаж);
+ * writeoff — списано (брак, порча, потеря);
+ * adjust   — ручные правки, пересчёт, сверка;
+ * net      — всё вместе за период (по нему считается «остаток вчера»);
+ * after    — движения уже после периода (по ним считается «конец дня»).
+ */
+function stockMovesBetween(row, from, to) {
+  var res = { supply: 0, sold: 0, writeoff: 0, adjust: 0, net: 0, after: 0 };
+  ((row && row.history) || []).forEach(function (h) {
+    var at = Number(h && h.at) || 0;
+    var d = Number(h && h.delta) || 0;
+    if (at > to) { res.after += d; return; }
+    if (at < from) return;
+    res.net += d;
+    var kind = stockMoveKind(h);
+    if (kind === 'supply') res.supply += d;
+    else if (kind === 'sale') res.sold += -d;
+    else if (kind === 'writeoff') res.writeoff += -d;
+    else res.adjust += d;
+  });
+  return res;
+}
+
+/* Причины списания: брак — самый частый случай, поэтому он первый. */
+var STOCK_WRITEOFF_REASONS = ['Брак', 'Порча', 'Просрочка', 'Потеря', 'Другое'];
+
+/**
+ * Списать товар со склада (брак, порча, просрочка, потеря).
+ * Это отдельный тип движения: он виден в колонке «Списано», уменьшает остаток
+ * и НЕ считается продажей — выручку и «Продано» не трогает.
+ */
+function writeoffStock(pointId, productId, qty, reason, actor) {
+  var amount = Math.round(Number(String(qty === undefined || qty === null ? '' : qty).replace(',', '.')));
+  if (!isFinite(amount) || amount <= 0) return { error: 'Укажите, сколько списать' };
+  var row = stockRow(pointId, productId);
+  if (!row) return { error: 'Товара нет на учёте — сначала возьмите его на учёт' };
+  var label = String(reason || 'Другое').trim() || 'Другое';
+  stockMove(pointId, productId, -amount, 'Списание: ' + label.toLowerCase(), 'writeoff', actor);
+  var after = stockRow(pointId, productId);
+  return { ok: true, qty: amount, reason: label, qtyAfter: after ? (Number(after.qty) || 0) : 0 };
+}
+
 /* ---------- Отчёт по складу за день (как в старой системе) ---------- */
 /* Ручная правка остатка (админ меняет цифру в таблице, а не поставка/продажа) */
 function isManualStockEntry(h) {
@@ -1851,12 +1928,19 @@ function stockPeriodReport(pointId, fromKeyStr, toKeyStr) {
     var manualOnlySold = manualSoldMap[product.id] || 0;
     var adjust = 0, endOfDayQty = null;
 
+    // списания (брак, порча, потеря) — отдельная величина, а не продажа
+    var writeoff = 0;
+    hist.forEach(function (h) {
+      if (h.at < dayStart || h.at > dayEnd) return;
+      if (stockMoveKind(h) === 'writeoff') writeoff += -(h.delta || 0);
+    });
+
     if (tracked && yesterday !== null) {
       if (toToday) {
         // отчёт заканчивается сегодня → конец периода = реальный остаток на складе,
         // а правки админа (и любые ручные движения) видны как корректировка
         endOfDayQty = row.qty;
-        adjust = endOfDayQty - yesterday - supply + sold;
+        adjust = endOfDayQty - yesterday - supply + sold + writeoff;
       } else {
         hist.forEach(function (h) {
           if (h.at < dayStart || h.at > dayEnd) return;
@@ -1866,7 +1950,7 @@ function stockPeriodReport(pointId, fromKeyStr, toKeyStr) {
         // ручная продажа задним числом видна в «Продано», но склад не двигает:
         // та же величина возвращается корректировкой, чтобы последующие дни не менялись
         adjust += manualOnlySold;
-        endOfDayQty = Math.max(0, yesterday + supply + adjust - sold);
+        endOfDayQty = Math.max(0, yesterday + supply + adjust - sold - writeoff);
       }
     }
 
@@ -1881,17 +1965,19 @@ function stockPeriodReport(pointId, fromKeyStr, toKeyStr) {
       yesterday: yesterday,
       supply: supply,
       adjust: adjust,
-      start: startOfDayQty,
       sold: sold,
+      writeoff: writeoff,
+      start: startOfDayQty,
       manualSold: manualOnlySold,
       end: endOfDayQty
     };
   });
 
-  var totals = { yesterday: 0, supply: 0, adjust: 0, start: 0, sold: 0, manualSold: 0, end: 0, tracked: 0 };
-  var hasAdjust = false;
+  var totals = { yesterday: 0, supply: 0, adjust: 0, start: 0, sold: 0, writeoff: 0, manualSold: 0, end: 0, tracked: 0 };
+  var hasAdjust = false, hasWriteoff = false;
   rows.forEach(function (r) {
     if (r.adjust) hasAdjust = true;
+    if (r.writeoff) hasWriteoff = true;
     totals.manualSold += r.manualSold;
     if (r.yesterday === null) return;
     totals.tracked++;
@@ -1900,6 +1986,7 @@ function stockPeriodReport(pointId, fromKeyStr, toKeyStr) {
     totals.adjust += r.adjust;
     totals.start += r.start || 0;
     totals.sold += r.sold;
+    totals.writeoff += r.writeoff;
     totals.end += r.end || 0;
   });
 
@@ -1912,6 +1999,7 @@ function stockPeriodReport(pointId, fromKeyStr, toKeyStr) {
     single: dayKey(fromDate) === dayKey(toDate),
     pointId: pointId,
     hasAdjust: hasAdjust,
+    hasWriteoff: hasWriteoff,
     manualSold: totals.manualSold,
     rows: rows,
     totals: totals
