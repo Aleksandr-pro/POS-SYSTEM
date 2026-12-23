@@ -6,7 +6,7 @@
   "graceSec": 180,
   "notes": "Кнопка «Списать» убрана по просьбе владельца. Склад по-прежнему показывает поставку, корректировку и продажи в разных колонках.",
   "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.55.apk",
-  "apkDrive": "",
+  "apkDrive": "https://drive.google.com/uc?export=download&id=1FU9TlTpaaQggJh0XlFxkWZow7spMB8fH",
   "apkSource": "github",
   "page": "https://pos-kontrol.vercel.app/"
 }
