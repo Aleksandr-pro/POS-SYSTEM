@@ -2,16 +2,16 @@
  * Типы движений на складе: поставка / корректировка / продано / списано.
  *
  * Жалоба владельца (22.12.2026): «Я сделала поставку 1 шт, он мне пишет +3»,
- * и в той же строке «Продано: −1». Причина была в том, что таблица делила
- * движения по знаку: любая правка вверх попадала в «Поставку», вниз — в «Продано».
- * Плюс не было отдельного действия для брака — его проводили «продажей».
+ * и в той же строке «−1». Причина была в том, что таблица делила движения
+ * по знаку: любая правка вверх попадала в «Поставку», вниз — в «Продано».
  *
  * Здесь проверяем по-настоящему отрисованную таблицу на известном журнале:
  *   1) поставка 1 шт и ручная правка +2 не слипаются в «Поставка +3»;
  *   2) правка видна как «Корректировка»;
- *   3) списание создаёт движение writeoff, уменьшает остаток и НЕ считается продажей;
- *   4) возвратов больше, чем продаж — «Продано» не показывает минус;
- *   5) старые записи без kind разбираются по подписи.
+ *   3) возвратов больше, чем продаж — «Продано» не показывает минус;
+ *   4) старые записи без kind разбираются по подписи;
+ *   5) кнопки «Списать» в интерфейсе нет (владелец попросил убрать),
+ *      но уже записанные списания по-прежнему видны и не считаются продажей.
  *
  * Запуск: cd app && node test/stock-movement-types.js
  */
@@ -27,7 +27,7 @@ function ok(name, cond, extra) {
 }
 
 (async () => {
-  console.log('\n=== Склад: поставка, корректировка, списание — разные колонки ===');
+  console.log('\n=== Склад: поставка, корректировка, продано, списано — разные колонки ===');
   const now = Date.now();
   const H = 3600000;
 
@@ -39,9 +39,18 @@ function ok(name, cond, extra) {
     products: [
       { id: 'pr1', name: 'Браслет из страз', price: 2500, pointIds: ['p1'], createdAt: 1 },
       { id: 'pr2', name: 'Гипс', price: 2000, pointIds: ['p1'], createdAt: 1 },
-      { id: 'pr3', name: 'Шкатулка', price: 2000, pointIds: ['p1'], createdAt: 1 }
+      { id: 'pr3', name: 'Шкатулка', price: 2000, pointIds: ['p1'], createdAt: 1 },
+      { id: 'pr4', name: 'Кулон', price: 1800, pointIds: ['p1'], createdAt: 1 }
     ],
-    sales: [], supplies: [], saleChanges: [], expenses: [], time: [], stockChecks: [],
+    sales: [],
+    // документ поставки: отчёт склада берёт приход из документов, а не из журнала
+    supplies: [{
+      id: 'sp1', code: 'П1', pointId: 'p1', pointName: 'Керуен',
+      items: [{ productId: 'pr1', name: 'Браслет из страз', qty: 1, cost: 0, sum: 0 }],
+      totalQty: 1, userId: 'u_a', userName: 'Владелец',
+      createdAt: now - 1.5 * H, updatedAt: now - 1.5 * H
+    }],
+    saleChanges: [], expenses: [], time: [], stockChecks: [],
     stock: [
       // вчера −1 (продали без прихода), сегодня поставка 1 шт и ручная правка +2 → 2 шт
       {
@@ -66,6 +75,14 @@ function ok(name, cond, extra) {
         history: [
           { at: now - 1 * H, delta: 2, qtyAfter: 6, kind: 'sale-cancel', note: 'Отмена продажи #CCC', by: 'Владелец' },
           { at: now - 2 * H, delta: -1, qtyAfter: 4, kind: 'sale', note: 'Продажа #CCC', by: 'Гүлнар' }
+        ]
+      },
+      // старое списание (до 3.6.55 кнопка была): должно читаться, но не считаться продажей
+      {
+        id: 'st4', pointId: 'p1', productId: 'pr4', qty: 3, baseQty: 0, updatedAt: now,
+        history: [
+          { at: now - 1 * H, delta: -1, qtyAfter: 3, kind: 'writeoff', note: 'Списание: брак', by: 'Владелец' },
+          { at: now - 40 * H, delta: 4, qtyAfter: 4, kind: 'manual', note: 'Корректировка остатка', by: 'Владелец' }
         ]
       }
     ],
@@ -109,13 +126,12 @@ function ok(name, cond, extra) {
     return td ? String(td.textContent || '').replace(/\u00a0/g, ' ').trim() : null;
   }
 
-  let box = renderTable();
+  const box = renderTable();
   await wait(120);
 
-  let heads = headers(box);
+  const heads = headers(box);
   ok('таблица отрисована с колонками движений', heads.indexOf('Поставка') !== -1 && heads.indexOf('Продано') !== -1, heads.join(' | '));
   ok('появилась колонка «Корректировка» (есть ручная правка)', heads.indexOf('Корректировка') !== -1, heads.join(' | '));
-  ok('колонки «Списано» пока нет — списаний не было', heads.indexOf('Списано') === -1);
 
   ok('«Остаток вчера» — минус показывается как есть', /^-1/.test(cell(box, 'Браслет', 'Остаток вчера') || ''), cell(box, 'Браслет', 'Остаток вчера'));
   ok('«Поставка» = +1 (реальная поставка, а не +3)', cell(box, 'Браслет', 'Поставка') === '+1', cell(box, 'Браслет', 'Поставка'));
@@ -126,28 +142,16 @@ function ok(name, cond, extra) {
   ok('возврат вычитается из «Продано»: −1 вместо −2', cell(box, 'Гипс', 'Продано') === '−1', cell(box, 'Гипс', 'Продано'));
   ok('возвратов больше, чем продаж — плюс, а не двойной минус', cell(box, 'Шкатулка', 'Продано') === '+1', cell(box, 'Шкатулка', 'Продано'));
 
-  /* ---------- списание брака ---------- */
-  const res = w.writeoffStock('p1', 'pr1', 1, 'Брак', admin);
-  ok('списание применилось', res && res.ok && res.qty === 1, JSON.stringify(res));
-  const row1 = w.stockRow('p1', 'pr1');
-  ok('остаток уменьшился: 2 → 1', row1 && row1.qty === 1, row1 && row1.qty);
-  const lastMove = (row1.history || []).find(h => h.kind === 'writeoff');
-  ok('в журнале движение writeoff', !!lastMove, lastMove && lastMove.note);
-  ok('подпись движения понятная', lastMove && /^Списание: брак/.test(lastMove.note), lastMove && lastMove.note);
-  ok('тип движения распознаётся как «Списание»', w.stockMoveKind(lastMove) === 'writeoff');
-  ok('продажи не затронуты', (w.DB.sales || []).length === 0);
+  /* ---------- кнопки «Списать» больше нет ---------- */
+  ok('кнопки «Списать» в строке нет', !box.querySelector('[data-writeoff]'));
+  ok('в таблице нет слова «Списать»', !/Списать/.test(String(box.textContent || '')));
 
-  const bad = w.writeoffStock('p1', 'pr1', 0, 'Брак', admin);
-  ok('нулевое списание отклоняется', bad && !!bad.error, JSON.stringify(bad));
-
-  box = renderTable();
-  await wait(120);
-  heads = headers(box);
-  ok('появилась колонка «Списано»', heads.indexOf('Списано') !== -1, heads.join(' | '));
-  ok('«Списано» = −1', cell(box, 'Браслет', 'Списано') === '−1', cell(box, 'Браслет', 'Списано'));
-  ok('«Продано» после списания всё ещё 0', cell(box, 'Браслет', 'Продано') === '0');
-  ok('«Конец дня» = 1', /^1/.test(cell(box, 'Браслет', 'Конец дня') || ''), cell(box, 'Браслет', 'Конец дня'));
-  ok('формула подсказана над таблицей', /Корректировка/.test(String(box.textContent || '')) && /Списано/.test(String(box.textContent || '')));
+  /* ---------- старые списания читаются, но продажей не считаются ---------- */
+  ok('колонка «Списано» есть — в журнале есть списание', heads.indexOf('Списано') !== -1, heads.join(' | '));
+  ok('«Списано» = −1', cell(box, 'Кулон', 'Списано') === '−1', cell(box, 'Кулон', 'Списано'));
+  ok('«Продано» у кулона 0 (списание — не продажа)', cell(box, 'Кулон', 'Продано') === '0', cell(box, 'Кулон', 'Продано'));
+  ok('«Конец дня» у кулона = 3', /^3/.test(cell(box, 'Кулон', 'Конец дня') || ''), cell(box, 'Кулон', 'Конец дня'));
+  ok('функции списания в приложении больше нет', typeof w.writeoffStock === 'undefined');
 
   /* ---------- старые записи без kind ---------- */
   const legacy = [
@@ -165,25 +169,30 @@ function ok(name, cond, extra) {
   /* ---------- отчёт по складу за день тоже знает про списание ---------- */
   const rep = w.stockPeriodReport('p1', w.dayKey(new Date(now)), w.dayKey(new Date(now)));
   ok('в отчёте есть флаг списаний', rep.hasWriteoff === true);
-  const repRow = rep.rows.find(r => r.productId === 'pr1');
+  const repRow = rep.rows.find(r => r.productId === 'pr4');
   ok('в отчёте «Списано» = 1', repRow && repRow.writeoff === 1, repRow && repRow.writeoff);
-  ok('в отчёте остаток на конец = 1', repRow && repRow.end === 1, repRow && repRow.end);
+  ok('в отчёте остаток на конец = 3', repRow && repRow.end === 3, repRow && repRow.end);
   ok('в отчёте продано = 0 (списание не продажа)', repRow && repRow.sold === 0, repRow && repRow.sold);
+  const repRow1 = rep.rows.find(r => r.productId === 'pr1');
+  ok('в отчёте по браслету приход = 1 (из документа поставки)', repRow1 && repRow1.supply === 1,
+    repRow1 && repRow1.supply);
+  ok('в отчёте по браслету корректировка = 2, продано = 0, конец = 2',
+    repRow1 && repRow1.adjust === 2 && repRow1.sold === 0 && repRow1.end === 2,
+    repRow1 && JSON.stringify({ adjust: repRow1.adjust, sold: repRow1.sold, end: repRow1.end }));
 
-  /* ---------- продавцу списывать нельзя ---------- */
+  /* ---------- продавцу править нельзя ---------- */
   const seller = { id: 'u_1', role: 'seller', fullName: 'Гүлнар', pointIds: ['p1'] };
   w.DB.users.push(seller);
   const sellerBox = w.document.createElement('div');
   w.document.body.appendChild(sellerBox);
   w.renderStockTable(sellerBox, { user: seller, pointId: 'p1', showPointSelect: false, ctx: ctx });
   await wait(120);
-  ok('у продавца нет кнопки «Списать»', !sellerBox.querySelector('[data-writeoff]'));
   ok('у продавца нет правки остатка', !sellerBox.querySelector('[data-edit]') && !sellerBox.querySelector('[data-step]'));
 
   /* ---------- модалка «Изменить остаток» объясняет, что это корректировка ---------- */
-  box = renderTable();
+  const box2 = renderTable();
   await wait(120);
-  const editBtn = Array.from(box.querySelectorAll('[data-edit]')).find(b => b.getAttribute('data-edit') === 'pr2');
+  const editBtn = Array.from(box2.querySelectorAll('[data-edit]')).find(b => b.getAttribute('data-edit') === 'pr2');
   ok('кнопка «Изменить» есть у админа', !!editBtn);
   if (editBtn) {
     editBtn.dispatchEvent(new w.Event('click', { bubbles: true }));
@@ -191,7 +200,7 @@ function ok(name, cond, extra) {
     const modal = w.document.querySelector('.modal-overlay');
     const text = modal ? String(modal.textContent || '') : '';
     ok('в модалке сказано, что правка — корректировка, а не поставка', /корректировк/i.test(text), text.slice(0, 120));
-    ok('в модалке упомянуты «Поставка» и «Списать»', /Поставка/.test(text) && /Списать/.test(text));
+    ok('в модалке нет кнопки «Списать»', !/Списать/.test(text));
   }
 
   console.log('\n=== Итог: ' + passed + ' успешно, ' + failed + ' с ошибками ===');

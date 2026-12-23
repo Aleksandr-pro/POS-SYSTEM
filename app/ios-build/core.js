@@ -3,7 +3,7 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.54',
+  version: '3.6.55',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -1812,7 +1812,9 @@ function stockKindLabel(kind) {
  * Разбор журнала строки за период [from, to].
  * supply   — приход по поставкам (минус, если поставку отменили);
  * sold     — продано (минус, если возвратов больше, чем продаж);
- * writeoff — списано (брак, порча, потеря);
+ * writeoff — списано (брак, порча, потеря). Отдельной кнопки списания в
+ *            интерфейсе нет, но если такие записи успели появиться, они
+ *            обязаны читаться и не попадать в «Продано»;
  * adjust   — ручные правки, пересчёт, сверка;
  * net      — всё вместе за период (по нему считается «остаток вчера»);
  * after    — движения уже после периода (по ним считается «конец дня»).
@@ -1832,25 +1834,6 @@ function stockMovesBetween(row, from, to) {
     else res.adjust += d;
   });
   return res;
-}
-
-/* Причины списания: брак — самый частый случай, поэтому он первый. */
-var STOCK_WRITEOFF_REASONS = ['Брак', 'Порча', 'Просрочка', 'Потеря', 'Другое'];
-
-/**
- * Списать товар со склада (брак, порча, просрочка, потеря).
- * Это отдельный тип движения: он виден в колонке «Списано», уменьшает остаток
- * и НЕ считается продажей — выручку и «Продано» не трогает.
- */
-function writeoffStock(pointId, productId, qty, reason, actor) {
-  var amount = Math.round(Number(String(qty === undefined || qty === null ? '' : qty).replace(',', '.')));
-  if (!isFinite(amount) || amount <= 0) return { error: 'Укажите, сколько списать' };
-  var row = stockRow(pointId, productId);
-  if (!row) return { error: 'Товара нет на учёте — сначала возьмите его на учёт' };
-  var label = String(reason || 'Другое').trim() || 'Другое';
-  stockMove(pointId, productId, -amount, 'Списание: ' + label.toLowerCase(), 'writeoff', actor);
-  var after = stockRow(pointId, productId);
-  return { ok: true, qty: amount, reason: label, qtyAfter: after ? (Number(after.qty) || 0) : 0 };
 }
 
 /* ---------- Отчёт по складу за день (как в старой системе) ---------- */

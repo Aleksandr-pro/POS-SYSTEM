@@ -3412,7 +3412,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.54',
+  version: '3.6.55',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -5221,7 +5221,9 @@ function stockKindLabel(kind) {
  * Разбор журнала строки за период [from, to].
  * supply   — приход по поставкам (минус, если поставку отменили);
  * sold     — продано (минус, если возвратов больше, чем продаж);
- * writeoff — списано (брак, порча, потеря);
+ * writeoff — списано (брак, порча, потеря). Отдельной кнопки списания в
+ *            интерфейсе нет, но если такие записи успели появиться, они
+ *            обязаны читаться и не попадать в «Продано»;
  * adjust   — ручные правки, пересчёт, сверка;
  * net      — всё вместе за период (по нему считается «остаток вчера»);
  * after    — движения уже после периода (по ним считается «конец дня»).
@@ -5241,25 +5243,6 @@ function stockMovesBetween(row, from, to) {
     else res.adjust += d;
   });
   return res;
-}
-
-/* Причины списания: брак — самый частый случай, поэтому он первый. */
-var STOCK_WRITEOFF_REASONS = ['Брак', 'Порча', 'Просрочка', 'Потеря', 'Другое'];
-
-/**
- * Списать товар со склада (брак, порча, просрочка, потеря).
- * Это отдельный тип движения: он виден в колонке «Списано», уменьшает остаток
- * и НЕ считается продажей — выручку и «Продано» не трогает.
- */
-function writeoffStock(pointId, productId, qty, reason, actor) {
-  var amount = Math.round(Number(String(qty === undefined || qty === null ? '' : qty).replace(',', '.')));
-  if (!isFinite(amount) || amount <= 0) return { error: 'Укажите, сколько списать' };
-  var row = stockRow(pointId, productId);
-  if (!row) return { error: 'Товара нет на учёте — сначала возьмите его на учёт' };
-  var label = String(reason || 'Другое').trim() || 'Другое';
-  stockMove(pointId, productId, -amount, 'Списание: ' + label.toLowerCase(), 'writeoff', actor);
-  var after = stockRow(pointId, productId);
-  return { ok: true, qty: amount, reason: label, qtyAfter: after ? (Number(after.qty) || 0) : 0 };
 }
 
 /* ---------- Отчёт по складу за день (как в старой системе) ---------- */
@@ -15486,106 +15469,6 @@ window.addEventListener('pos:storage-error', function () {
     });
   }
 
-  /**
-   * Списание: брак, порча, просрочка, потеря. Отдельный тип движения остатка —
-   * владельцу больше не нужно оформлять брак «продажей», а выручка и «Продано»
-   * остаются честными.
-   */
-  function openWriteoffModal(args) {
-    var user = args.user;
-    var pointId = args.pointId;
-    var product = args.product;
-    var row = stockRow(pointId, product.id);
-    var current = row ? (Number(row.qty) || 0) : 0;
-    if (!row) { toast('Товара нет на учёте — сначала возьмите его на учёт', 'warn'); return; }
-    if (current <= 0) { toast('Списывать нечего: остаток ' + current + ' шт — добавьте приход', 'warn'); return; }
-
-    var reasons = (typeof STOCK_WRITEOFF_REASONS !== 'undefined' && STOCK_WRITEOFF_REASONS.length)
-      ? STOCK_WRITEOFF_REASONS
-      : ['Брак', 'Порча', 'Просрочка', 'Потеря', 'Другое'];
-
-    openModal({
-      title: 'Списать товар',
-      subtitle: product.name + ' · ' + pointName(pointId) + ' · сейчас ' + current + ' шт',
-      size: 'sm',
-      body: '<form id="woForm" style="display:flex;flex-direction:column;gap:14px">' +
-        '<div class="field"><label for="woQty">Сколько списать</label>' +
-          '<input class="input" id="woQty" inputmode="numeric" value="1" autofocus>' +
-          '<div class="flex gap-8 wrap" style="margin-top:8px">' +
-            [1, 2, 5].map(function (n) {
-              return '<button type="button" class="btn btn-sm btn-secondary" data-wo-add="' + n + '">+' + n + '</button>';
-            }).join('') +
-            '<button type="button" class="btn btn-sm btn-secondary" data-wo-set="' + current + '">весь остаток</button>' +
-          '</div>' +
-        '</div>' +
-        '<div class="field"><label for="woReason">Причина</label>' +
-          '<select class="select" id="woReason">' +
-            reasons.map(function (r) { return '<option value="' + esc(r) + '">' + esc(r) + '</option>'; }).join('') +
-          '</select></div>' +
-        '<div class="form-note" id="woNote"></div>' +
-        '<div class="form-note info">' + icon('info', 15) +
-          '<span>Списание уменьшает остаток и попадает в колонку «Списано». Это <b>не продажа</b>: «Продано» и выручка не меняются.</span></div>' +
-      '</form>',
-      footer:
-        '<button type="button" class="btn btn-secondary" id="woCancel">Отмена</button>' +
-        '<button type="button" class="btn btn-primary" id="woSave">Списать</button>',
-      onMount: function (el, close) {
-        var qtyInput = el.querySelector('#woQty');
-        var reasonSel = el.querySelector('#woReason');
-        var note = el.querySelector('#woNote');
-
-        function paint() {
-          if (!note) return;
-          var qty = parseAmount(qtyInput.value);
-          if (!isFinite(qty) || qty <= 0) {
-            note.className = 'form-note';
-            note.innerHTML = icon('info', 15) + '<span>Укажите, сколько штук списать.</span>';
-            return;
-          }
-          var left = current - qty;
-          if (left < 0) {
-            note.className = 'form-note warn';
-            note.innerHTML = icon('alert', 15) + '<span>Списываете больше, чем есть: остаток станет <b>' + left + ' шт</b>. ' +
-              'Обычно так не делают — проверьте количество.</span>';
-          } else {
-            note.className = 'form-note info';
-            note.innerHTML = icon('check', 15) + '<span>Останется <b>' + left + ' шт</b>. Запись появится в истории как «Списание».</span>';
-          }
-        }
-        qtyInput.addEventListener('input', paint);
-        el.querySelectorAll('[data-wo-add]').forEach(function (btn) {
-          btn.addEventListener('click', function () {
-            var base = parseAmount(qtyInput.value);
-            if (!isFinite(base)) base = 0;
-            qtyInput.value = String(base + Number(btn.getAttribute('data-wo-add')));
-            paint();
-            qtyInput.focus();
-          });
-        });
-        el.querySelectorAll('[data-wo-set]').forEach(function (btn) {
-          btn.addEventListener('click', function () {
-            qtyInput.value = btn.getAttribute('data-wo-set');
-            paint();
-            qtyInput.focus();
-          });
-        });
-        paint();
-
-        el.querySelector('#woCancel').addEventListener('click', close);
-        el.querySelector('#woSave').addEventListener('click', function () {
-          var qty = parseAmount(qtyInput.value);
-          if (!isFinite(qty) || qty <= 0) { toast('Укажите, сколько списать', 'error'); qtyInput.focus(); return; }
-          var reason = reasonSel ? reasonSel.value : 'Другое';
-          var res = writeoffStock(pointId, product.id, qty, reason, user);
-          if (res && res.error) { toast(res.error, 'error'); return; }
-          close();
-          toast('«' + product.name + '»: списано ' + res.qty + ' шт (' + res.reason.toLowerCase() + ')', 'success', 4200);
-          if (args.onDone) args.onDone();
-        });
-      }
-    });
-  }
-
   function openStockModal(args) {
     var user = args.user;
     var pointId = args.pointId;
@@ -15626,7 +15509,7 @@ window.addEventListener('pos:storage-error', function () {
         '<div class="field"><label for="stockNote">Комментарий</label>' +
           '<input class="input" id="stockNote" placeholder="Например: поставка, пересчёт, списание"></div>' +
         '<div class="form-note info">' + icon('info', 15) +
-          '<span>Здесь вы вписываете фактическое количество — разница запишется в историю как <b>корректировка</b>, а не как поставка. Приход товара оформляйте кнопкой «Поставка», брак и порчу — кнопкой «Списать». «0 шт» значит «нет в наличии» — в кассе такой товар не продаётся; пока товар не учтён, он продаётся без ограничения.</span></div>' +
+          '<span>Здесь вы вписываете фактическое количество — разница запишется в историю как <b>корректировка</b>, а не как поставка. Приход товара оформляйте кнопкой «Поставка». «0 шт» значит «нет в наличии» — в кассе такой товар не продаётся; пока товар не учтён, он продаётся без ограничения.</span></div>' +
       '</form>',
       footer:
         (currentRow ? '<button type="button" class="btn btn-danger-soft" id="stockRemove">' + icon('trash', 15) + ' Убрать из учёта</button>' : '') +
@@ -16095,9 +15978,6 @@ window.addEventListener('pos:storage-error', function () {
                 ? '<button type="button" class="btn btn-sm btn-secondary stock-step" data-step="-1" data-id="' + p.id + '" title="Убавить на 1">−1</button>' +
                   '<button type="button" class="btn btn-sm btn-secondary stock-step" data-step="1" data-id="' + p.id + '" title="Прибавить 1">+1</button>' +
                   '<button type="button" class="btn btn-sm btn-secondary" data-edit="' + p.id + '">Изменить</button>' +
-                  ((Number(row.qty) || 0) > 0
-                    ? '<button type="button" class="btn btn-sm btn-danger-soft" data-writeoff="' + p.id + '" title="Списать: брак, порча, потеря">' + icon('trash', 14) + ' Списать</button>'
-                    : '') +
                   '<button type="button" class="icon-btn" data-history="' + p.id + '" title="История остатка">' + icon('history', 16) + '</button>'
                 : '<button type="button" class="btn btn-sm btn-primary" data-edit="' + p.id + '">Взять на учёт</button>')) +
           '</div></td>' +
@@ -16306,7 +16186,7 @@ window.addEventListener('pos:storage-error', function () {
           '</div>' +
           '<div class="card-body" style="padding:0 20px 6px"><div class="tiny muted">' +
             (canEdit
-              ? 'Остаток меняется кнопками «−1 / +1» или «Изменить» в строке товара; текущее количество — в колонке «' + esc(L.end) + '». «Пересчёт» — когда нужно вписать фактическое количество по всем товарам сразу. Брак, порчу и потерю списывайте кнопкой «Списать»: это не продажа и на выручку не влияет.'
+              ? 'Остаток меняется кнопками «−1 / +1» или «Изменить» в строке товара; текущее количество — в колонке «' + esc(L.end) + '». «Пересчёт» — когда нужно вписать фактическое количество по всем товарам сразу. Правка через «Изменить» — это корректировка: поставка и продажи от неё не меняются.'
               : 'Остатки вносит и правит администратор. Вы видите актуальные цифры; сверку остатка можно сделать на этой же странице выше.') +
           '</div>' +
           '<div class="tiny muted" style="margin-top:6px">' + esc(L.start) + ' + ' + esc(L.supply) +
@@ -16437,12 +16317,6 @@ window.addEventListener('pos:storage-error', function () {
         btn.addEventListener('click', function () {
           var p = getProduct(btn.getAttribute('data-history'));
           if (p) openHistoryModal(user, pointId, p);
-        });
-      });
-      container.querySelectorAll('[data-writeoff]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var p = getProduct(btn.getAttribute('data-writeoff'));
-          if (p) openWriteoffModal({ user: user, pointId: pointId, product: p, onDone: function () { render(); onChanged(); } });
         });
       });
       container.querySelectorAll('[data-step]').forEach(function (btn) {
