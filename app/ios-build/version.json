@@ -1,12 +1,12 @@
 {
   "app": "pos-kontrol",
-  "version": "3.6.54",
-  "releasedAt": "2026-12-21",
+  "version": "3.6.55",
+  "releasedAt": "2026-12-23",
   "forced": true,
   "graceSec": 180,
-  "notes": "Склад больше не путает поставку с правкой: у каждой цифры своя колонка, а брак и порчу можно списать кнопкой «Списать» — это не продажа и выручку не меняет.",
-  "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.54.apk",
-  "apkDrive": "https://drive.google.com/uc?export=download&id=1cWNSz1xzp-IPyrlHzlNBlOJZ3VAtj7K3",
+  "notes": "Кнопка «Списать» убрана по просьбе владельца. Склад по-прежнему показывает поставку, корректировку и продажи в разных колонках.",
+  "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.55.apk",
+  "apkDrive": "",
   "apkSource": "github",
   "page": "https://pos-kontrol.vercel.app/"
 }
