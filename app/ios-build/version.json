@@ -6,7 +6,7 @@
   "graceSec": 180,
   "notes": "Приложение больше не подвешивает ноутбук: пересчёт склада стал мгновенным, отправка чеков с фото и сохранение базы больше не замораживают окно. В «Проверке» появилась строка «Память» — видно, сколько фото держится в памяти.",
   "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.56.apk",
-  "apkDrive": "",
+  "apkDrive": "https://drive.google.com/uc?export=download&id=1FayxeidW8FtSyB-kamIbmq_xEdJvm3-3",
   "apkSource": "github",
   "page": "https://pos-kontrol.vercel.app/"
 }
