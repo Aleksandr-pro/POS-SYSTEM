@@ -3412,7 +3412,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.55',
+  version: '3.6.56',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -3990,7 +3990,7 @@ function dropPhotosForSpace(includeProducts) {
       // Снимок не теряем: он уходит в IndexedDB, а в памяти остаётся как был.
       // В localStorage он и так не попадает — там ссылка (см. dbForStorage).
       var key = photoKeyOf(collection, row.id, field);
-      store.save(key, value).catch(function () { /* останется в памяти этой сессии */ });
+      savePhotoOnce(key, value);
       spilled++;
       return;
     }
@@ -4019,6 +4019,24 @@ function photoKeyOf(collection, id, field) {
   return collection + ':' + id + ':' + field;
 }
 
+/* Снимки, которые уже лежат в IndexedDB: ключ → то же самое значение.
+   Раньше каждое сохранение базы заново записывало в IndexedDB все фото
+   подряд (у владельца это десятки-сотни мегабайт). На обычном ноутбуке
+   такая запись занимает диск на секунды, и система «встаёт» при каждом
+   действии в программе. Теперь записываем снимок только если он новый. */
+var PHOTO_CACHE = {};
+
+function savePhotoOnce(key, value) {
+  var store = window.PosPhotos;
+  if (!store || !store.supported || !key) return;
+  if (PHOTO_CACHE[key] === value) return;
+  PHOTO_CACHE[key] = value;
+  store.save(key, value).catch(function () {
+    // не записалось — снимем пометку, попробуем при следующем сохранении
+    if (PHOTO_CACHE[key] === value) delete PHOTO_CACHE[key];
+  });
+}
+
 /**
  * Копия базы для записи в localStorage: снимки заменяются короткими
  * ссылками, а сами данные уходят в IndexedDB. База в памяти не меняется —
@@ -4043,7 +4061,7 @@ function dbForStorage() {
         if (out === row) out = Object.assign({}, row);
         var key = photoKeyOf(collection, row.id, field);
         out[field] = PHOTO_MARK + key;
-        store.save(key, value).catch(function () { /* останется ссылка без данных — вернём null при загрузке */ });
+        savePhotoOnce(key, value);
       });
       return out;
     });
@@ -4066,6 +4084,7 @@ function hydratePhotos() {
         var key = value.slice(PHOTO_MARK.length);
         jobs.push(store.get(key).then(function (data) {
           if (typeof data === 'string' && data) {
+            PHOTO_CACHE[key] = data;
             row[field] = data;
             restored++;
           } else {
@@ -4088,10 +4107,26 @@ function forgetPhoto(collection, row, field) {
   }
   if (window.PosPhotos && window.PosPhotos.supported) {
     keys.forEach(function (key) {
+      delete PHOTO_CACHE[key];
       window.PosPhotos.remove(key).catch(function () { /* нечего удалять */ });
     });
   }
   row[field] = null;
+}
+
+/* Пачка правок в одном действии (пересчёт склада, массовая правка):
+   раньше каждая строка вызывала полное сохранение — база в несколько
+   мегабайт сериализовалась и записывалась сотни раз подряд, окно
+   замирало на секунды. Теперь первое сохранение пишется сразу (данные
+   не теряются), а остальные из того же действия — одной записью в конце. */
+var SAVE_IN_FLIGHT = false;
+var SAVE_PENDING = false;
+
+function flushDeferredSave() {
+  SAVE_IN_FLIGHT = false;
+  if (!SAVE_PENDING) return;
+  SAVE_PENDING = false;
+  writeDBNow();
 }
 
 function saveDB() {
@@ -4103,6 +4138,18 @@ function saveDB() {
   if (DB) DB.savedAt = Date.now();
   // база ещё не восстановлена из резерва — писать поверх нельзя
   if (DB_NEEDS_MIRROR) return;
+  if (SAVE_IN_FLIGHT) { SAVE_PENDING = true; return; }
+  SAVE_IN_FLIGHT = true;
+  try {
+    writeDBNow();
+  } finally {
+    // Хвост пачки дописываем сразу после текущего действия, до отрисовки.
+    if (typeof Promise === 'function') Promise.resolve().then(flushDeferredSave);
+    else setTimeout(flushDeferredSave, 0);
+  }
+}
+
+function writeDBNow() {
   var payload = null;
   try { payload = JSON.stringify(dbForStorage()); } catch (e) { payload = null; }
   // Резерв в IndexedDB: даже если localStorage переполнен или очищен,
@@ -9100,26 +9147,48 @@ if (typeof module !== 'undefined' && module.exports) {
    * Самые тяжёлые записи откладываются на следующий проход.
    */
   function trimChanges(changes, deletions, limit) {
-    var payloadSize = JSON.stringify({ changes: changes, deletions: deletions }).length;
-    if (payloadSize <= limit) return false;
-    var trimmed = false;
+    var payload = JSON.stringify({ changes: changes, deletions: deletions });
+    if (payload.length <= limit) return false;
+    var size = payload.length;
 
-    while (payloadSize > limit) {
-      var bestCol = null, bestIndex = -1, bestLen = 0;
-      Object.keys(changes).forEach(function (col) {
-        var list = changes[col];
-        for (var i = 0; i < list.length; i++) {
-          var len = JSON.stringify(list[i]).length;
-          if (len > bestLen) { bestLen = len; bestCol = col; bestIndex = i; }
-        }
+    // Раньше на каждый отложенный чек отправка сериализовалась заново целиком,
+    // да ещё и каждая запись отдельно: полторы сотни чеков с фото держали окно
+    // замершим больше десяти секунд при каждом сохранении. Теперь вес каждой
+    // записи считается один раз, а тяжёлые записи откладываются пачкой.
+    var heavy = [];
+    Object.keys(changes).forEach(function (col) {
+      (changes[col] || []).forEach(function (item) {
+        var len = JSON.stringify(item).length;
+        if (len >= 4000) heavy.push({ col: col, item: item, len: len });
       });
-      if (!bestCol || bestLen < 4000 || changes[bestCol].length <= 1) break;
-      changes[bestCol].splice(bestIndex, 1);
-      if (!changes[bestCol].length) delete changes[bestCol];
-      trimmed = true;
-      payloadSize = JSON.stringify({ changes: changes, deletions: deletions }).length;
+    });
+    if (!heavy.length) return false;
+    heavy.sort(function (a, b) { return b.len - a.len; });
+
+    var left = {};
+    Object.keys(changes).forEach(function (col) { left[col] = (changes[col] || []).length; });
+
+    var drop = [];
+    for (var i = 0; i < heavy.length && size > limit; i++) {
+      var cand = heavy[i];
+      // последнюю запись коллекции оставляем, иначе она исчезнет из отправки
+      if (left[cand.col] <= 1) continue;
+      left[cand.col]--;
+      size -= cand.len + 1;            // +1 — запятая между записями
+      drop.push(cand);
     }
-    return trimmed;
+    if (!drop.length) return false;
+
+    drop.forEach(function (cand) {
+      var list = changes[cand.col];
+      if (!list) return;
+      var idx = list.indexOf(cand.item);
+      if (idx !== -1) list.splice(idx, 1);
+    });
+    Object.keys(changes).forEach(function (col) {
+      if (!changes[col] || !changes[col].length) delete changes[col];
+    });
+    return true;
   }
 
   /* ---------- слияние данных с сервером ---------- */
@@ -10667,6 +10736,31 @@ if (typeof module !== 'undefined' && module.exports) {
         'Сделайте резервную копию и удалите старые фото товаров — продажи и суммы останутся.'));
       else out.push(ok('Сохранение', 'Место на устройстве есть', detail));
     } catch (e) { /* браузер не даёт прочитать */ }
+
+    // снимки чеков и товаров: они живут в оперативной памяти целиком,
+    // поэтому при большом архиве фото ноутбуку не хватает памяти
+    try {
+      var photoCount = 0;
+      var photoBytes = 0;
+      [['sales', 'receipt'], ['products', 'photo'], ['users', 'photo']].forEach(function (pair) {
+        (DB[pair[0]] || []).forEach(function (row) {
+          var value = row && row[pair[1]];
+          if (typeof value !== 'string' || !value.length) return;
+          photoCount++;
+          photoBytes += value.length;
+        });
+      });
+      if (photoCount) {
+        var photoDetail = photoCount + ' ' + plural(photoCount, 'снимок', 'снимка', 'снимков') +
+          ' на ' + bytes(photoBytes) + ' в памяти';
+        if (photoBytes > 150 * 1024 * 1024) {
+          out.push(warn('Память', 'Очень много фотографий', photoDetail,
+            'Фото чеков и товаров держатся в памяти целиком и могут переполнить её на слабом ноутбуке. Пришлите отчёт — подскажем, что убрать. Данные и суммы при этом не страдают.'));
+        } else {
+          out.push(ok('Память', 'Фотографий немного', photoDetail));
+        }
+      }
+    } catch (e) { /* база ещё не готова */ }
 
     // резервная копия в IndexedDB
     var mirrorOk = typeof mirrorSupported === 'function' && mirrorSupported();

@@ -708,26 +708,48 @@
    * Самые тяжёлые записи откладываются на следующий проход.
    */
   function trimChanges(changes, deletions, limit) {
-    var payloadSize = JSON.stringify({ changes: changes, deletions: deletions }).length;
-    if (payloadSize <= limit) return false;
-    var trimmed = false;
+    var payload = JSON.stringify({ changes: changes, deletions: deletions });
+    if (payload.length <= limit) return false;
+    var size = payload.length;
 
-    while (payloadSize > limit) {
-      var bestCol = null, bestIndex = -1, bestLen = 0;
-      Object.keys(changes).forEach(function (col) {
-        var list = changes[col];
-        for (var i = 0; i < list.length; i++) {
-          var len = JSON.stringify(list[i]).length;
-          if (len > bestLen) { bestLen = len; bestCol = col; bestIndex = i; }
-        }
+    // Раньше на каждый отложенный чек отправка сериализовалась заново целиком,
+    // да ещё и каждая запись отдельно: полторы сотни чеков с фото держали окно
+    // замершим больше десяти секунд при каждом сохранении. Теперь вес каждой
+    // записи считается один раз, а тяжёлые записи откладываются пачкой.
+    var heavy = [];
+    Object.keys(changes).forEach(function (col) {
+      (changes[col] || []).forEach(function (item) {
+        var len = JSON.stringify(item).length;
+        if (len >= 4000) heavy.push({ col: col, item: item, len: len });
       });
-      if (!bestCol || bestLen < 4000 || changes[bestCol].length <= 1) break;
-      changes[bestCol].splice(bestIndex, 1);
-      if (!changes[bestCol].length) delete changes[bestCol];
-      trimmed = true;
-      payloadSize = JSON.stringify({ changes: changes, deletions: deletions }).length;
+    });
+    if (!heavy.length) return false;
+    heavy.sort(function (a, b) { return b.len - a.len; });
+
+    var left = {};
+    Object.keys(changes).forEach(function (col) { left[col] = (changes[col] || []).length; });
+
+    var drop = [];
+    for (var i = 0; i < heavy.length && size > limit; i++) {
+      var cand = heavy[i];
+      // последнюю запись коллекции оставляем, иначе она исчезнет из отправки
+      if (left[cand.col] <= 1) continue;
+      left[cand.col]--;
+      size -= cand.len + 1;            // +1 — запятая между записями
+      drop.push(cand);
     }
-    return trimmed;
+    if (!drop.length) return false;
+
+    drop.forEach(function (cand) {
+      var list = changes[cand.col];
+      if (!list) return;
+      var idx = list.indexOf(cand.item);
+      if (idx !== -1) list.splice(idx, 1);
+    });
+    Object.keys(changes).forEach(function (col) {
+      if (!changes[col] || !changes[col].length) delete changes[col];
+    });
+    return true;
   }
 
   /* ---------- слияние данных с сервером ---------- */
