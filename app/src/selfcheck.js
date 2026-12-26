@@ -230,6 +230,31 @@
       else out.push(ok('Сохранение', 'Место на устройстве есть', detail));
     } catch (e) { /* браузер не даёт прочитать */ }
 
+    // снимки чеков и товаров: они живут в оперативной памяти целиком,
+    // поэтому при большом архиве фото ноутбуку не хватает памяти
+    try {
+      var photoCount = 0;
+      var photoBytes = 0;
+      [['sales', 'receipt'], ['products', 'photo'], ['users', 'photo']].forEach(function (pair) {
+        (DB[pair[0]] || []).forEach(function (row) {
+          var value = row && row[pair[1]];
+          if (typeof value !== 'string' || !value.length) return;
+          photoCount++;
+          photoBytes += value.length;
+        });
+      });
+      if (photoCount) {
+        var photoDetail = photoCount + ' ' + plural(photoCount, 'снимок', 'снимка', 'снимков') +
+          ' на ' + bytes(photoBytes) + ' в памяти';
+        if (photoBytes > 150 * 1024 * 1024) {
+          out.push(warn('Память', 'Очень много фотографий', photoDetail,
+            'Фото чеков и товаров держатся в памяти целиком и могут переполнить её на слабом ноутбуке. Пришлите отчёт — подскажем, что убрать. Данные и суммы при этом не страдают.'));
+        } else {
+          out.push(ok('Память', 'Фотографий немного', photoDetail));
+        }
+      }
+    } catch (e) { /* база ещё не готова */ }
+
     // резервная копия в IndexedDB
     var mirrorOk = typeof mirrorSupported === 'function' && mirrorSupported();
     if (!mirrorOk) {

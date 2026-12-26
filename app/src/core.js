@@ -581,7 +581,7 @@ function dropPhotosForSpace(includeProducts) {
       // Снимок не теряем: он уходит в IndexedDB, а в памяти остаётся как был.
       // В localStorage он и так не попадает — там ссылка (см. dbForStorage).
       var key = photoKeyOf(collection, row.id, field);
-      store.save(key, value).catch(function () { /* останется в памяти этой сессии */ });
+      savePhotoOnce(key, value);
       spilled++;
       return;
     }
@@ -610,6 +610,24 @@ function photoKeyOf(collection, id, field) {
   return collection + ':' + id + ':' + field;
 }
 
+/* Снимки, которые уже лежат в IndexedDB: ключ → то же самое значение.
+   Раньше каждое сохранение базы заново записывало в IndexedDB все фото
+   подряд (у владельца это десятки-сотни мегабайт). На обычном ноутбуке
+   такая запись занимает диск на секунды, и система «встаёт» при каждом
+   действии в программе. Теперь записываем снимок только если он новый. */
+var PHOTO_CACHE = {};
+
+function savePhotoOnce(key, value) {
+  var store = window.PosPhotos;
+  if (!store || !store.supported || !key) return;
+  if (PHOTO_CACHE[key] === value) return;
+  PHOTO_CACHE[key] = value;
+  store.save(key, value).catch(function () {
+    // не записалось — снимем пометку, попробуем при следующем сохранении
+    if (PHOTO_CACHE[key] === value) delete PHOTO_CACHE[key];
+  });
+}
+
 /**
  * Копия базы для записи в localStorage: снимки заменяются короткими
  * ссылками, а сами данные уходят в IndexedDB. База в памяти не меняется —
@@ -634,7 +652,7 @@ function dbForStorage() {
         if (out === row) out = Object.assign({}, row);
         var key = photoKeyOf(collection, row.id, field);
         out[field] = PHOTO_MARK + key;
-        store.save(key, value).catch(function () { /* останется ссылка без данных — вернём null при загрузке */ });
+        savePhotoOnce(key, value);
       });
       return out;
     });
@@ -657,6 +675,7 @@ function hydratePhotos() {
         var key = value.slice(PHOTO_MARK.length);
         jobs.push(store.get(key).then(function (data) {
           if (typeof data === 'string' && data) {
+            PHOTO_CACHE[key] = data;
             row[field] = data;
             restored++;
           } else {
@@ -679,10 +698,26 @@ function forgetPhoto(collection, row, field) {
   }
   if (window.PosPhotos && window.PosPhotos.supported) {
     keys.forEach(function (key) {
+      delete PHOTO_CACHE[key];
       window.PosPhotos.remove(key).catch(function () { /* нечего удалять */ });
     });
   }
   row[field] = null;
+}
+
+/* Пачка правок в одном действии (пересчёт склада, массовая правка):
+   раньше каждая строка вызывала полное сохранение — база в несколько
+   мегабайт сериализовалась и записывалась сотни раз подряд, окно
+   замирало на секунды. Теперь первое сохранение пишется сразу (данные
+   не теряются), а остальные из того же действия — одной записью в конце. */
+var SAVE_IN_FLIGHT = false;
+var SAVE_PENDING = false;
+
+function flushDeferredSave() {
+  SAVE_IN_FLIGHT = false;
+  if (!SAVE_PENDING) return;
+  SAVE_PENDING = false;
+  writeDBNow();
 }
 
 function saveDB() {
@@ -694,6 +729,18 @@ function saveDB() {
   if (DB) DB.savedAt = Date.now();
   // база ещё не восстановлена из резерва — писать поверх нельзя
   if (DB_NEEDS_MIRROR) return;
+  if (SAVE_IN_FLIGHT) { SAVE_PENDING = true; return; }
+  SAVE_IN_FLIGHT = true;
+  try {
+    writeDBNow();
+  } finally {
+    // Хвост пачки дописываем сразу после текущего действия, до отрисовки.
+    if (typeof Promise === 'function') Promise.resolve().then(flushDeferredSave);
+    else setTimeout(flushDeferredSave, 0);
+  }
+}
+
+function writeDBNow() {
   var payload = null;
   try { payload = JSON.stringify(dbForStorage()); } catch (e) { payload = null; }
   // Резерв в IndexedDB: даже если localStorage переполнен или очищен,
