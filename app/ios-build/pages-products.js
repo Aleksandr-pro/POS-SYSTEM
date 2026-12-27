@@ -22,7 +22,21 @@
     if (!rows.length) return '<span class="badge neutral">без учёта</span>';
     var total = rows.reduce(function (s, r) { return s + r.qty; }, 0);
     var cls = total === 0 ? 'badge-danger' : (total <= 5 ? 'badge-warn' : 'badge-success');
-    return '<span class="badge ' + cls + '">' + total + ' шт на складе</span>';
+    // Число в бейдже — сумма по всем точкам. Без разбивки владелец читает «3 шт на складе»
+    // и ждёт эти 3 шт в кассе у продавца, хотя они лежат на другой точке. Поэтому рядом
+    // пишем, сколько где: «Центральная 3 · Гипс 0».
+    var byPoint = {};
+    rows.forEach(function (r) { byPoint[r.pointId] = (byPoint[r.pointId] || 0) + (Number(r.qty) || 0); });
+    var pointIds = [];
+    (product.pointIds || []).forEach(function (id) { if (pointIds.indexOf(id) === -1) pointIds.push(id); });
+    rows.forEach(function (r) { if (pointIds.indexOf(r.pointId) === -1) pointIds.push(r.pointId); });
+    var parts = pointIds.filter(function (id) { return !!getPoint(id); }).map(function (id) {
+      return pointName(id) + ' ' + (byPoint[id] || 0);
+    });
+    var breakdown = (parts.length > 1)
+      ? '<div class="stock-points tiny muted">' + esc(parts.join(' · ')) + '</div>'
+      : '';
+    return '<span class="badge ' + cls + '">' + total + ' шт на складе</span>' + breakdown;
   }
 
   function openProductModal(ctx, product) {
@@ -82,6 +96,8 @@
         var fileInput = el.querySelector('#prPhoto');
         var cameraInput = el.querySelector('#prPhotoCamera');
         var catSelect = el.querySelector('#prCat');
+        var catTouched = false;
+        if (catSelect) catSelect.addEventListener('change', function () { catTouched = true; });
 
         function renderPicker() {
           if (photoData) {
@@ -160,8 +176,18 @@
         el.querySelector('#prSave').addEventListener('click', function () {
           var name = el.querySelector('#prName').value.trim();
           var price = parseAmount(el.querySelector('#prPrice').value);
-          var categoryId = catSelect.value;
+          var pointBoxes = el.querySelectorAll('#prPoints input');
+          var categoryId = catSelect ? catSelect.value : '';
+          // Если категорий/точек на устройстве ещё нет (новый телефон, не приехал снимок,
+          // категорию удалили) — сохранение НЕ должно стирать назначения: раньше здесь
+          // записывалось `categoryId: ''` и `pointIds: []`, и товар пропадал из кассы у всех.
+          // Категорию меняем только если её выбрали руками. Если список категорий
+          // пуст или товарная категория в нём отсутствует, оставляем прежнюю —
+          // иначе правка цены стирала категорию и товар уезжал «без категории».
+          if (editing && product.categoryId && !catTouched) categoryId = product.categoryId;
+          if (!categoryId) { toast('Сначала выберите или создайте категорию товара', 'error'); return; }
           var pointIds = Array.prototype.slice.call(el.querySelectorAll('#prPoints input:checked')).map(function (i) { return i.value; });
+          if (!pointBoxes.length && editing) pointIds = (product.pointIds || []).slice();
 
           if (!name) { toast('Введите название товара', 'error'); el.querySelector('#prName').focus(); return; }
           if (DB.products.some(function (p) { return p.name.toLowerCase() === name.toLowerCase() && (!editing || p.id !== product.id); })) {
@@ -172,6 +198,10 @@
 
           if (editing) {
             Object.assign(product, { name: name, price: price, categoryId: categoryId, photo: photoData, pointIds: pointIds, updatedAt: Date.now() });
+            // Пометка «точки сняли руками» — чтобы автопочинка не вернула их
+            // обратно по старым продажам и складу. Выбрали точку — пометку снимаем.
+            if (!pointIds.length) product.pointsClearedAt = Date.now();
+            else delete product.pointsClearedAt;
           } else {
             DB.products.push({
               id: uid(),
