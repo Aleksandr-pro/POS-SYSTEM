@@ -9,7 +9,7 @@
  *   APP_VERSION — необязательно
  */
 
-const API_VERSION = '1.2.0';
+const API_VERSION = '1.2.1';
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;      // 30 дней
 const MAX_BODY_BYTES = 2 * 1024 * 1024;           // 2 МБ на запрос синхронизации
 const SYNC_OVERLAP_MS = 10 * 60 * 1000;           // перекрытие по времени при выборке
@@ -1986,7 +1986,7 @@ async function route(request, env) {
       db: !!env.DB,
       dbBinding: env.DB ? (env._boundAs || 'DB') : null,
       dbError: dbError,
-      features: ['init', 'db-alias', 'health', 'revenue', 'versions', 'paged-bootstrap', 'budget'],
+      features: ['init', 'db-alias', 'health', 'revenue', 'versions', 'paged-bootstrap', 'budget', 'product-links'],
       photos: !!env.PHOTOS,
       bindings: Object.keys(env).filter(function (k) { return k === k.toUpperCase() && k.length <= 12; })
     });
