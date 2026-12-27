@@ -11,11 +11,11 @@ Getting User settings...
 └──────────────────────────────────────┴──────────────────────────────────┘
 🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
 
- ⛅️ wrangler 4.86.0 (update available 4.176.0)
+ ⛅️ wrangler 4.86.0 (update available 4.177.0)
 ──────────────────────────────────────────────
 
 Cloudflare collects anonymous telemetry about your usage of Wrangler. Learn more at https://github.com/cloudflare/workers-sdk/tree/main/packages/wrangler/telemetry.md
-Total Upload: 76.99 KiB / gzip: 17.25 KiB
+Total Upload: 78.84 KiB / gzip: 17.58 KiB
 Your Worker has access to the following bindings:
 Binding                                                          Resource                  
 env.PHOTOS (b82c6a366c314f6cb14b29bc31c51522)                    KV Namespace              
@@ -23,9 +23,9 @@ env.DB (poskontrol)                                              D1 Database
 env.JWT_SECRET ("SML4TNto907sFUakoF9J8OOyOPLlCWFSxaSUq...")      Environment Variable      
 env.INIT_KEY ("poskontrol-init-2026-11-29")                      Environment Variable      
 
-Uploaded pos-system (1.54 sec)
-Deployed pos-system triggers (0.55 sec)
+Uploaded pos-system (1.58 sec)
+Deployed pos-system triggers (0.62 sec)
   https://pos-system.my-tt-accaunt235.workers.dev
-Current Version ID: ab0e97fc-76b7-419d-b1a7-e4eef4986000
+Current Version ID: a1bcf73d-9be7-4e01-b344-80bb3679d041
 health: HTTP 200
-{"ok":true,"app":"POS Контроль API","version":"1.2.0","time":1797698598791,"users":30,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health","revenue","versions","paged-bootstrap","budget"],"photos":true,"bindings":["DB","INIT_KEY","JWT_SECRET","PHOTOS"]}
+{"ok":true,"app":"POS Контроль API","version":"1.2.0","time":1798391982875,"users":31,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health","revenue","versions","paged-bootstrap","budget"],"photos":true,"bindings":["DB","INIT_KEY","JWT_SECRET","PHOTOS"]}
