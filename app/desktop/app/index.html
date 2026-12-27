@@ -591,6 +591,15 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .product-card .stock.low { background: var(--warning-soft); color: #b54708; }
 .product-card .stock.zero { background: var(--danger-soft); color: var(--danger-600); }
 .product-card .stock.none { background: var(--surface-3); color: var(--muted-2); }
+/* Подсказка под ценой: «есть 3 шт · Центральная» (остаток лежит на другой точке)
+   или «остаток вносит администратор» (у продавца). Одна строка, без переносов. */
+.product-card .stock-note {
+  font-size: 10px; line-height: 1.25; color: var(--muted); margin-top: 2px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.stock-side { color: #b54708; }
+html[data-theme="dark"] .stock-side { color: #fdb022; }
+.stock-points { margin-top: 4px; line-height: 1.3; }
 .product-card .add-hint { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: 8px; background: rgba(255,255,255,.92); color: var(--ink); display: flex; align-items: center; justify-content: center; box-shadow: var(--shadow-sm); opacity: 0; transform: scale(.85); transition: all .15s; }
 .product-card:hover .add-hint { opacity: 1; transform: none; }
 .product-card .photo-badge { position: absolute; top: 8px; left: 8px; }
@@ -3412,7 +3421,7 @@ window.POS_IMPORT_DATA = {
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.56',
+  version: '3.6.57',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -3906,7 +3915,15 @@ function repairDBShapes(data) {
     return typeof value === 'string' ? value : (value === null || value === undefined ? '' : String(value));
   }
   function ids(value) {
-    if (!Array.isArray(value)) return [];
+    // Раньше не-массив молча превращался в пустой список: товар с `pointIds: "p1,p2"`
+    // (старый импорт, строка из внешней выгрузки) терял ВСЕ точки и пропадал из кассы
+    // у продавцов. Теперь строку разбираем, а не выбрасываем.
+    if (!Array.isArray(value)) {
+      if (typeof value === 'string' && value.trim()) {
+        return value.split(/[,\s;]+/).filter(Boolean).map(function (id) { return String(id); });
+      }
+      return [];
+    }
     return value.filter(function (id) { return typeof id === 'string' || typeof id === 'number'; })
       .map(function (id) { return String(id); });
   }
@@ -3929,7 +3946,10 @@ function repairDBShapes(data) {
   (data.products || []).forEach(function (p) {
     p.name = text(p.name);
     p.price = Number(p.price) || 0;
-    p.pointIds = ids(p.pointIds);
+    // Поле отсутствует — это товар из старых версий, он показывался на всех
+    // точках. Не превращаем его в «пустой список»: иначе при первом же
+    // запуске он стал бы «не назначен» и пропал из кассы у продавцов.
+    if (p.pointIds !== undefined) p.pointIds = ids(p.pointIds);
     p.categoryId = p.categoryId ? String(p.categoryId) : p.categoryId;
   });
   (data.sales || []).forEach(function (sale) {
@@ -4648,7 +4668,8 @@ function ensureProductPointLink(productId, pointId) {
  * ни в кассе, ни на складе, хотя складские строки по нему есть.
  *
  * Чиним в две стороны, ничего не выдумывая:
- *   — убираем из pointIds ссылки на несуществующие точки;
+ *   — убираем из pointIds ссылки на несуществующие точки (только если
+ *     список точек на устройстве непустой — иначе он заведомо неполный);
  *   — добавляем точку из складской строки (там товар точно есть).
  *
  * Возвращает { fixed, dropped, added } — сколько товаров поправлено,
@@ -4658,12 +4679,30 @@ function repairPointLinks() {
   if (!DB || !Array.isArray(DB.products)) return { fixed: 0, dropped: 0, added: 0 };
   var known = {};
   (DB.points || []).forEach(function (point) { if (point && point.id) known[point.id] = true; });
+  var pointsKnown = (DB.points || []).length > 0;
 
   var fromStock = {};
   (DB.stock || []).forEach(function (row) {
     if (!row || !row.productId || !row.pointId || !known[row.pointId]) return;
     if (!fromStock[row.productId]) fromStock[row.productId] = [];
     if (fromStock[row.productId].indexOf(row.pointId) === -1) fromStock[row.productId].push(row.pointId);
+  });
+
+  // Ещё один след, который нельзя выдумать: продажа этого товара на точке.
+  // Если назначения потерялись полностью (в pointIds пусто), возвращаем точки,
+  // где товар реально выбивали за последний год. Товары, у которых владелец
+  // снял точки вручную (есть pointsClearedAt), не трогаем — это его решение.
+  var fromSales = {};
+  var yearAgo = Date.now() - 365 * 86400000;
+  (DB.sales || []).forEach(function (sale) {
+    if (!sale || !sale.pointId || !known[sale.pointId]) return;
+    var at = Number(sale.createdAt) || Number(sale.at) || 0;
+    if (at && at < yearAgo) return;
+    (sale.items || []).forEach(function (item) {
+      if (!item || !item.productId) return;
+      if (!fromSales[item.productId]) fromSales[item.productId] = [];
+      if (fromSales[item.productId].indexOf(sale.pointId) === -1) fromSales[item.productId].push(sale.pointId);
+    });
   });
 
   var fixed = 0;
@@ -4673,14 +4712,32 @@ function repairPointLinks() {
   DB.products.forEach(function (product) {
     if (!product || !product.id) return;
     var before = Array.isArray(product.pointIds) ? product.pointIds.slice() : [];
-    var cleaned = before.filter(function (id) { return known[id]; });
-    dropped += before.length - cleaned.length;
+    // Если на устройстве вообще нет точек, список заведомо неполный: сервер
+    // ещё не отдал снимок, или приложение запущено до синхронизации. В этом
+    // случае ссылки не выбрасываем — иначе назначения стираются навсегда
+    // и уезжают в облако, а товар пропадает из кассы у всех.
+    var cleaned;
+    if (pointsKnown) {
+      cleaned = before.filter(function (id) { return known[id]; });
+      dropped += before.length - cleaned.length;
+    } else {
+      cleaned = before.slice();
+    }
     (fromStock[product.id] || []).forEach(function (id) {
       if (cleaned.indexOf(id) === -1) {
         cleaned.push(id);
         added++;
       }
     });
+    var lostAll = cleaned.length === 0 && !product.pointsClearedAt;
+    if (lostAll) {
+      (fromSales[product.id] || []).forEach(function (id) {
+        if (cleaned.indexOf(id) === -1) {
+          cleaned.push(id);
+          added++;
+        }
+      });
+    }
     var same = cleaned.length === before.length && cleaned.every(function (id, index) { return before[index] === id; });
     if (same) return;
     product.pointIds = cleaned;
@@ -4749,6 +4806,65 @@ function defaultPointId() {
 
 function stockRow(pointId, productId) {
   return DB.stock.find(function (r) { return r.pointId === pointId && r.productId === productId; }) || null;
+}
+
+/**
+ * Где ЕЩЁ лежит этот товар: остатки на других точках (только реальные, больше нуля).
+ *
+ * Зачем: остаток ведётся отдельно по каждой точке. Владелец в «Товарах» видит сумму
+ * по всем точкам («3 шт на складе»), а касса продавца — только её точку. Если товар
+ * лежит на другой точке, продавец честно видит «нет», а владелец — «3 шт», и оба
+ * правы. Без этой подсказки выглядит как «склад шалит / товар пропал».
+ */
+function stockElsewhere(pointId, productId) {
+  if (!productId) return [];
+  var out = [];
+  (DB.stock || []).forEach(function (row) {
+    if (!row || row.productId !== productId || row.pointId === pointId) return;
+    var qty = Number(row.qty) || 0;
+    if (qty <= 0) return;
+    var point = getPoint(row.pointId);
+    if (!point) return; // точка удалена — не путаем подсказками
+    out.push({ pointId: row.pointId, name: point.name || pointName(row.pointId), qty: qty });
+  });
+  return out.sort(function (a, b) { return b.qty - a.qty; });
+}
+
+/**
+ * Перевод остатка между точками (администратор и разработчик).
+ *
+ * Зачем: остаток ведётся по каждой точке отдельно. Если товар лежит на «Центральной»,
+ * а продаётся на «Гипсе», продавец видит «нет» и продать не может. Перевести — два
+ * движения: минус на источнике и плюс на приёмнике, оба видны в истории склада.
+ * Данные не «выравниваются» сами: перевод делает человек и только в нужную сторону.
+ */
+function transferStock(opts, actor) {
+  opts = opts || {};
+  if (typeof canManageStock === 'function' ? !canManageStock(actor) : (!actor || actor.role === 'seller')) {
+    return { error: 'Переводить остатки может администратор' };
+  }
+  var product = getProduct(opts.productId);
+  if (!product) return { error: 'Товар не найден' };
+  var from = getPoint(opts.fromPointId);
+  var to = getPoint(opts.toPointId);
+  if (!from || !to) return { error: 'Выберите точки' };
+  if (from.id === to.id) return { error: 'Это одна и та же точка' };
+  var qty = Math.round(Number(String(opts.qty === undefined || opts.qty === null ? '' : opts.qty).replace(',', '.').replace(/\s/g, '')));
+  if (!isFinite(qty) || qty <= 0) return { error: 'Укажите количество больше нуля' };
+  var src = stockRow(from.id, product.id);
+  var have = src ? (Number(src.qty) || 0) : 0;
+  if (have < qty) return { error: 'На «' + (from.name || pointName(from.id)) + '» только ' + have + ' шт' };
+  stockMove(from.id, product.id, -qty, 'Перевод на точку «' + (to.name || pointName(to.id)) + '»', 'transfer', actor);
+  stockMove(to.id, product.id, qty, 'Перевод с точки «' + (from.name || pointName(from.id)) + '»', 'transfer', actor);
+  return { ok: true, qty: qty, product: product, from: from, to: to };
+}
+
+/** Подпись для подсказки: «есть 3 шт · Центральная» (+ ещё N точек). */
+function stockElsewhereText(list) {
+  if (!list || !list.length) return '';
+  var first = list[0];
+  var rest = list.length - 1;
+  return 'есть ' + first.qty + ' шт · ' + first.name + (rest > 0 ? ' +' + rest : '');
 }
 
 /* ============================================================
@@ -5245,7 +5361,7 @@ function stockMoveKind(h) {
   if (kind === 'sale' || kind === 'sale-cancel' || kind === 'sold-manual') return 'sale';
   if (kind === 'writeoff') return 'writeoff';
   if (kind === 'manual' || kind === 'check' || kind === 'repair' ||
-      kind === 'sale-repair' || kind === 'carry-manual') return 'adjust';
+      kind === 'sale-repair' || kind === 'carry-manual' || kind === 'transfer') return 'adjust';
   // записи, сделанные до появления kind: смотрим ссылки и подпись
   if (h.supplyId) return 'supply';
   if (h.saleId) return 'sale';
@@ -10668,8 +10784,11 @@ if (typeof module !== 'undefined' && module.exports) {
     // 5. привязки
     var freeProducts = allProducts.filter(function (p) { return p && (!p.pointIds || !p.pointIds.length); });
     if (freeProducts.length) {
-      out.push(warn('Данные', 'Товары без точки', freeProducts.length + ' ' + plural(freeProducts.length, 'товар', 'товара', 'товаров') +
-        ' не виден продавцам', 'Привяжите товар к точке в разделе «Товары»: ' + list(freeProducts.map(function (p) { return p.name; }))));
+      // Названия — в подробностях: владельцу нужно знать, ЧТО именно поправить,
+      // иначе «2 товара без точки» ничего не говорит.
+      out.push(warn('Данные', 'Товары без точки', list(freeProducts.map(function (p) { return p.name; })),
+        'Без точки ' + freeProducts.length + ' ' + plural(freeProducts.length, 'товар', 'товара', 'товаров') +
+        ' — назначьте точку в разделе «Товары» → карточка товара.'));
     } else {
       out.push(ok('Данные', 'Все товары привязаны к точкам', allProducts.length + ' ' + plural(allProducts.length, 'товар', 'товара', 'товаров')));
     }
@@ -11378,11 +11497,43 @@ if (typeof module !== 'undefined' && module.exports) {
     return out;
   }
 
+  /**
+   * Каталог: у товара нет категории или точки.
+   *
+   * Такой товар молча выпадает из кассы («Не назначен»), а владелец ищет причину
+   * в складе. Показываем списком: видно, что именно поправить в карточке товара.
+   */
+  function checkCatalog() {
+    var out = [];
+    var products = rows('products');
+    if (!products.length) return [ok('Данные', 'Каталог пуст', 'Товаров пока нет')];
+    var cats = rows('categories');
+    var points = rows('points');
+    var noCat = products.filter(function (p) {
+      return !p.categoryId || !cats.some(function (c) { return c.id === p.categoryId; });
+    });
+    var deadPoint = products.filter(function (p) {
+      return (p.pointIds || []).some(function (id) { return !points.some(function (pt) { return pt.id === id; }); });
+    });
+    out.push(noCat.length
+      ? warn('Данные', 'Товары без категории: ' + noCat.length,
+          'Без категории: ' + list(noCat.map(function (p) { return p.name; })),
+          'Откройте «Товары» → карточка товара → выберите категорию и сохраните.')
+      : ok('Данные', 'У всех товаров есть категория'));
+    if (deadPoint.length) {
+      out.push(warn('Данные', 'Товары привязаны к удалённым точкам: ' + deadPoint.length,
+        list(deadPoint.map(function (p) { return p.name; })),
+        'Откройте карточку товара и назначьте действующие точки.'));
+    }
+    return out;
+  }
+
   function run(user) {
     var items = [];
     try { items = items.concat(checkIntegrity()); } catch (e) { items.push(bad('Данные', 'Проверка данных не выполнена', String(e && e.message || e))); }
     try { items = items.concat(checkStorage()); } catch (e) { items.push(warn('Сохранение', 'Проверка хранилища не выполнена', String(e && e.message || e))); }
     try { items = items.concat(checkSync(user)); } catch (e) { items.push(warn('Отправка', 'Проверка связи не выполнена', String(e && e.message || e))); }
+    try { items = items.concat(checkCatalog()); } catch (e) { items.push(warn('Данные', 'Проверка каталога не выполнена', String(e && e.message || e))); }
     try { items = items.concat(checkRole(user)); } catch (e) { items.push(warn('Данные', 'Проверка роли не выполнена', String(e && e.message || e))); }
     try { items = items.concat(checkApp()); } catch (e) { items.push(warn('Приложение', 'Проверка приложения не выполнена', String(e && e.message || e))); }
     return { at: Date.now(), version: APP_CONFIG.version, items: items, summary: summarize(items) };
@@ -12870,10 +13021,9 @@ window.addEventListener('pos:storage-error', function () {
               '</form>' +
               (DB.users.length === 0
                 ? '<div class="form-note info" style="margin-top:16px">' + icon('sparkles', 16) +
-                    '<span><b>Первый запуск?</b> Зарегистрируйте аккаунт — он получит роль администратора и полный доступ.</span></div>'
+                    '<span><b>Первый запуск?</b> Регистрация в приложении закрыта: учётные записи создаёт администратор, на новом устройстве они приходят с сервера. Проверьте связь ниже и войдите своим логином и паролем.</span></div>'
                 : '<div class="form-note info" style="margin-top:16px">' + icon('info', 16) +
-                    '<span>Нет аккаунта? Обратитесь к администратору или <b>зарегистрируйтесь</b> — новый пользователь получит роль продавца.</span></div>') +
-              '<div class="auth-switch">Нет аккаунта? <button type="button" id="goRegister">Зарегистрироваться</button></div>' +
+                    '<span>Нет аккаунта? Обратитесь к администратору — он создаст учётную запись и назначит точки.</span></div>') +
               serverStripHtml() +
               '<div class="auth-foot">POS Контроль v' + APP_CONFIG.version + ' · Офлайн-режим и облако</div>' +
               (!STORAGE_AVAILABLE
@@ -12901,11 +13051,6 @@ window.addEventListener('pos:storage-error', function () {
       }
 
       bindServerStrip(root, ctx, function () { ctx.rerender(); });
-      var goRegister = root.querySelector('#goRegister');
-      if (goRegister) {
-        var holder = goRegister.parentNode;
-        if (holder) holder.classList.add('hide');
-      }
 
       form.addEventListener('submit', async function (e) {
         e.preventDefault();
@@ -14301,6 +14446,12 @@ window.addEventListener('pos:storage-error', function () {
           // «нет» — товар на учёте и его не осталось. Это разные вещи, и раньше
           // обе назывались почти одинаково — отсюда жалобы «наличие шалит».
           var stockLabel = stock === null ? 'без учёта' : (stock <= 0 ? 'нет' : stock + ' шт');
+          // Где ещё лежит этот товар. Админу/разработчику показываем точку и число
+          // (он сразу видит, что остаток просто на другой точке), продавцу — только
+          // «остаток вносит администратор»: чужие точки он видеть не должен.
+          var elsewhere = (stock !== null && stock <= 0) ? stockElsewhere(pointId, p.id) : [];
+          var elsewhereText = user.role === 'seller' ? '' : stockElsewhereText(elsewhere);
+          var sellerNote = (user.role === 'seller' && stock !== null && stock <= 0) ? 'остаток вносит администратор' : '';
           var stockTitle = stock === null
             ? 'Остаток этого товара не учитывается — продаётся без ограничения'
             : (stock < 0
@@ -14318,6 +14469,8 @@ window.addEventListener('pos:storage-error', function () {
               '<div class="cat">' + esc(categoryName(p.categoryId)) + '</div>' +
               '<div class="foot"><span class="price">' + fmtMoney(p.price) + '</span>' +
               '<span class="stock ' + stockCls + '" title="' + esc(stockTitle) + '">' + stockLabel + '</span></div>' +
+              (elsewhereText ? '<div class="stock-note" title="Остаток этого товара лежит на другой точке — переведите его на нужную точку в разделе «Склад»">' + esc(elsewhereText) + '</div>' : '') +
+              (sellerNote ? '<div class="stock-note" title="Остаток ведёт администратор">' + sellerNote + '</div>' : '') +
             '</div>' +
           '</button>';
         }).join('');
@@ -14916,7 +15069,21 @@ window.addEventListener('pos:storage-error', function () {
     if (!rows.length) return '<span class="badge neutral">без учёта</span>';
     var total = rows.reduce(function (s, r) { return s + r.qty; }, 0);
     var cls = total === 0 ? 'badge-danger' : (total <= 5 ? 'badge-warn' : 'badge-success');
-    return '<span class="badge ' + cls + '">' + total + ' шт на складе</span>';
+    // Число в бейдже — сумма по всем точкам. Без разбивки владелец читает «3 шт на складе»
+    // и ждёт эти 3 шт в кассе у продавца, хотя они лежат на другой точке. Поэтому рядом
+    // пишем, сколько где: «Центральная 3 · Гипс 0».
+    var byPoint = {};
+    rows.forEach(function (r) { byPoint[r.pointId] = (byPoint[r.pointId] || 0) + (Number(r.qty) || 0); });
+    var pointIds = [];
+    (product.pointIds || []).forEach(function (id) { if (pointIds.indexOf(id) === -1) pointIds.push(id); });
+    rows.forEach(function (r) { if (pointIds.indexOf(r.pointId) === -1) pointIds.push(r.pointId); });
+    var parts = pointIds.filter(function (id) { return !!getPoint(id); }).map(function (id) {
+      return pointName(id) + ' ' + (byPoint[id] || 0);
+    });
+    var breakdown = (parts.length > 1)
+      ? '<div class="stock-points tiny muted">' + esc(parts.join(' · ')) + '</div>'
+      : '';
+    return '<span class="badge ' + cls + '">' + total + ' шт на складе</span>' + breakdown;
   }
 
   function openProductModal(ctx, product) {
@@ -14976,6 +15143,8 @@ window.addEventListener('pos:storage-error', function () {
         var fileInput = el.querySelector('#prPhoto');
         var cameraInput = el.querySelector('#prPhotoCamera');
         var catSelect = el.querySelector('#prCat');
+        var catTouched = false;
+        if (catSelect) catSelect.addEventListener('change', function () { catTouched = true; });
 
         function renderPicker() {
           if (photoData) {
@@ -15054,8 +15223,18 @@ window.addEventListener('pos:storage-error', function () {
         el.querySelector('#prSave').addEventListener('click', function () {
           var name = el.querySelector('#prName').value.trim();
           var price = parseAmount(el.querySelector('#prPrice').value);
-          var categoryId = catSelect.value;
+          var pointBoxes = el.querySelectorAll('#prPoints input');
+          var categoryId = catSelect ? catSelect.value : '';
+          // Если категорий/точек на устройстве ещё нет (новый телефон, не приехал снимок,
+          // категорию удалили) — сохранение НЕ должно стирать назначения: раньше здесь
+          // записывалось `categoryId: ''` и `pointIds: []`, и товар пропадал из кассы у всех.
+          // Категорию меняем только если её выбрали руками. Если список категорий
+          // пуст или товарная категория в нём отсутствует, оставляем прежнюю —
+          // иначе правка цены стирала категорию и товар уезжал «без категории».
+          if (editing && product.categoryId && !catTouched) categoryId = product.categoryId;
+          if (!categoryId) { toast('Сначала выберите или создайте категорию товара', 'error'); return; }
           var pointIds = Array.prototype.slice.call(el.querySelectorAll('#prPoints input:checked')).map(function (i) { return i.value; });
+          if (!pointBoxes.length && editing) pointIds = (product.pointIds || []).slice();
 
           if (!name) { toast('Введите название товара', 'error'); el.querySelector('#prName').focus(); return; }
           if (DB.products.some(function (p) { return p.name.toLowerCase() === name.toLowerCase() && (!editing || p.id !== product.id); })) {
@@ -15066,6 +15245,10 @@ window.addEventListener('pos:storage-error', function () {
 
           if (editing) {
             Object.assign(product, { name: name, price: price, categoryId: categoryId, photo: photoData, pointIds: pointIds, updatedAt: Date.now() });
+            // Пометка «точки сняли руками» — чтобы автопочинка не вернула их
+            // обратно по старым продажам и складу. Выбрали точку — пометку снимаем.
+            if (!pointIds.length) product.pointsClearedAt = Date.now();
+            else delete product.pointsClearedAt;
           } else {
             DB.products.push({
               id: uid(),
@@ -15717,6 +15900,62 @@ window.addEventListener('pos:storage-error', function () {
     });
   }
 
+  /**
+   * Перевод остатка с другой точки на эту: одна кнопка вместо двух правок руками.
+   * Остаток на точке 0, а товар лежит на другой — это и есть случай «в остатках есть,
+   * а продавец видит «нет»». Кнопка появляется только в такой строке и только у того,
+   * кто вправе править остатки.
+   */
+  function openTransferModal(args) {
+    var user = args.user;
+    var pointId = args.pointId;
+    var product = args.product;
+    if (!product) return;
+    var sources = stockElsewhere(pointId, product.id);
+    if (!sources.length) { toast('На других точках этого товара нет', 'warn'); return; }
+    var hereRow = stockRow(pointId, product.id);
+    var hereQty = hereRow ? (Number(hereRow.qty) || 0) : 0;
+    var toName = pointName(pointId);
+    openModal({
+      title: 'Перевести остаток',
+      subtitle: product.name + ' · на «' + toName + '» сейчас ' + hereQty + ' шт',
+      size: 'sm',
+      body:
+        '<div style="display:flex;flex-direction:column;gap:14px">' +
+          '<div class="field"><label for="transferFrom">Откуда перевести</label>' +
+            '<select class="select" id="transferFrom">' +
+              sources.map(function (s) {
+                return '<option value="' + s.pointId + '">' + esc(s.name) + ' — ' + s.qty + ' шт</option>';
+              }).join('') +
+            '</select></div>' +
+          '<div class="field"><label for="transferQty">Сколько штук</label>' +
+            '<input class="input" id="transferQty" inputmode="numeric" value="' + sources[0].qty + '"></div>' +
+          '<div class="form-note info">' + icon('info', 15) +
+            '<span>Остаток уйдёт с выбранной точки на «' + esc(toName) + '»: два движения — минус там, плюс здесь. В истории склада это будет подписано как <b>перевод</b>, поставкой не станет.</span></div>' +
+        '</div>',
+      footer:
+        '<button type="button" class="btn btn-secondary" id="transferCancel">Отмена</button>' +
+        '<button type="button" class="btn btn-primary" id="transferGo">' + icon('check', 16) + ' Перевести</button>',
+      onMount: function (el, close) {
+        var fromSel = el.querySelector('#transferFrom');
+        var qtyInput = el.querySelector('#transferQty');
+        el.querySelector('#transferCancel').addEventListener('click', close);
+        el.querySelector('#transferGo').addEventListener('click', function () {
+          var res = transferStock({
+            productId: product.id,
+            fromPointId: fromSel.value,
+            toPointId: pointId,
+            qty: qtyInput.value
+          }, user);
+          if (res && res.error) { toast(res.error, 'error'); qtyInput.focus(); return; }
+          close();
+          toast('Переведено ' + res.qty + ' шт: «' + (res.from.name || pointName(res.from.id)) + '» → «' + toName + '»', 'success', 4200);
+          if (args.onDone) args.onDone();
+        });
+      }
+    });
+  }
+
   function supplyDetailHtml(supply) {
     return '<div class="flex between wrap gap-8" style="margin-bottom:12px">' +
         '<div><div class="semibold">Поставка на склад</div>' +
@@ -16032,12 +16271,20 @@ window.addEventListener('pos:storage-error', function () {
       var rowsHtml = tableRows.map(function (item) {
         var p = item.product, row = item.row, mv = item.mv;
         var startQty = item.start, endQty = item.end;
+        // Ноль на этой точке — но товар есть на другой: пишем где, иначе «нет в кассе»
+        // при «3 шт на складе» в «Товарах» выглядит как пропавший товар.
+        var side = (row && (Number(row.qty) || 0) <= 0) ? stockElsewhere(pointId, p.id) : [];
+        var sideNote = !side.length ? ''
+          : (canEdit
+            ? '<button type="button" class="link-btn cell-sub stock-side" data-transfer="' + p.id + '" title="Остаток лежит на другой точке. Нажмите, чтобы перевести его сюда.">' +
+                esc('Перевести ' + side[0].qty + ' шт с «' + side[0].name + '»' + (side.length > 1 ? ' +' + (side.length - 1) : '')) + '</button>'
+            : '<div class="cell-sub stock-side" title="Остаток на другой точке">' + esc(stockElsewhereText(side)) + '</div>');
         return '<tr data-stock-row data-name="' + esc(p.name.toLowerCase()) + '" data-cat="' + esc(categoryName(p.categoryId).toLowerCase()) + '">' +
           '<td><div class="user-cell">' +
             '<div class="thumb" style="width:36px;height:36px;border-radius:9px;overflow:hidden;flex:0 0 auto;background:' + productGradient(p.name) + ';display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700">' +
               (p.photo ? '<img src="' + p.photo + '" alt="" style="width:100%;height:100%;object-fit:cover">' : esc(p.name.slice(0, 1).toUpperCase())) +
             '</div>' +
-            '<div style="min-width:0"><div class="nm truncate">' + esc(p.name) + '</div><div class="un">' + esc(categoryName(p.categoryId)) + ' · ' + fmtMoney(p.price) + '</div></div>' +
+            '<div style="min-width:0"><div class="nm truncate">' + esc(p.name) + '</div><div class="un">' + esc(categoryName(p.categoryId)) + ' · ' + fmtMoney(p.price) + '</div>' + sideNote + '</div>' +
           '</div></td>' +
           '<td class="text-right">' + (startQty === null
             ? '<span class="muted small">—</span>'
@@ -16441,6 +16688,13 @@ window.addEventListener('pos:storage-error', function () {
       var supplyAll = container.querySelector('#stockSupplyAll');
       if (supplyAll) supplyAll.addEventListener('click', function () {
         openSuppliesModal({ user: user, pointId: pointId, onDone: function () { render(); onChanged(); } });
+      });
+      container.querySelectorAll('[data-transfer]').forEach(function (btn) {
+        btn.addEventListener('click', function (e) {
+          if (e && e.stopPropagation) e.stopPropagation();
+          var product = getProduct(btn.getAttribute('data-transfer'));
+          openTransferModal({ user: user, pointId: pointId, product: product, onDone: function () { render(); onChanged(); } });
+        });
       });
       container.querySelectorAll('[data-recent-supply]').forEach(function (tr) {
         tr.addEventListener('click', function () {

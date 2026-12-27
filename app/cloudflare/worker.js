@@ -679,6 +679,65 @@ function stockFingerprint(row) {
     Number(row && row.qty) || 0, h.map(stockMoveKey).sort().join(',')].join('|');
 }
 
+/**
+ * Товар из базы (для слияния назначений при синхронизации).
+ */
+async function getProductRecord(env, id) {
+  const row = await env.DB.prepare(
+    "SELECT data, updated_at FROM records WHERE collection='products' AND id=? AND deleted_at IS NULL"
+  ).bind(id).first();
+  if (!row) return null;
+  try {
+    const record = JSON.parse(row.data);
+    record.updatedAt = Math.max(Number(record.updatedAt) || 0, Number(row.updated_at) || 0);
+    return record;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Слияние товара при синхронизации: назначения на точки и категория.
+ *
+ * Устройство, которому ещё не приехали точки или категории (новый телефон,
+ * первый запуск, слабая сеть), присылает «бедную» запись — `categoryId: ''`,
+ * `pointIds: []`. Раньше она затирала привязки у всех, и товар пропадал из
+ * кассы, хотя продавался. Теперь пустая категория не перетирает непустую,
+ * а пустые точки применяются только если владелец снял их вручную —
+ * об этом говорит отметка `pointsClearedAt` (её ставит карточка товара).
+ *
+ * Возвращает { record, restored }: restored = true, если пришлось вернуть
+ * поля из сохранённой версии (тогда запись пишется с новой отметкой времени).
+ */
+function mergeProductLinks(stored, incoming) {
+  if (!incoming) return { record: incoming, restored: false };
+  const out = Object.assign({}, incoming);
+  let restored = false;
+  if (!stored) return { record: out, restored: false };
+
+  if (!out.categoryId && stored.categoryId) {
+    out.categoryId = stored.categoryId;
+    restored = true;
+  }
+
+  const storedIds = Array.isArray(stored.pointIds) ? stored.pointIds : [];
+  const incomingIds = Array.isArray(incoming.pointIds) ? incoming.pointIds : [];
+  if (incomingIds.length) {
+    // список пришёл полный — это осознанный выбор точек, снимаем старую пометку
+    delete out.pointsClearedAt;
+  } else if (storedIds.length) {
+    const clearedAt = Number(incoming.pointsClearedAt) || 0;
+    const storedAt = Number(stored.updatedAt) || 0;
+    const clearedOnPurpose = clearedAt && clearedAt >= storedAt;
+    if (!clearedOnPurpose) {
+      out.pointIds = storedIds.slice();
+      if (stored.pointsClearedAt !== undefined) out.pointsClearedAt = stored.pointsClearedAt;
+      restored = true;
+    }
+  }
+  return { record: out, restored: restored };
+}
+
 /** Текущая строка склада на сервере (без удалённых). */
 async function getStockRecord(env, id) {
   const row = await env.DB.prepare(
@@ -1339,6 +1398,18 @@ async function handleSync(request, env, actor) {
         const current = await getUserRecord(env, record.id);
         if (current && current.pass) record.pass = current.pass;
         else delete record.pass;
+      }
+
+      // Товар: не даём «бедной» записи стереть назначения на точки и категорию
+      // (см. mergeProductLinks). Если поля пришлось вернуть — пишем с новой
+      // отметкой времени, чтобы исправление доехало до всех устройств.
+      if (collection === 'products') {
+        const storedProduct = await getProductRecord(env, record.id);
+        const mergedProduct = mergeProductLinks(storedProduct, record);
+        if (mergedProduct.restored) {
+          Object.assign(record, mergedProduct.record);
+          record.updatedAt = Math.max(Number(record.updatedAt) || 0, nowMs());
+        }
       }
 
       // Склад: не перезаписываем строку целиком, а сливаем журналы движений.

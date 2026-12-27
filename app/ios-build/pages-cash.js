@@ -603,6 +603,12 @@
           // «нет» — товар на учёте и его не осталось. Это разные вещи, и раньше
           // обе назывались почти одинаково — отсюда жалобы «наличие шалит».
           var stockLabel = stock === null ? 'без учёта' : (stock <= 0 ? 'нет' : stock + ' шт');
+          // Где ещё лежит этот товар. Админу/разработчику показываем точку и число
+          // (он сразу видит, что остаток просто на другой точке), продавцу — только
+          // «остаток вносит администратор»: чужие точки он видеть не должен.
+          var elsewhere = (stock !== null && stock <= 0) ? stockElsewhere(pointId, p.id) : [];
+          var elsewhereText = user.role === 'seller' ? '' : stockElsewhereText(elsewhere);
+          var sellerNote = (user.role === 'seller' && stock !== null && stock <= 0) ? 'остаток вносит администратор' : '';
           var stockTitle = stock === null
             ? 'Остаток этого товара не учитывается — продаётся без ограничения'
             : (stock < 0
@@ -620,6 +626,8 @@
               '<div class="cat">' + esc(categoryName(p.categoryId)) + '</div>' +
               '<div class="foot"><span class="price">' + fmtMoney(p.price) + '</span>' +
               '<span class="stock ' + stockCls + '" title="' + esc(stockTitle) + '">' + stockLabel + '</span></div>' +
+              (elsewhereText ? '<div class="stock-note" title="Остаток этого товара лежит на другой точке — переведите его на нужную точку в разделе «Склад»">' + esc(elsewhereText) + '</div>' : '') +
+              (sellerNote ? '<div class="stock-note" title="Остаток ведёт администратор">' + sellerNote + '</div>' : '') +
             '</div>' +
           '</button>';
         }).join('');

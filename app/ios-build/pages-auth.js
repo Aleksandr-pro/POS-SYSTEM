@@ -171,10 +171,9 @@
               '</form>' +
               (DB.users.length === 0
                 ? '<div class="form-note info" style="margin-top:16px">' + icon('sparkles', 16) +
-                    '<span><b>Первый запуск?</b> Зарегистрируйте аккаунт — он получит роль администратора и полный доступ.</span></div>'
+                    '<span><b>Первый запуск?</b> Регистрация в приложении закрыта: учётные записи создаёт администратор, на новом устройстве они приходят с сервера. Проверьте связь ниже и войдите своим логином и паролем.</span></div>'
                 : '<div class="form-note info" style="margin-top:16px">' + icon('info', 16) +
-                    '<span>Нет аккаунта? Обратитесь к администратору или <b>зарегистрируйтесь</b> — новый пользователь получит роль продавца.</span></div>') +
-              '<div class="auth-switch">Нет аккаунта? <button type="button" id="goRegister">Зарегистрироваться</button></div>' +
+                    '<span>Нет аккаунта? Обратитесь к администратору — он создаст учётную запись и назначит точки.</span></div>') +
               serverStripHtml() +
               '<div class="auth-foot">POS Контроль v' + APP_CONFIG.version + ' · Офлайн-режим и облако</div>' +
               (!STORAGE_AVAILABLE
@@ -202,11 +201,6 @@
       }
 
       bindServerStrip(root, ctx, function () { ctx.rerender(); });
-      var goRegister = root.querySelector('#goRegister');
-      if (goRegister) {
-        var holder = goRegister.parentNode;
-        if (holder) holder.classList.add('hide');
-      }
 
       form.addEventListener('submit', async function (e) {
         e.preventDefault();

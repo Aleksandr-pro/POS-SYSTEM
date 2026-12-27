@@ -3,7 +3,7 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.56',
+  version: '3.6.57',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -497,7 +497,15 @@ function repairDBShapes(data) {
     return typeof value === 'string' ? value : (value === null || value === undefined ? '' : String(value));
   }
   function ids(value) {
-    if (!Array.isArray(value)) return [];
+    // Раньше не-массив молча превращался в пустой список: товар с `pointIds: "p1,p2"`
+    // (старый импорт, строка из внешней выгрузки) терял ВСЕ точки и пропадал из кассы
+    // у продавцов. Теперь строку разбираем, а не выбрасываем.
+    if (!Array.isArray(value)) {
+      if (typeof value === 'string' && value.trim()) {
+        return value.split(/[,\s;]+/).filter(Boolean).map(function (id) { return String(id); });
+      }
+      return [];
+    }
     return value.filter(function (id) { return typeof id === 'string' || typeof id === 'number'; })
       .map(function (id) { return String(id); });
   }
@@ -520,7 +528,10 @@ function repairDBShapes(data) {
   (data.products || []).forEach(function (p) {
     p.name = text(p.name);
     p.price = Number(p.price) || 0;
-    p.pointIds = ids(p.pointIds);
+    // Поле отсутствует — это товар из старых версий, он показывался на всех
+    // точках. Не превращаем его в «пустой список»: иначе при первом же
+    // запуске он стал бы «не назначен» и пропал из кассы у продавцов.
+    if (p.pointIds !== undefined) p.pointIds = ids(p.pointIds);
     p.categoryId = p.categoryId ? String(p.categoryId) : p.categoryId;
   });
   (data.sales || []).forEach(function (sale) {
@@ -1239,7 +1250,8 @@ function ensureProductPointLink(productId, pointId) {
  * ни в кассе, ни на складе, хотя складские строки по нему есть.
  *
  * Чиним в две стороны, ничего не выдумывая:
- *   — убираем из pointIds ссылки на несуществующие точки;
+ *   — убираем из pointIds ссылки на несуществующие точки (только если
+ *     список точек на устройстве непустой — иначе он заведомо неполный);
  *   — добавляем точку из складской строки (там товар точно есть).
  *
  * Возвращает { fixed, dropped, added } — сколько товаров поправлено,
@@ -1249,12 +1261,30 @@ function repairPointLinks() {
   if (!DB || !Array.isArray(DB.products)) return { fixed: 0, dropped: 0, added: 0 };
   var known = {};
   (DB.points || []).forEach(function (point) { if (point && point.id) known[point.id] = true; });
+  var pointsKnown = (DB.points || []).length > 0;
 
   var fromStock = {};
   (DB.stock || []).forEach(function (row) {
     if (!row || !row.productId || !row.pointId || !known[row.pointId]) return;
     if (!fromStock[row.productId]) fromStock[row.productId] = [];
     if (fromStock[row.productId].indexOf(row.pointId) === -1) fromStock[row.productId].push(row.pointId);
+  });
+
+  // Ещё один след, который нельзя выдумать: продажа этого товара на точке.
+  // Если назначения потерялись полностью (в pointIds пусто), возвращаем точки,
+  // где товар реально выбивали за последний год. Товары, у которых владелец
+  // снял точки вручную (есть pointsClearedAt), не трогаем — это его решение.
+  var fromSales = {};
+  var yearAgo = Date.now() - 365 * 86400000;
+  (DB.sales || []).forEach(function (sale) {
+    if (!sale || !sale.pointId || !known[sale.pointId]) return;
+    var at = Number(sale.createdAt) || Number(sale.at) || 0;
+    if (at && at < yearAgo) return;
+    (sale.items || []).forEach(function (item) {
+      if (!item || !item.productId) return;
+      if (!fromSales[item.productId]) fromSales[item.productId] = [];
+      if (fromSales[item.productId].indexOf(sale.pointId) === -1) fromSales[item.productId].push(sale.pointId);
+    });
   });
 
   var fixed = 0;
@@ -1264,14 +1294,32 @@ function repairPointLinks() {
   DB.products.forEach(function (product) {
     if (!product || !product.id) return;
     var before = Array.isArray(product.pointIds) ? product.pointIds.slice() : [];
-    var cleaned = before.filter(function (id) { return known[id]; });
-    dropped += before.length - cleaned.length;
+    // Если на устройстве вообще нет точек, список заведомо неполный: сервер
+    // ещё не отдал снимок, или приложение запущено до синхронизации. В этом
+    // случае ссылки не выбрасываем — иначе назначения стираются навсегда
+    // и уезжают в облако, а товар пропадает из кассы у всех.
+    var cleaned;
+    if (pointsKnown) {
+      cleaned = before.filter(function (id) { return known[id]; });
+      dropped += before.length - cleaned.length;
+    } else {
+      cleaned = before.slice();
+    }
     (fromStock[product.id] || []).forEach(function (id) {
       if (cleaned.indexOf(id) === -1) {
         cleaned.push(id);
         added++;
       }
     });
+    var lostAll = cleaned.length === 0 && !product.pointsClearedAt;
+    if (lostAll) {
+      (fromSales[product.id] || []).forEach(function (id) {
+        if (cleaned.indexOf(id) === -1) {
+          cleaned.push(id);
+          added++;
+        }
+      });
+    }
     var same = cleaned.length === before.length && cleaned.every(function (id, index) { return before[index] === id; });
     if (same) return;
     product.pointIds = cleaned;
@@ -1340,6 +1388,65 @@ function defaultPointId() {
 
 function stockRow(pointId, productId) {
   return DB.stock.find(function (r) { return r.pointId === pointId && r.productId === productId; }) || null;
+}
+
+/**
+ * Где ЕЩЁ лежит этот товар: остатки на других точках (только реальные, больше нуля).
+ *
+ * Зачем: остаток ведётся отдельно по каждой точке. Владелец в «Товарах» видит сумму
+ * по всем точкам («3 шт на складе»), а касса продавца — только её точку. Если товар
+ * лежит на другой точке, продавец честно видит «нет», а владелец — «3 шт», и оба
+ * правы. Без этой подсказки выглядит как «склад шалит / товар пропал».
+ */
+function stockElsewhere(pointId, productId) {
+  if (!productId) return [];
+  var out = [];
+  (DB.stock || []).forEach(function (row) {
+    if (!row || row.productId !== productId || row.pointId === pointId) return;
+    var qty = Number(row.qty) || 0;
+    if (qty <= 0) return;
+    var point = getPoint(row.pointId);
+    if (!point) return; // точка удалена — не путаем подсказками
+    out.push({ pointId: row.pointId, name: point.name || pointName(row.pointId), qty: qty });
+  });
+  return out.sort(function (a, b) { return b.qty - a.qty; });
+}
+
+/**
+ * Перевод остатка между точками (администратор и разработчик).
+ *
+ * Зачем: остаток ведётся по каждой точке отдельно. Если товар лежит на «Центральной»,
+ * а продаётся на «Гипсе», продавец видит «нет» и продать не может. Перевести — два
+ * движения: минус на источнике и плюс на приёмнике, оба видны в истории склада.
+ * Данные не «выравниваются» сами: перевод делает человек и только в нужную сторону.
+ */
+function transferStock(opts, actor) {
+  opts = opts || {};
+  if (typeof canManageStock === 'function' ? !canManageStock(actor) : (!actor || actor.role === 'seller')) {
+    return { error: 'Переводить остатки может администратор' };
+  }
+  var product = getProduct(opts.productId);
+  if (!product) return { error: 'Товар не найден' };
+  var from = getPoint(opts.fromPointId);
+  var to = getPoint(opts.toPointId);
+  if (!from || !to) return { error: 'Выберите точки' };
+  if (from.id === to.id) return { error: 'Это одна и та же точка' };
+  var qty = Math.round(Number(String(opts.qty === undefined || opts.qty === null ? '' : opts.qty).replace(',', '.').replace(/\s/g, '')));
+  if (!isFinite(qty) || qty <= 0) return { error: 'Укажите количество больше нуля' };
+  var src = stockRow(from.id, product.id);
+  var have = src ? (Number(src.qty) || 0) : 0;
+  if (have < qty) return { error: 'На «' + (from.name || pointName(from.id)) + '» только ' + have + ' шт' };
+  stockMove(from.id, product.id, -qty, 'Перевод на точку «' + (to.name || pointName(to.id)) + '»', 'transfer', actor);
+  stockMove(to.id, product.id, qty, 'Перевод с точки «' + (from.name || pointName(from.id)) + '»', 'transfer', actor);
+  return { ok: true, qty: qty, product: product, from: from, to: to };
+}
+
+/** Подпись для подсказки: «есть 3 шт · Центральная» (+ ещё N точек). */
+function stockElsewhereText(list) {
+  if (!list || !list.length) return '';
+  var first = list[0];
+  var rest = list.length - 1;
+  return 'есть ' + first.qty + ' шт · ' + first.name + (rest > 0 ? ' +' + rest : '');
 }
 
 /* ============================================================
@@ -1836,7 +1943,7 @@ function stockMoveKind(h) {
   if (kind === 'sale' || kind === 'sale-cancel' || kind === 'sold-manual') return 'sale';
   if (kind === 'writeoff') return 'writeoff';
   if (kind === 'manual' || kind === 'check' || kind === 'repair' ||
-      kind === 'sale-repair' || kind === 'carry-manual') return 'adjust';
+      kind === 'sale-repair' || kind === 'carry-manual' || kind === 'transfer') return 'adjust';
   // записи, сделанные до появления kind: смотрим ссылки и подпись
   if (h.supplyId) return 'supply';
   if (h.saleId) return 'sale';

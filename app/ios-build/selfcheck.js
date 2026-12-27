@@ -161,8 +161,11 @@
     // 5. привязки
     var freeProducts = allProducts.filter(function (p) { return p && (!p.pointIds || !p.pointIds.length); });
     if (freeProducts.length) {
-      out.push(warn('Данные', 'Товары без точки', freeProducts.length + ' ' + plural(freeProducts.length, 'товар', 'товара', 'товаров') +
-        ' не виден продавцам', 'Привяжите товар к точке в разделе «Товары»: ' + list(freeProducts.map(function (p) { return p.name; }))));
+      // Названия — в подробностях: владельцу нужно знать, ЧТО именно поправить,
+      // иначе «2 товара без точки» ничего не говорит.
+      out.push(warn('Данные', 'Товары без точки', list(freeProducts.map(function (p) { return p.name; })),
+        'Без точки ' + freeProducts.length + ' ' + plural(freeProducts.length, 'товар', 'товара', 'товаров') +
+        ' — назначьте точку в разделе «Товары» → карточка товара.'));
     } else {
       out.push(ok('Данные', 'Все товары привязаны к точкам', allProducts.length + ' ' + plural(allProducts.length, 'товар', 'товара', 'товаров')));
     }
@@ -871,11 +874,43 @@
     return out;
   }
 
+  /**
+   * Каталог: у товара нет категории или точки.
+   *
+   * Такой товар молча выпадает из кассы («Не назначен»), а владелец ищет причину
+   * в складе. Показываем списком: видно, что именно поправить в карточке товара.
+   */
+  function checkCatalog() {
+    var out = [];
+    var products = rows('products');
+    if (!products.length) return [ok('Данные', 'Каталог пуст', 'Товаров пока нет')];
+    var cats = rows('categories');
+    var points = rows('points');
+    var noCat = products.filter(function (p) {
+      return !p.categoryId || !cats.some(function (c) { return c.id === p.categoryId; });
+    });
+    var deadPoint = products.filter(function (p) {
+      return (p.pointIds || []).some(function (id) { return !points.some(function (pt) { return pt.id === id; }); });
+    });
+    out.push(noCat.length
+      ? warn('Данные', 'Товары без категории: ' + noCat.length,
+          'Без категории: ' + list(noCat.map(function (p) { return p.name; })),
+          'Откройте «Товары» → карточка товара → выберите категорию и сохраните.')
+      : ok('Данные', 'У всех товаров есть категория'));
+    if (deadPoint.length) {
+      out.push(warn('Данные', 'Товары привязаны к удалённым точкам: ' + deadPoint.length,
+        list(deadPoint.map(function (p) { return p.name; })),
+        'Откройте карточку товара и назначьте действующие точки.'));
+    }
+    return out;
+  }
+
   function run(user) {
     var items = [];
     try { items = items.concat(checkIntegrity()); } catch (e) { items.push(bad('Данные', 'Проверка данных не выполнена', String(e && e.message || e))); }
     try { items = items.concat(checkStorage()); } catch (e) { items.push(warn('Сохранение', 'Проверка хранилища не выполнена', String(e && e.message || e))); }
     try { items = items.concat(checkSync(user)); } catch (e) { items.push(warn('Отправка', 'Проверка связи не выполнена', String(e && e.message || e))); }
+    try { items = items.concat(checkCatalog()); } catch (e) { items.push(warn('Данные', 'Проверка каталога не выполнена', String(e && e.message || e))); }
     try { items = items.concat(checkRole(user)); } catch (e) { items.push(warn('Данные', 'Проверка роли не выполнена', String(e && e.message || e))); }
     try { items = items.concat(checkApp()); } catch (e) { items.push(warn('Приложение', 'Проверка приложения не выполнена', String(e && e.message || e))); }
     return { at: Date.now(), version: APP_CONFIG.version, items: items, summary: summarize(items) };

@@ -385,6 +385,62 @@
     });
   }
 
+  /**
+   * Перевод остатка с другой точки на эту: одна кнопка вместо двух правок руками.
+   * Остаток на точке 0, а товар лежит на другой — это и есть случай «в остатках есть,
+   * а продавец видит «нет»». Кнопка появляется только в такой строке и только у того,
+   * кто вправе править остатки.
+   */
+  function openTransferModal(args) {
+    var user = args.user;
+    var pointId = args.pointId;
+    var product = args.product;
+    if (!product) return;
+    var sources = stockElsewhere(pointId, product.id);
+    if (!sources.length) { toast('На других точках этого товара нет', 'warn'); return; }
+    var hereRow = stockRow(pointId, product.id);
+    var hereQty = hereRow ? (Number(hereRow.qty) || 0) : 0;
+    var toName = pointName(pointId);
+    openModal({
+      title: 'Перевести остаток',
+      subtitle: product.name + ' · на «' + toName + '» сейчас ' + hereQty + ' шт',
+      size: 'sm',
+      body:
+        '<div style="display:flex;flex-direction:column;gap:14px">' +
+          '<div class="field"><label for="transferFrom">Откуда перевести</label>' +
+            '<select class="select" id="transferFrom">' +
+              sources.map(function (s) {
+                return '<option value="' + s.pointId + '">' + esc(s.name) + ' — ' + s.qty + ' шт</option>';
+              }).join('') +
+            '</select></div>' +
+          '<div class="field"><label for="transferQty">Сколько штук</label>' +
+            '<input class="input" id="transferQty" inputmode="numeric" value="' + sources[0].qty + '"></div>' +
+          '<div class="form-note info">' + icon('info', 15) +
+            '<span>Остаток уйдёт с выбранной точки на «' + esc(toName) + '»: два движения — минус там, плюс здесь. В истории склада это будет подписано как <b>перевод</b>, поставкой не станет.</span></div>' +
+        '</div>',
+      footer:
+        '<button type="button" class="btn btn-secondary" id="transferCancel">Отмена</button>' +
+        '<button type="button" class="btn btn-primary" id="transferGo">' + icon('check', 16) + ' Перевести</button>',
+      onMount: function (el, close) {
+        var fromSel = el.querySelector('#transferFrom');
+        var qtyInput = el.querySelector('#transferQty');
+        el.querySelector('#transferCancel').addEventListener('click', close);
+        el.querySelector('#transferGo').addEventListener('click', function () {
+          var res = transferStock({
+            productId: product.id,
+            fromPointId: fromSel.value,
+            toPointId: pointId,
+            qty: qtyInput.value
+          }, user);
+          if (res && res.error) { toast(res.error, 'error'); qtyInput.focus(); return; }
+          close();
+          toast('Переведено ' + res.qty + ' шт: «' + (res.from.name || pointName(res.from.id)) + '» → «' + toName + '»', 'success', 4200);
+          if (args.onDone) args.onDone();
+        });
+      }
+    });
+  }
+
   function supplyDetailHtml(supply) {
     return '<div class="flex between wrap gap-8" style="margin-bottom:12px">' +
         '<div><div class="semibold">Поставка на склад</div>' +
@@ -700,12 +756,20 @@
       var rowsHtml = tableRows.map(function (item) {
         var p = item.product, row = item.row, mv = item.mv;
         var startQty = item.start, endQty = item.end;
+        // Ноль на этой точке — но товар есть на другой: пишем где, иначе «нет в кассе»
+        // при «3 шт на складе» в «Товарах» выглядит как пропавший товар.
+        var side = (row && (Number(row.qty) || 0) <= 0) ? stockElsewhere(pointId, p.id) : [];
+        var sideNote = !side.length ? ''
+          : (canEdit
+            ? '<button type="button" class="link-btn cell-sub stock-side" data-transfer="' + p.id + '" title="Остаток лежит на другой точке. Нажмите, чтобы перевести его сюда.">' +
+                esc('Перевести ' + side[0].qty + ' шт с «' + side[0].name + '»' + (side.length > 1 ? ' +' + (side.length - 1) : '')) + '</button>'
+            : '<div class="cell-sub stock-side" title="Остаток на другой точке">' + esc(stockElsewhereText(side)) + '</div>');
         return '<tr data-stock-row data-name="' + esc(p.name.toLowerCase()) + '" data-cat="' + esc(categoryName(p.categoryId).toLowerCase()) + '">' +
           '<td><div class="user-cell">' +
             '<div class="thumb" style="width:36px;height:36px;border-radius:9px;overflow:hidden;flex:0 0 auto;background:' + productGradient(p.name) + ';display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700">' +
               (p.photo ? '<img src="' + p.photo + '" alt="" style="width:100%;height:100%;object-fit:cover">' : esc(p.name.slice(0, 1).toUpperCase())) +
             '</div>' +
-            '<div style="min-width:0"><div class="nm truncate">' + esc(p.name) + '</div><div class="un">' + esc(categoryName(p.categoryId)) + ' · ' + fmtMoney(p.price) + '</div></div>' +
+            '<div style="min-width:0"><div class="nm truncate">' + esc(p.name) + '</div><div class="un">' + esc(categoryName(p.categoryId)) + ' · ' + fmtMoney(p.price) + '</div>' + sideNote + '</div>' +
           '</div></td>' +
           '<td class="text-right">' + (startQty === null
             ? '<span class="muted small">—</span>'
@@ -1109,6 +1173,13 @@
       var supplyAll = container.querySelector('#stockSupplyAll');
       if (supplyAll) supplyAll.addEventListener('click', function () {
         openSuppliesModal({ user: user, pointId: pointId, onDone: function () { render(); onChanged(); } });
+      });
+      container.querySelectorAll('[data-transfer]').forEach(function (btn) {
+        btn.addEventListener('click', function (e) {
+          if (e && e.stopPropagation) e.stopPropagation();
+          var product = getProduct(btn.getAttribute('data-transfer'));
+          openTransferModal({ user: user, pointId: pointId, product: product, onDone: function () { render(); onChanged(); } });
+        });
       });
       container.querySelectorAll('[data-recent-supply]').forEach(function (tr) {
         tr.addEventListener('click', function () {
