@@ -165,7 +165,7 @@
       timer = setTimeout(function () { controller.abort(); }, options.timeout || 20000);
     }
 
-    var response;
+    var response, text;
     try {
       response = await fetch(url, {
         method: options.method || 'GET',
@@ -174,6 +174,8 @@
         signal: controller ? controller.signal : undefined,
         cache: 'no-store'
       });
+      // Заголовки уже пришли, но на слабой связи тело тоже может зависнуть.
+      text = await response.text();
     } catch (err) {
       if (timer) clearTimeout(timer);
       var message = err && err.name === 'AbortError'
@@ -186,7 +188,6 @@
     }
     if (timer) clearTimeout(timer);
 
-    var text = await response.text();
     var data = null;
     try { data = text ? JSON.parse(text) : null; } catch (e) { data = { raw: text }; }
 
@@ -466,7 +467,7 @@
 
   var PHOTO_SYNC_FIELDS = ['photo', 'receipt'];
   var photosOff = false;                 // сервер без хранилища — шлём снимки внутри записи
-  var photoUploaded = {};                // collection:id:field → {len, url}
+  var photoUploaded = {};                // collection:id:field → {value, url}
   var photoLinkFails = {};               // неудачные скачивания, чтобы не долбить сервер
 
   function bytesToBase64(bytes) {
@@ -520,8 +521,8 @@
           var value = record[field];
           if (!isInlinePhoto(value)) return;
           var cached = photoUploaded[photoCacheKey(collection, record.id, field)];
-          if (cached && cached.len === value.length && cached.url) {
-            pending.push({ collection: collection, index: index, field: field, url: cached.url, done: true });
+          if (cached && cached.value === value && cached.url) {
+            pending.push({ collection: collection, index: index, field: field, url: cached.url });
             return;
           }
           pending.push({ collection: collection, index: index, field: field, value: value });
@@ -554,10 +555,14 @@
       if (!url) continue;
       var target = copyOf(item.collection, item.index);
       target[item.field] = url;
-      photoUploaded[photoCacheKey(item.collection, target.id, item.field)] = {
-        len: item.value ? item.value.length : 0,
-        url: url
-      };
+      // Равный размер не означает одинаковый снимок. Ограничиваем число
+      // ссылок на исходные строки, чтобы не удерживать всю историю фото.
+      if (item.value) {
+        var key = photoCacheKey(item.collection, target.id, item.field);
+        var keys = Object.keys(photoUploaded);
+        if (!photoUploaded[key] && keys.length >= 8) delete photoUploaded[keys[0]];
+        photoUploaded[key] = { value: item.value, url: url };
+      }
       uploaded++;
     }
     return uploaded;
@@ -938,6 +943,11 @@
   var lastUserAction = 0;  // когда пользователь последний раз что-то нажимал
   var nightTimer = null;   // таймер ночной сверки
 
+  function validSyncLists(groups) {
+    return groups && typeof groups === 'object' && !Array.isArray(groups) &&
+      Object.keys(groups).every(function (name) { return Array.isArray(groups[name]); });
+  }
+
   async function syncNow(options) {
     options = options || {};
     // пауза из-за дневного лимита сервера — но ручная кнопка всегда пробивает
@@ -979,6 +989,10 @@
       var changes = cfg.readOnly ? {} : collectChanges();
       var deletions = cfg.readOnly ? {} : collectDeletions();
       var trimmed = cfg.readOnly ? false : trimChanges(changes, deletions, 500000);
+
+      // За время загрузки фото или ожидания ответа кассир может изменить
+      // чек. Подтверждать можно только ту версию, которая ушла на сервер.
+      changes = JSON.parse(JSON.stringify(changes));
 
       // На 2G снимок весит больше всей остальной записи. Отправляем продажу
       // сразу, а фото — следующим проходом, когда связь станет нормальной.
@@ -1092,6 +1106,15 @@
 
       var result = await apiRequest('/api/sync', { method: 'POST', body: payload });
 
+      // Прокси иногда возвращает HTML со статусом 200. До проверки
+      // ответа нельзя очищать очередь удалений и менять курсор.
+      if (!result || result.ok === false || typeof result.cursor !== 'number' ||
+          !isFinite(result.cursor) || result.cursor < 0 ||
+          !validSyncLists(result.accepted) || !validSyncLists(result.rejected) ||
+          !validSyncLists(result.changes) || !validSyncLists(result.deletions)) {
+        throw new Error('Некорректный ответ сервера при синхронизации');
+      }
+
       // сервер принял — фиксируем версии
       Object.keys(result.accepted || {}).forEach(function (collection) {
         var acceptedIds = result.accepted[collection] || [];
@@ -1136,7 +1159,7 @@
       if (applied) setTimeout(function () { pullPhotoLinks(3); }, 800);
 
       saveServerConfig({
-        lastSync: result.cursor || Date.now(),
+        lastSync: result.cursor, // 0 означает, что историю ещё предстоит получить
         user: result.user || cfg.user,
         serverVersion: result.version || null
       });
