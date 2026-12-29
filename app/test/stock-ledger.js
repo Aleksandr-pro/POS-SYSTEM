@@ -284,5 +284,73 @@ console.log('\n=== 8. Синхронизация: устройство со ст
     'записей: ' + again.history.length + ', qty = ' + again.qty);
 }
 
+/* ---------- 9. Реальные сценарии: одинаковый товар в чеке, удаление и отчёт ---------- */
+{
+  const env = makeEnv(); const {point, product} = seed(env);
+  env.setStockQty(point.id, product.id, 10, 'Пересчёт', ACTOR);
+  const args = saleArgs(point, product, 2);
+  args.items = [{...args.items[0], qty: 1}, {...args.items[0], qty: 1}];
+  const sale = env.createSale(args, ACTOR);
+  ok('две равные позиции одного товара списываются полностью', env.stockRow(point.id, product.id).qty === 8);
+  env.cancelSale(sale.id, ACTOR);
+  ok('отмена возвращает обе позиции ровно один раз', env.stockRow(point.id, product.id).qty === 10);
+}
+{
+  const env = makeEnv(); const {point, product} = seed(env);
+  env.setStockQty(point.id, product.id, 10, 'Пересчёт', ACTOR);
+  const res = env.createManualSale({pointId: point.id, at: Date.now(), items: [{productId: product.id, qty: 2, price: 1500}], payment: 'cash', deductStock: true}, ACTOR);
+  const remote = JSON.parse(JSON.stringify(env.stockRow(point.id, product.id)));
+  env.deleteManualSale(res.sale.id, ACTOR);
+  const deleted = env.stockRow(point.id, product.id);
+  ok('удаление ручного чека возвращает остаток локально', deleted.qty === 10);
+  const merged = env.mergeStockRows(deleted, remote);
+  ok('удалённый ручной чек не списывает повторно при слиянии', merged.qty === 10, 'остаток: ' + merged.qty);
+  ok('повторное слияние после удаления не меняет остаток', env.mergeStockRows(merged, remote).qty === 10);
+}
+{
+  const env = makeEnv(); const {point,product} = seed(env);
+  const t = env.startOfDay(new Date()) - 3600000;
+  const base = {id:'st1', pointId:point.id, productId:product.id, baseQty:10, updatedAt:t};
+  const a = {...base, qty:8, history:[{at:t, delta:-2, qtyAfter:8, saleId:'A', kind:'sale'}]};
+  const b = {...base, qty:7, history:[{at:t+1, delta:-3, qtyAfter:7, saleId:'B', kind:'sale'}]};
+  const merged = env.mergeStockRows(a,b); env.DB.stock = [merged];
+  const today = env.dayKey(new Date());
+  const report = env.stockPeriodReport(point.id,today,today).rows[0];
+  ok('вчерашнее закрытие из двух устройств равно 5, а не старому снимку', report.yesterday===5, 'было: '+report.yesterday);
+  ok('нет выдуманной корректировки следующего дня', report.adjust===0, 'коррекция: '+report.adjust);
+  ok('последний qtyAfter согласован с итогом после объединения', merged.history[0].qtyAfter === 5);
+}
+
+{
+  const env = makeEnv(); const {point,product} = seed(env);
+  const t = env.startOfDay(new Date()) - 3600000;
+  const base = {id:'st1', pointId:point.id, productId:product.id, baseQty:10, updatedAt:t};
+  const a = {...base, qty:8, history:[{at:t, delta:-2, qtyAfter:8, saleId:'A', kind:'sale'}]};
+  const b = {...base, qty:7, history:[{at:t, delta:-3, qtyAfter:7, saleId:'B', kind:'sale'}]};
+  const ab = env.mergeStockRows(a,b), ba = env.mergeStockRows(b,a);
+  ok('одновременные движения имеют одинаковый порядок и историю на обоих устройствах', JSON.stringify(ab.history)===JSON.stringify(ba.history));
+  // Существующий снимок с корректным итогом, но устаревшим qtyAfter.
+  env.DB.stock = [{...base, qty:5, history:[...b.history,...a.history]}];
+  const today = env.dayKey(new Date());
+  const report = env.stockPeriodReport(point.id,today,today).rows[0];
+  ok('отчёт на существующем снимке не использует устаревший qtyAfter', report.yesterday === 5 && report.adjust===0);
+}
+
+{
+  const env = makeEnv(); const {point,product}=seed(env);
+  const row=env.stockRow(point.id, product.id);
+  row.updatedAt=Date.now()+3600000;
+  const before=row.updatedAt;
+  env.stockApply(point.id,product.id,-1,{kind:'sale',saleId:'clock'});
+  ok('правка после получения более новой серверной метки остаётся новее метки', row.updatedAt>before);
+}
+{
+  const env = makeEnv(); const {point,product}=seed(env);
+  const t=Date.now()-10000;
+  const old={id:'legacy',pointId:point.id,productId:product.id,qty:8,history:[{at:t,qtyAfter:8,delta:-2,saleId:'old-sale'}]};
+  const modern={...old,baseQty:10,qty:7,history:[...old.history,{at:t+1,qtyAfter:7,delta:-1,saleId:'new-sale'}]};
+  const m=env.mergeStockRows(old,modern);
+  ok('старый снимок без baseQty не обнуляет входящий остаток',m.qty===7,'остаток: '+m.qty);
+}
 console.log('\n' + (failed ? '\u2717 Провалено: ' + failed : '\u2713 Все проверки пройдены') + ' (пройдено ' + passed + ')');
 process.exit(failed ? 1 : 0);

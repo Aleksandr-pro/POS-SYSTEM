@@ -813,7 +813,19 @@
           applied++;
         } else if (collection === 'stock' && typeof mergeStockRows === 'function') {
           // склад: объединяем журнал движений, остаток пересчитываем из него
-          DB[collection][existing.index] = mergeStockRows(existing.row, incoming);
+          var mergedStock = mergeStockRows(existing.row, incoming);
+          // Получение чужого движения не означает подтверждения локального.
+          // Если серверный журнал неполный, оставить объединённую запись в очереди.
+          var remoteKeys = Object.create(null);
+          (incoming.history || []).forEach(function (h) { remoteKeys[stockMoveKey(h)] = true; });
+          var differs = mergedStock.history.some(function (h) { return !remoteKeys[stockMoveKey(h)]; }) ||
+            (Number(mergedStock.baseQty) || 0) !== (Number(incoming.baseQty) || 0) ||
+            (Number(mergedStock.baseAt) || 0) !== (Number(incoming.baseAt) || 0);
+          if (differs) {
+            var knownStock = (state.versions.stock || {})[incoming.id] || 0;
+            mergedStock.updatedAt = Math.max(Number(mergedStock.updatedAt) || 0, Number(stamp) || 0, knownStock) + 1;
+          }
+          DB[collection][existing.index] = mergedStock;
           applied++;
         } else {
           var localStamp = existing.row.updatedAt || existing.row.createdAt || 0;

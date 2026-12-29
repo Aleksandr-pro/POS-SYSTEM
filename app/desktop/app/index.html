@@ -5022,7 +5022,7 @@ function stockApply(pointId, productId, delta, opts) {
   }
 
   row.qty = (Number(row.qty) || 0) + d;
-  row.updatedAt = Date.now();
+  row.updatedAt = Math.max(Date.now(), (Number(row.updatedAt) || 0) + 1);
   var entry = {
     at: Number(opts.at) || Date.now(),
     delta: d,
@@ -5498,7 +5498,12 @@ function stockPeriodReport(pointId, fromKeyStr, toKeyStr) {
         if (!beforeEntry || h.at > beforeEntry.at) beforeEntry = h;
       });
       if (beforeEntry) {
-        yesterday = beforeEntry.qtyAfter;
+        // qtyAfter — снимок одного устройства, он мог устареть после merge.
+        // Восстановить начало из текущего баланса и реальных движений.
+        yesterday = Number(row.qty) || 0;
+        hist.forEach(function (h) {
+          if (Number(h.at) >= dayStart) yesterday -= Number(h.delta) || 0;
+        });
       } else if (hist.length) {
         // учёт начался позже начала дня: 0, если это было в этот день, иначе данных нет
         yesterday = hist[0].at <= dayEnd ? 0 : null;
@@ -5641,6 +5646,13 @@ function stockMoveKey(h) {
   return 'm:' + (Number(h.at) || 0) + ':' + (Number(h.delta) || 0) + ':' + (h.kind || '') + ':' + (h.note || '');
 }
 
+function stockBaseQty(row) {
+  if (!row) return 0;
+  if (row.baseQty !== undefined && row.baseQty !== null && isFinite(Number(row.baseQty))) return Number(row.baseQty);
+  // Старый формат: qty уже включает движения, восстанавливаем базу.
+  return (Number(row.qty) || 0) - stockLedgerSum(row);
+}
+
 function mergeStockRows(local, incoming) {
   // Чей baseQty главнее: тот, у кого обрезка журнала зашла дальше.
   // Так движения, уже свёрнутые в baseQty, не считаются второй раз.
@@ -5648,10 +5660,10 @@ function mergeStockRows(local, incoming) {
   var incomingBaseAt = Number(incoming && incoming.baseAt) || 0;
   var base, baseAt;
   if (localBaseAt >= incomingBaseAt) {
-    base = Number(local && local.baseQty) || 0;
+    base = stockBaseQty(local);
     baseAt = localBaseAt;
   } else {
-    base = Number(incoming && incoming.baseQty) || 0;
+    base = stockBaseQty(incoming);
     baseAt = incomingBaseAt;
   }
   var seen = {}, out = [];
@@ -5666,15 +5678,26 @@ function mergeStockRows(local, incoming) {
   }
   ((incoming && incoming.history) || []).forEach(add);
   ((local && local.history) || []).forEach(add);
-  out.sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); });
+  out.sort(function (a, b) {
+    var time = (Number(b.at) || 0) - (Number(a.at) || 0);
+    if (time) return time;
+    // Один и тот же порядок на всех устройствах даже при равном времени.
+    var ka = stockMoveKey(a), kb = stockMoveKey(b);
+    return ka < kb ? -1 : (ka > kb ? 1 : 0);
+  });
   var sum = 0;
   out.forEach(function (h) { sum += Number(h.delta) || 0; });
 
   var row = Object.assign({}, local || {}, incoming || {});
   row.baseQty = base;
   if (baseAt) row.baseAt = baseAt;
-  row.history = out;
   row.qty = base + sum;
+  var balance = row.qty;
+  row.history = out.map(function (h) {
+    var entry = Object.assign({}, h, { qtyAfter: balance });
+    balance -= Number(h.delta) || 0;
+    return entry;
+  });
   row.updatedAt = Math.max(Number(local && local.updatedAt) || 0, Number(incoming && incoming.updatedAt) || 0);
   stockTrimHistory(row);
   return row;
@@ -5871,6 +5894,20 @@ function deletePoint(pointId) {
 }
 
 /* ---------- Продажи ---------- */
+// В чеке могут быть несколько строк одного товара (например, импорт или
+// разные цены). Складское движение одно на товар; сумму строк не теряем.
+function stockSaleItems(items) {
+  var byProduct = Object.create(null);
+  (items || []).forEach(function (item) {
+    if (!item || !item.productId) return;
+    var qty = Math.abs(Number(item.qty) || 0);
+    if (!qty) return;
+    if (!byProduct[item.productId]) byProduct[item.productId] = { productId: item.productId, name: item.name, qty: 0 };
+    byProduct[item.productId].qty += qty;
+  });
+  return Object.keys(byProduct).map(function (key) { return byProduct[key]; });
+}
+
 function createSale(data, actor) {
   // Точка продажи — ровно та, где продавец пробил чек. Если по какой-то причине
   // пришла чужая точка, берём его рабочую: списание обязано попасть туда же,
@@ -5904,7 +5941,7 @@ function createSale(data, actor) {
   DB.sales.push(sale);
 
   // списываем ровно столько, сколько продано, по каждой позиции чека
-  sale.items.forEach(function (item) {
+  stockSaleItems(sale.items).forEach(function (item) {
     stockApply(sale.pointId, item.productId, -Math.abs(item.qty || 0), {
       kind: 'sale',
       note: 'Продажа #' + sale.code,
@@ -5990,26 +6027,34 @@ function stockDeductAt(pointId, productId, qty, at, sale, actor) {
   row.history = hist;
   stockTrimHistory(row);
   row.qty = (row.qty || 0) - amount;
-  row.updatedAt = Date.now();
+  row.updatedAt = Math.max(Date.now(), (Number(row.updatedAt) || 0) + 1);
   return true;
 }
 
 /** Возврат склада при удалении ручной продажи */
-function stockRestoreManualSale(sale) {
-  (sale.items || []).forEach(function (item) {
+function stockRestoreManualSale(sale, actor) {
+  stockSaleItems(sale.items).forEach(function (item) {
     var row = stockRow(sale.pointId, item.productId);
     if (!row || !Array.isArray(row.history)) return;
-    var entry = null;
-    row.history.forEach(function (h) { if (h.saleId === sale.id) entry = h; });
-    if (!entry) return;
-    var amount = Math.abs(item.qty || 0);
-    var at = entry.at || sale.createdAt;
-    row.history = row.history.filter(function (h) { return h !== entry; });
-    row.history.forEach(function (h) {
-      if ((h.at || 0) >= at) h.qtyAfter = (h.qtyAfter || 0) + amount;
+    var amount = 0;
+    (row.history || []).forEach(function (h) {
+      if (h.saleId === sale.id && Number(h.delta) < 0) amount -= Number(h.delta);
     });
-    row.qty = (row.qty || 0) + amount;
-    row.updatedAt = Date.now();
+    if (!amount) return;
+    // Удалять движение из журнала нельзя: другая копия вернёт его при merge.
+    // Вместо этого компенсируем его ровно один раз в исходную дату продажи.
+    var at = sale.createdAt || Date.now();
+    stockApply(sale.pointId, item.productId, amount, {
+      kind: 'sale-cancel', note: 'Удаление продажи #' + (sale.code || ''),
+      by: actor ? actor.fullName : 'Система', saleId: sale.id, at: at
+    });
+    row.history.sort(function (a,b) { return Number(b.at) - Number(a.at); });
+    var balance = row.qty;
+    row.history = row.history.map(function (h) {
+      var entry = Object.assign({}, h, { qtyAfter: balance });
+      balance -= Number(h.delta) || 0;
+      return entry;
+    });
   });
   sale.stockRestored = true;
 }
@@ -6087,7 +6132,7 @@ function createManualSale(data, actor) {
   DB.sales.push(sale);
 
   if (sale.stockDeducted) {
-    sale.items.forEach(function (item) {
+    stockSaleItems(sale.items).forEach(function (item) {
       stockDeductAt(sale.pointId, item.productId, item.qty, at, sale, actor);
     });
   }
@@ -6103,7 +6148,7 @@ function deleteManualSale(saleId, actor) {
   if (!sale) return { error: 'Продажа не найдена' };
   if (!sale.manual) return { error: 'Это обычная продажа — удаляйте её на панели' };
   // если продажу уже отменили (товар вернулся), второй раз склад не двигаем
-  if (sale.stockDeducted && !sale.stockRestored) stockRestoreManualSale(sale);
+  if (sale.stockDeducted && !sale.stockRestored) stockRestoreManualSale(sale, actor);
   DB.sales = DB.sales.filter(function (s) { return s.id !== saleId; });
   if (window.POS_API && window.POS_API.markDeleted) window.POS_API.markDeleted('sales', saleId);
   saveDB();
@@ -6248,7 +6293,7 @@ function updateSale(saleId, patch, actor) {
   sale.qrAmount = qrAmount;
   sale.total = total;
   sale.receipt = receipt || null;
-  sale.updatedAt = Date.now();
+  sale.updatedAt = Math.max(Date.now(), (Number(sale.updatedAt) || 0) + 1);
   sale.editedAt = Date.now();
   sale.editedByName = actor ? actor.fullName : '';
   sale.edits = (sale.edits || 0) + 1;
@@ -6281,8 +6326,15 @@ function stockRestoreSale(sale, actor, reason) {
     sale.stockRestored = true;
     return restored;
   }
-  (sale.items || []).forEach(function (item) {
+  stockSaleItems(sale.items).forEach(function (item) {
     var qty = Math.abs(item.qty || 0);
+    // Для старого чека возвращаем реально списанное, если журнал ещё хранит его.
+    var existing = stockRow(sale.pointId, item.productId);
+    var deducted = 0;
+    ((existing && existing.history) || []).forEach(function (h) {
+      if (h.saleId === sale.id && Number(h.delta) < 0) deducted -= Number(h.delta);
+    });
+    if (deducted) qty = deducted;
     if (!qty) return;
     stockApply(sale.pointId, item.productId, qty, {
       kind: 'sale-cancel',
@@ -6313,7 +6365,7 @@ function cancelSale(saleId, actor) {
   sale.cancelledAt = Date.now();
   sale.cancelledById = actor ? actor.id : null;
   sale.cancelledByName = actor ? actor.fullName : 'Система';
-  sale.updatedAt = Date.now();
+  sale.updatedAt = Math.max(Date.now(), (Number(sale.updatedAt) || 0) + 1);
 
   var change = logSaleChange({
     type: 'cancel',
@@ -9405,7 +9457,19 @@ if (typeof module !== 'undefined' && module.exports) {
           applied++;
         } else if (collection === 'stock' && typeof mergeStockRows === 'function') {
           // склад: объединяем журнал движений, остаток пересчитываем из него
-          DB[collection][existing.index] = mergeStockRows(existing.row, incoming);
+          var mergedStock = mergeStockRows(existing.row, incoming);
+          // Получение чужого движения не означает подтверждения локального.
+          // Если серверный журнал неполный, оставить объединённую запись в очереди.
+          var remoteKeys = Object.create(null);
+          (incoming.history || []).forEach(function (h) { remoteKeys[stockMoveKey(h)] = true; });
+          var differs = mergedStock.history.some(function (h) { return !remoteKeys[stockMoveKey(h)]; }) ||
+            (Number(mergedStock.baseQty) || 0) !== (Number(incoming.baseQty) || 0) ||
+            (Number(mergedStock.baseAt) || 0) !== (Number(incoming.baseAt) || 0);
+          if (differs) {
+            var knownStock = (state.versions.stock || {})[incoming.id] || 0;
+            mergedStock.updatedAt = Math.max(Number(mergedStock.updatedAt) || 0, Number(stamp) || 0, knownStock) + 1;
+          }
+          DB[collection][existing.index] = mergedStock;
           applied++;
         } else {
           var localStamp = existing.row.updatedAt || existing.row.createdAt || 0;

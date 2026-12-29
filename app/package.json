@@ -22,6 +22,7 @@
     "test:phone": "node test/phone-audit.js",
     "test:sync": "node test/sync-catchup.js",
     "test:sync-reliability": "node test/sync-reliability.js",
+    "test:stock-concurrent-sync": "node test/stock-concurrent-sync.js",
     "test:server": "node test/server-default.js",
     "test:adopt": "node test/server-adopt.js",
     "test:audit": "node test/server-dedupe.js",

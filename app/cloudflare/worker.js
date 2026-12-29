@@ -633,6 +633,13 @@ function trimStockRow(row) {
 }
 
 /** Слияние двух копий одной строки склада: журналы складываются без дублей. */
+function stockBaseQty(row) {
+  if (!row) return 0;
+  if (row.baseQty !== undefined && row.baseQty !== null && isFinite(Number(row.baseQty))) return Number(row.baseQty);
+  const sum = (Array.isArray(row.history) ? row.history : []).reduce(function (n,h) { return n + (Number(h && h.delta) || 0); }, 0);
+  return (Number(row.qty) || 0) - sum;
+}
+
 function mergeStockRecord(local, incoming) {
   const l = local || {};
   const inc = incoming || {};
@@ -640,10 +647,10 @@ function mergeStockRecord(local, incoming) {
   const incomingBaseAt = Number(inc.baseAt) || 0;
   let base, baseAt;
   if (localBaseAt >= incomingBaseAt) {
-    base = Number(l.baseQty) || 0;
+    base = stockBaseQty(l);
     baseAt = localBaseAt;
   } else {
-    base = Number(inc.baseQty) || 0;
+    base = stockBaseQty(inc);
     baseAt = incomingBaseAt;
   }
   const seen = {};
@@ -658,7 +665,13 @@ function mergeStockRecord(local, incoming) {
   };
   (Array.isArray(inc.history) ? inc.history : []).forEach(add);
   (Array.isArray(l.history) ? l.history : []).forEach(add);
-  out.sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); });
+  out.sort(function (a, b) {
+    var time = (Number(b.at) || 0) - (Number(a.at) || 0);
+    if (time) return time;
+    // Один и тот же порядок на всех устройствах даже при равном времени.
+    var ka = stockMoveKey(a), kb = stockMoveKey(b);
+    return ka < kb ? -1 : (ka > kb ? 1 : 0);
+  });
 
   let sum = 0;
   out.forEach(function (h) { sum += Number(h.delta) || 0; });
@@ -666,8 +679,13 @@ function mergeStockRecord(local, incoming) {
   const row = Object.assign({}, l, inc);
   row.baseQty = base;
   if (baseAt) row.baseAt = baseAt;
-  row.history = out;
   row.qty = base + sum;
+  let balance = row.qty;
+  row.history = out.map(function (h) {
+    const entry = Object.assign({}, h, { qtyAfter: balance });
+    balance -= Number(h.delta) || 0;
+    return entry;
+  });
   row.updatedAt = Math.max(Number(l.updatedAt) || 0, Number(inc.updatedAt) || 0);
   return trimStockRow(row);
 }
@@ -676,7 +694,7 @@ function mergeStockRecord(local, incoming) {
 function stockFingerprint(row) {
   const h = (row && Array.isArray(row.history)) ? row.history : [];
   return [Number(row && row.baseQty) || 0, Number(row && row.baseAt) || 0,
-    Number(row && row.qty) || 0, h.map(stockMoveKey).sort().join(',')].join('|');
+    Number(row && row.qty) || 0, h.map(function (entry) { return stockMoveKey(entry) + ":" + String(entry && entry.qtyAfter); }).sort().join(',')].join('|');
 }
 
 /**
@@ -738,19 +756,38 @@ function mergeProductLinks(stored, incoming) {
   return { record: out, restored: restored };
 }
 
-/** Текущая строка склада на сервере (без удалённых). */
-async function getStockRecord(env, id) {
-  const row = await env.DB.prepare(
-    "SELECT data, updated_at FROM records WHERE collection='stock' AND id=? AND deleted_at IS NULL"
-  ).bind(id).first();
-  if (!row) return null;
-  try {
-    const record = JSON.parse(row.data);
-    record.updatedAt = Math.max(Number(record.updatedAt) || 0, Number(row.updated_at) || 0);
-    return record;
-  } catch (e) {
-    return null;
+/**
+ * Склад: атомарное условное обновление. Два запроса могут прочитать один
+ * снимок до записи; тогда только один имеет право заменить этот снимок.
+ * Второй перечитывает уже записанный журнал и повторяет слияние. Сравниваем
+ * и JSON, и отметку времени: запросы могут попасть в одну миллисекунду.
+ * Удалённая строка не оживает от старого снимка продавца.
+ */
+async function writeStockRecord(env, incoming) {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const stored = await env.DB.prepare(
+      "SELECT data, updated_at, deleted_at FROM records WHERE collection='stock' AND id=?"
+    ).bind(incoming.id).first();
+    if (stored && stored.deleted_at != null) return { rejected: true };
+    const previous = stored ? JSON.parse(stored.data) : null;
+    const merged = previous ? mergeStockRecord(previous, incoming) : incoming;
+    if (previous && stockFingerprint(merged) === stockFingerprint(previous)) {
+      return { changed: false, stamp: Number(stored.updated_at) || 0 };
+    }
+    const stamp = Math.max(nowMs(), (Number(stored && stored.updated_at) || 0) + 1);
+    const record = Object.assign({}, merged, { updatedAt: Math.max(Number(merged.updatedAt) || 0, stamp) });
+    const statement = stored ? env.DB.prepare(
+      "UPDATE records SET data=?, updated_at=? WHERE collection='stock' AND id=? AND data=? AND updated_at=? AND deleted_at IS NULL"
+    ).bind(JSON.stringify(record), stamp, incoming.id, stored.data, stored.updated_at) : env.DB.prepare(
+      "INSERT INTO records (collection, id, data, updated_at, deleted_at) VALUES (?,?,?,?,NULL) ON CONFLICT(collection,id) DO NOTHING"
+    ).bind('stock', incoming.id, JSON.stringify(record), stamp);
+    const result = await statement.run();
+    if (result && result.meta && Number(result.meta.changes) === 1) {
+      return { changed: true, stamp: stamp };
+    }
+    // Ноль изменённых строк — другой запрос выиграл гонку. Повтор безопасен.
   }
+  return { retry: true };
 }
 
 /**
@@ -762,16 +799,18 @@ async function sellerStockScope(env, actor) {
   const productIdsAtSellerPoints = {};
   if (!allowed.length) return { productIdsAtSellerPoints };
   try {
-    const rows = await env.DB.prepare(
-      "SELECT data FROM records WHERE collection='stock' AND deleted_at IS NULL LIMIT 2000"
-    ).all();
-    for (const row of (rows.results || [])) {
-      try {
-        const record = JSON.parse(row.data);
-        if (record && record.productId && allowed.indexOf(record.pointId) !== -1) {
-          productIdsAtSellerPoints[record.productId] = true;
-        }
-      } catch (e) { /* битую строку пропускаем */ }
+    // Не отсекаем первые 2000 строк по всей сети: нужный товар может быть
+    // за границей. Выбираем только строки разрешённых точек, без чужих остатков.
+    for (let offset = 0; offset < allowed.length; offset += 50) {
+      const part = allowed.slice(offset, offset + 50);
+      const rows = await env.DB.prepare(
+        "SELECT DISTINCT CASE WHEN json_valid(data) THEN json_extract(data,'$.productId') END AS product_id FROM records " +
+        "WHERE collection='stock' AND deleted_at IS NULL AND " +
+        "CASE WHEN json_valid(data) THEN json_extract(data,'$.pointId') END IN (" + part.map(() => '?').join(',') + ")"
+      ).bind(...part).all();
+      for (const row of (rows.results || [])) {
+        if (row.product_id) productIdsAtSellerPoints[row.product_id] = true;
+      }
     }
   } catch (e) { /* нет доступа — работаем как раньше */ }
   return { productIdsAtSellerPoints };
@@ -1416,31 +1455,43 @@ async function handleSync(request, env, actor) {
       // Иначе правка остатка, сделанная на одном устройстве, исчезает после
       // первой продажи с другого — там этой правки нет, а updatedAt новее.
       if (collection === 'stock') {
-        const stored = await getStockRecord(env, record.id);
-        if (stored) {
-          const merged = mergeStockRecord(stored, record);
-          const changed = stockFingerprint(merged) !== stockFingerprint(stored);
-          accepted[collection].push(record.id);
-          if (changed) {
-            // отметку времени ставим серверную: это новое содержимое,
-            // и другие устройства обязаны его забрать
-            const stamp = nowMs();
-            merged.updatedAt = Math.max(Number(stored.updatedAt) || 0, Number(record.updatedAt) || 0);
-            statements.push(
-              env.DB.prepare(
-                `INSERT INTO records (collection, id, data, updated_at, deleted_at)
-                 VALUES (?,?,?,?,NULL)
-                 ON CONFLICT(collection, id) DO UPDATE SET
-                   data = excluded.data,
-                   updated_at = excluded.updated_at,
-                   deleted_at = NULL`
-              ).bind('stock', record.id, JSON.stringify(merged), stamp)
-            );
-            written++;
-            touchVersion(versionTouches, collection, stamp, 0);
-          }
+        const result = await writeStockRecord(env, record);
+        if (result.retry) {
+          // Не подтверждаем ничего из текущего запроса: клиент повторит его.
+          // Уже сохранённые движения останутся идемпотентными при повторе.
+          await bumpVersions(env, versionTouches);
+          return json({ error: 'Склад изменился одновременно. Повторите синхронизацию.' }, 503);
+        }
+        if (result.rejected) {
+          rejected[collection].push(record.id);
           continue;
         }
+        accepted[collection].push(record.id);
+        if (result.changed) written++;
+        // Даже повтор после прерванного запроса должен опубликовать версию.
+        touchVersion(versionTouches, collection, result.stamp, 0);
+        continue;
+      }
+
+      if (collection === 'sales') {
+        // Время события и порядок доставки — разные вещи. Чек с телефона,
+        // часы которого отстают, должен попасть в следующую выдачу изменений.
+        // Сравниваем версии содержимого по клиентской метке, а для курсора
+        // ставим серверное время приема. createdAt продажи не изменяется.
+        const stamp = nowMs();
+        statements.push(env.DB.prepare(
+          `INSERT INTO records (collection, id, data, updated_at, deleted_at)
+           VALUES (?,?,?,?,NULL)
+           ON CONFLICT(collection,id) DO UPDATE SET
+             data=excluded.data, updated_at=excluded.updated_at, deleted_at=NULL
+           WHERE records.deleted_at IS NULL AND
+             CAST(COALESCE(json_extract(records.data,'$.updatedAt'),records.updated_at) AS INTEGER) <= ?
+             AND records.data <> excluded.data`
+        ).bind(collection, record.id, JSON.stringify(record), stamp, record.updatedAt));
+        accepted[collection].push(record.id);
+        written++;
+        touchVersion(versionTouches, collection, stamp, 0);
+        continue;
       }
 
       statements.push(
@@ -1507,9 +1558,9 @@ async function handleSync(request, env, actor) {
     for (let i = 0; i < statements.length; i += 50) {
       await env.DB.batch(statements.slice(i, i + 50));
     }
-    // Версии коллекций двигаем ровно на то, что записали: без чтения базы.
-    await bumpVersions(env, versionTouches);
   }
+  // В том числе условные записи склада, сделанные вне общего пакета.
+  await bumpVersions(env, versionTouches);
 
   // Режим «только отправка»: устройство присылает своё, но ничего не забирает.
   // Записи на лимит почти не влияют, а чтения — основной расход, поэтому

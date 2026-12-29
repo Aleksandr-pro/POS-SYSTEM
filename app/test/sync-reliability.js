@@ -95,3 +95,20 @@ test('таймаут действует до получения всего от�
   });
   await assert.rejects(w.POS_API.apiRequest('/api/health', { baseUrl: 'https://test.invalid', timeout: 10 }), /вовремя/);
 });
+
+test('локальное списание остаётся в очереди после получения более новой чужой строки склада', t => {
+  const w = setup(t);
+  w.eval(fs.readFileSync(path.join(__dirname, '../src/core.js'), 'utf8'));
+  w.saveDB = () => {};
+  const base = { id:'st1', pointId:'p1', productId:'pr1', qty:10, baseQty:10, history:[], updatedAt:100 };
+  w.DB = { settings:{}, stock:[{...base}], products:[], points:[] };
+  w.POS_API.markVersions('stock',[base]);
+  const local = {...base, qty:8, updatedAt:200, history:[{at:200, saleId:'s-local', kind:'sale', delta:-2, qtyAfter:8}]};
+  w.DB.stock[0] = local;
+  const incoming = {...base, qty:7, updatedAt:300, history:[{at:300, saleId:'s-other', kind:'sale', delta:-3, qtyAfter:7}]};
+  w.POS_API.mergeCollections({stock:[incoming]},{});
+  assert.equal(w.DB.stock[0].qty,5);
+  assert.equal(w.POS_API.pendingCount(),1,'локальное движение ещё не подтверждал сервер');
+  w.POS_API.mergeCollections({stock:[{...w.DB.stock[0],updatedAt:400}]},{});
+  assert.equal(w.POS_API.pendingCount(),0,'полный журнал с сервера подтверждает движение');
+});
