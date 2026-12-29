@@ -1,5 +1,5 @@
 /* POS Контроль — service worker: офлайн-кеш оболочки приложения (в т.ч. для iOS) */
-var CACHE_NAME = 'pos-kontrol-v3.6.58';
+var CACHE_NAME = 'pos-kontrol-v3.6.59';
 var ASSETS = [
   './',
   './index.html',
