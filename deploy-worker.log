@@ -15,7 +15,7 @@ Getting User settings...
 ──────────────────────────────────────────────
 
 Cloudflare collects anonymous telemetry about your usage of Wrangler. Learn more at https://github.com/cloudflare/workers-sdk/tree/main/packages/wrangler/telemetry.md
-Total Upload: 78.86 KiB / gzip: 17.59 KiB
+Total Upload: 81.33 KiB / gzip: 18.29 KiB
 Your Worker has access to the following bindings:
 Binding                                                          Resource                  
 env.PHOTOS (b82c6a366c314f6cb14b29bc31c51522)                    KV Namespace              
@@ -23,9 +23,9 @@ env.DB (poskontrol)                                              D1 Database
 env.JWT_SECRET ("SML4TNto907sFUakoF9J8OOyOPLlCWFSxaSUq...")      Environment Variable      
 env.INIT_KEY ("poskontrol-init-2026-11-29")                      Environment Variable      
 
-Uploaded pos-system (2.21 sec)
-Deployed pos-system triggers (0.93 sec)
+Uploaded pos-system (3.11 sec)
+Deployed pos-system triggers (1.68 sec)
   https://pos-system.my-tt-accaunt235.workers.dev
-Current Version ID: 605ba157-5b4a-4a63-a1c9-a9e50ff1464d
+Current Version ID: f0221747-3458-4768-8892-a437f2624129
 health: HTTP 200
-{"ok":true,"app":"POS Контроль API","version":"1.2.1","time":1798553974346,"users":32,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health","revenue","versions","paged-bootstrap","budget","product-links"],"photos":true,"bindings":["DB","INIT_KEY","JWT_SECRET","PHOTOS"]}
+{"ok":true,"app":"POS Контроль API","version":"1.2.1","time":1798561565986,"users":32,"hasSecret":true,"db":true,"dbBinding":"DB","dbError":null,"features":["init","db-alias","health","revenue","versions","paged-bootstrap","budget","product-links"],"photos":true,"bindings":["DB","INIT_KEY","JWT_SECRET","PHOTOS"]}
