@@ -1,11 +1,11 @@
 {
   "app": "pos-kontrol",
-  "version": "3.6.57",
-  "releasedAt": "2026-12-27",
+  "version": "3.6.58",
+  "releasedAt": "2026-12-29",
   "forced": true,
   "graceSec": 180,
-  "notes": "Товары больше не теряют категорию и назначение на точках: правка товара на устройстве, которому ещё не приехали точки или категории, больше не стирает их. Сервер не принимает пустые назначения, пропавшие точки восстанавливаются по складу и истории продаж, а в «Проверке» видно, у каких товаров нет категории или точки.",
-  "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.57.apk",
+  "notes": "",
+  "apk": "https://github.com/Aleksandr-pro/POS-SYSTEM/raw/server-status/artifacts/POS-Kontrol-3.6.58.apk",
   "apkDrive": "",
   "apkSource": "github",
   "page": "https://pos-kontrol.vercel.app/"

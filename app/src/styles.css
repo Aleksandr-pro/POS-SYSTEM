@@ -900,6 +900,43 @@ html[data-theme="dark"] .stock-side { color: #fdb022; }
 @media (max-width: 760px) {
   .hide-sm { display: none !important; }
 }
+
+/* ---------- Таблицы склада на телефоне ----------
+   Таблица остатков шире экрана. Раньше при прокрутке вправо названия товаров
+   уезжали, и на экране оставались только цифры и прочерки — это выглядело как
+   «неполный склад» и «наличие есть, а товара не видно». Теперь колонка «Товар»
+   закреплена слева, а длинные заголовки заменяются короткими. */
+@media (max-width: 760px) {
+  .tbl-sticky thead th, .tbl-sticky tbody td { padding-left: 8px; padding-right: 8px; }
+  .tbl-sticky th.stock-name, .tbl-sticky td.stock-name {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    min-width: 128px;
+    max-width: 168px;
+    width: 128px;
+    background: var(--surface);
+    box-shadow: 1px 0 0 var(--line-soft);
+  }
+  .tbl-sticky thead th.stock-name { z-index: 3; background: var(--surface-2); }
+  .tbl-sticky td.stock-name .thumb { display: none; }
+  .tbl-sticky td.stock-name .nm {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.25;
+    word-break: break-word;
+  }
+  .tbl-sticky td.stock-name .un { font-size: 11px; }
+  .tbl-sticky td.stock-name .cell-main { max-width: none !important; }
+  /* Подписи колонок на телефоне: сам текст остаётся в разметке (его читают
+     тесты и поиск), визуально показывается короткая версия из data-short. */
+  .tbl-sticky thead th[data-short] { font-size: 0; }
+  .tbl-sticky thead th[data-short]::after { content: attr(data-short); font-size: 12.5px; }
+  .tbl-sticky .stock-num, .tbl-sticky td.num, .tbl-sticky th.text-right { white-space: nowrap; font-size: 12.5px; }
+  .tbl-sticky .stock-qty { font-size: 12.5px; }
+  .tbl-sticky .stock-actions-th { width: auto !important; }
+}
 @media (max-width: 1020px) {
   .grid-2, .report-grid, .dash-grid { grid-template-columns: 1fr !important; }
   .time-day-row { grid-template-columns: 1fr auto !important; }

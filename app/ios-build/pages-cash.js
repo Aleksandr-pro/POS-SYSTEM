@@ -40,6 +40,22 @@
     return row ? row.qty : null;
   }
 
+  /**
+   * Остаток для кассы с поправкой на «товар лежит на другой точке».
+   *
+   * Раньше, если на этой точке складской строки не было вовсе, касса считала
+   * товар «без учёта» — продавать можно сколько угодно. Владелец при этом видел
+   * «3 шт на складе» (сумма по точкам) и не понимал, почему у продавца товар
+   * «есть», а остаток уходит в минус. Теперь: строка есть на другой точке →
+   * на этой точке это честный ноль, а рядом подпись, где лежит остаток.
+   * Товар, которого нет нигде, по-прежнему «без учёта» — старые базы не ломаем.
+   */
+  function cashStock(pointId, productId) {
+    var qty = availableStock(pointId, productId);
+    if (qty === null && typeof stockElsewhere === 'function' && stockElsewhere(pointId, productId).length) return 0;
+    return qty;
+  }
+
   window.openExpenseModal = function (args) {
     var user = args.user;
     var pointId = args.pointId || (user.role === 'seller' ? activePointId(user) : (DB.points[0] && DB.points[0].id));
@@ -596,7 +612,7 @@
         }
 
         gridEl.innerHTML = list.map(function (p) {
-          var stock = availableStock(pointId, p.id);
+          var stock = cashStock(pointId, p.id);
           var inCart = state.cart[p.id] || 0;
           var isOut = stock !== null && stock <= inCart;
           // «без учёта» — остаток не ведётся, продавать можно сколько угодно;
@@ -636,7 +652,7 @@
           btn.addEventListener('click', function () {
             var p = getProduct(btn.getAttribute('data-product'));
             if (!p) return;
-            var stock = availableStock(pointId, p.id);
+            var stock = cashStock(pointId, p.id);
             var inCart = state.cart[p.id] || 0;
             if (stock !== null && inCart >= stock) {
               toast(stock <= 0 ? 'Товара нет в наличии на этой точке' : 'Доступно только ' + stock + ' шт «' + p.name + '»', 'warn');
@@ -799,7 +815,7 @@
             (!items.length
               ? '<div class="cart-empty"><div class="ic">' + icon('cash', 20) + '</div><div>Корзина пуста<br><span class="tiny muted">Нажмите на товар, чтобы добавить</span></div></div>'
               : items.map(function (it) {
-                  var stock = availableStock(pointId, it.product.id);
+                  var stock = cashStock(pointId, it.product.id);
                   return '<div class="cart-item" data-item="' + it.product.id + '">' +
                     '<div class="thumb" style="background:' + productGradient(it.product.name) + '">' +
                       (it.product.photo ? '<img src="' + it.product.photo + '" alt="">' : esc(it.product.name.slice(0, 1).toUpperCase())) +
@@ -842,7 +858,7 @@
           cartEl.querySelectorAll('[data-inc]').forEach(function (btn) {
             btn.addEventListener('click', function () {
               var id = btn.getAttribute('data-inc');
-              var stock = availableStock(pointId, id);
+              var stock = cashStock(pointId, id);
               var current = state.cart[id] || 0;
               if (stock !== null && current >= stock) {
                 toast(stock <= 0 ? 'Товара нет в наличии' : 'Больше нет в наличии: доступно ' + stock + ' шт', 'warn');
@@ -889,7 +905,7 @@
         if (!pointId) { toast('Не выбрана точка продаж', 'error'); return; }
 
         for (var i = 0; i < items.length; i++) {
-          var stock = availableStock(pointId, items[i].product.id);
+          var stock = cashStock(pointId, items[i].product.id);
           if (stock !== null && items[i].qty > stock) {
             toast('Недостаточно «' + items[i].product.name + '»: остаток ' + Math.max(0, stock) + ' шт', 'error', 4200);
             return;
