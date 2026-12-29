@@ -18,6 +18,11 @@ Getting User settings...
 │ My.tt.accaunt235@gmail.com's Account │ 27984dc27e8bc3c7c661d371c9233e75 │
 └──────────────────────────────────────┴──────────────────────────────────┘
 🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
+
+    - Unexpected fields found in top-level field: "previews"
+
+
 
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
@@ -36,19 +41,29 @@ Getting User settings...
 │ My.tt.accaunt235@gmail.com's Account │ 27984dc27e8bc3c7c661d371c9233e75 │
 └──────────────────────────────────────┴──────────────────────────────────┘
 🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-02_674.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-25-39_117.log"
 ::error::Список баз D1 недоступен — скорее всего нет права D1:Edit
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
+
+    - Unexpected fields found in top-level field: "previews"
+
+
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
+
+    - Unexpected fields found in top-level field: "previews"
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
 
 
 jq: parse error: Invalid numeric literal at line 2, column 5
-[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
-
-  Authentication error [code: 10000]
-
-
 jq: parse error: Invalid numeric literal at line 2, column 5
 Error: write EPIPE
     at afterWriteDispatched (node:internal/stream_base_commons:161:15)
@@ -80,10 +95,20 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-04_291.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-04_291.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-25-40_394.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-25-40_394.log"
 Базы poskontrol-v2 ещё нет — создаём
 Базы poskontrol-v2 ещё нет — создаём
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
+
+    - Unexpected fields found in top-level field: "previews"
+
+
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
+
+    - Unexpected fields found in top-level field: "previews"
+
+
 
  ⛅️ wrangler 3.114.17 (update available 4.177.0)
 ------------------------------------------------
@@ -121,11 +146,11 @@ Error: write EPIPE
 📎 It looks like you are authenticating Wrangler via a custom API token set in an environment variable.
 Please ensure it has the correct permissions for this operation.
 
-Getting User settings...
 📎 It looks like you are authenticating Wrangler via a custom API token set in an environment variable.
 Please ensure it has the correct permissions for this operation.
 
 Getting User settings...
+Getting User settings...
 ℹ️  The API Token is read from the CLOUDFLARE_API_TOKEN environment variable.
 ℹ️  The API Token is read from the CLOUDFLARE_API_TOKEN environment variable.
 👋 You are logged in with an Account API Token, associated with the account My.tt.accaunt235@gmail.com's Account.
@@ -142,52 +167,18 @@ Getting User settings...
 └──────────────────────────────────────┴──────────────────────────────────┘
 🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
 🔓 To see token permissions visit https://dash.cloudflare.com/27984dc27e8bc3c7c661d371c9233e75/api-tokens.
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-05_380.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-05_380.log"
-[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-25-41_439.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-25-41_439.log"
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
 
-  Authentication error [code: 10000]
-
-
-[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
-
-  Authentication error [code: 10000]
+    - Unexpected fields found in top-level field: "previews"
 
 
-jq: parse error: Invalid numeric literal at line 2, column 5
-jq: parse error: Invalid numeric literal at line 2, column 5
-Error: write EPIPE
-    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
-    at writeGeneric (node:internal/stream_base_commons:152:3)
-    at Socket._writeGeneric (node:net:958:11)
-    at Socket._write (node:net:970:8)
-    at writeOrBuffer (node:internal/streams/writable:572:12)
-    at _write (node:internal/streams/writable:501:10)
-    at Writable.write (node:internal/streams/writable:510:10)
-    at console.value (node:internal/console/constructor:303:16)
-    at console.log (node:internal/console/constructor:378:26)
-    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
-  errno: -32,
-  code: 'EPIPE',
-  syscall: 'write'
-}
-Error: write EPIPE
-    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
-    at writeGeneric (node:internal/stream_base_commons:152:3)
-    at Socket._writeGeneric (node:net:958:11)
-    at Socket._write (node:net:970:8)
-    at writeOrBuffer (node:internal/streams/writable:572:12)
-    at _write (node:internal/streams/writable:501:10)
-    at Writable.write (node:internal/streams/writable:510:10)
-    at console.value (node:internal/console/constructor:303:16)
-    at console.log (node:internal/console/constructor:378:26)
-    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
-  errno: -32,
-  code: 'EPIPE',
-  syscall: 'write'
-}
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-09_529.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-09_529.log"
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
+
+    - Unexpected fields found in top-level field: "previews"
+
+
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
@@ -230,52 +221,18 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-13_660.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-13_660.log"
-[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-25-46_002.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-25-46_002.log"
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
 
-  Authentication error [code: 10000]
-
-
-jq: parse error: Invalid numeric literal at line 2, column 5
-[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
-
-  Authentication error [code: 10000]
+    - Unexpected fields found in top-level field: "previews"
 
 
-jq: parse error: Invalid numeric literal at line 2, column 5
-Error: write EPIPE
-    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
-    at writeGeneric (node:internal/stream_base_commons:152:3)
-    at Socket._writeGeneric (node:net:958:11)
-    at Socket._write (node:net:970:8)
-    at writeOrBuffer (node:internal/streams/writable:572:12)
-    at _write (node:internal/streams/writable:501:10)
-    at Writable.write (node:internal/streams/writable:510:10)
-    at console.value (node:internal/console/constructor:303:16)
-    at console.log (node:internal/console/constructor:378:26)
-    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
-  errno: -32,
-  code: 'EPIPE',
-  syscall: 'write'
-}
-Error: write EPIPE
-    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
-    at writeGeneric (node:internal/stream_base_commons:152:3)
-    at Socket._writeGeneric (node:net:958:11)
-    at Socket._write (node:net:970:8)
-    at writeOrBuffer (node:internal/streams/writable:572:12)
-    at _write (node:internal/streams/writable:501:10)
-    at Writable.write (node:internal/streams/writable:510:10)
-    at console.value (node:internal/console/constructor:303:16)
-    at console.log (node:internal/console/constructor:378:26)
-    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
-  errno: -32,
-  code: 'EPIPE',
-  syscall: 'write'
-}
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-17_734.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-17_734.log"
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
+
+    - Unexpected fields found in top-level field: "previews"
+
+
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
@@ -318,8 +275,18 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-21_815.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-21_815.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-25-49_906.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-25-49_906.log"
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
+
+    - Unexpected fields found in top-level field: "previews"
+
+
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
+
+    - Unexpected fields found in top-level field: "previews"
+
+
 [31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
 
   Authentication error [code: 10000]
@@ -362,7 +329,115 @@ Error: write EPIPE
   code: 'EPIPE',
   syscall: 'write'
 }
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-25_881.log"
-🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-27_17-52-25_881.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-25-54_350.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-25-54_350.log"
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
+
+    - Unexpected fields found in top-level field: "previews"
+
+
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
+
+    - Unexpected fields found in top-level field: "previews"
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+jq: parse error: Invalid numeric literal at line 2, column 5
+jq: parse error: Invalid numeric literal at line 2, column 5
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-25-58_137.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-25-58_137.log"
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
+
+    - Unexpected fields found in top-level field: "previews"
+
+
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.toml configuration:[0m
+
+    - Unexpected fields found in top-level field: "previews"
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mA request to the Cloudflare API (/accounts/27984dc27e8bc3c7c661d371c9233e75/d1/database) failed.[0m
+
+  Authentication error [code: 10000]
+
+
+jq: parse error: Invalid numeric literal at line 2, column 5
+jq: parse error: Invalid numeric literal at line 2, column 5
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+Error: write EPIPE
+    at afterWriteDispatched (node:internal/stream_base_commons:161:15)
+    at writeGeneric (node:internal/stream_base_commons:152:3)
+    at Socket._writeGeneric (node:net:958:11)
+    at Socket._write (node:net:970:8)
+    at writeOrBuffer (node:internal/streams/writable:572:12)
+    at _write (node:internal/streams/writable:501:10)
+    at Writable.write (node:internal/streams/writable:510:10)
+    at console.value (node:internal/console/constructor:303:16)
+    at console.log (node:internal/console/constructor:378:26)
+    at console.log (/opt/hostedtoolcache/node/20.20.2/x64/lib/node_modules/wrangler/wrangler-dist/cli.js:138682:22) {
+  errno: -32,
+  code: 'EPIPE',
+  syscall: 'write'
+}
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-26-01_924.log"
+🪵  Logs were written to "/home/runner/.config/.wrangler/logs/wrangler-2026-12-29_16-26-01_924.log"
 ::error::Не удалось получить database_id для poskontrol-v2
 ::error::Не удалось получить database_id для poskontrol-v2
