@@ -39,7 +39,9 @@ const server = http.createServer((req, res) => {
       ok('файл ' + f, fs.existsSync(path.join(ROOT, f)));
     });
     ok('всего файлов в сборке', files.length >= 20, String(files.length));
-    const zip = fs.existsSync('/home/user/POS-Kontrol-3.4.12-iOS.zip');
+    // build.py формирует version.json, scripts/make-artifacts.py кладёт ZIP в dist/.
+    const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8'));
+    const zip = fs.existsSync(path.join(ROOT, '..', 'dist', `POS-Kontrol-${version}-iOS.zip`));
     ok('архив для загрузки собран', zip);
 
     await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle2' });
@@ -49,7 +51,7 @@ const server = http.createServer((req, res) => {
       login: !!document.querySelector('.auth-card, .auth-panel, form'),
       icon: (document.querySelector('link[rel="apple-touch-icon"]') || {}).getAttribute ? document.querySelector('link[rel="apple-touch-icon"]').getAttribute('href') : ''
     }));
-    ok('версия 3.4.12', info.version === '3.4.12', String(info.version));
+    ok('версия ' + version, !!version && info.version === version, String(info.version));
     ok('экран входа открылся', info.login === true);
     ok('иконка iOS подключена', /apple-touch-icon/.test(info.icon), info.icon);
 

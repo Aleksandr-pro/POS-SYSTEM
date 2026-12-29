@@ -54,3 +54,7 @@ id = "b82c6a366c314f6cb14b29bc31c51522"
 
 [observability]
 enabled = true
+
+# Для npx wrangler preview в ветках PR. Привязки задаются в Preview base config
+# Cloudflare отдельно от рабочей базы, хранилища фото и секретов.
+[previews]
