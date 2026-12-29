@@ -758,48 +758,57 @@
         var startQty = item.start, endQty = item.end;
         // Ноль на этой точке — но товар есть на другой: пишем где, иначе «нет в кассе»
         // при «3 шт на складе» в «Товарах» выглядит как пропавший товар.
-        var side = (row && (Number(row.qty) || 0) <= 0) ? stockElsewhere(pointId, p.id) : [];
-        var sideNote = !side.length ? ''
-          : (canEdit
+        //
+        // То же и когда складской строки на точке нет вовсе: в таблице стоял
+        // голый прочерк, и продавец честно не понимал, что с товаром («наличие
+        // есть, а она его не видит»). Прочерк остаётся, но рядом появляется
+        // объяснение: где лежит остаток (админу) или кто его вносит (продавцу).
+        var ownQty = row ? (Number(row.qty) || 0) : null;
+        var noStockHere = (row === null || ownQty <= 0);
+        var side = noStockHere ? stockElsewhere(pointId, p.id) : [];
+        var sideNote = side.length
+          ? (canEdit
             ? '<button type="button" class="link-btn cell-sub stock-side" data-transfer="' + p.id + '" title="Остаток лежит на другой точке. Нажмите, чтобы перевести его сюда.">' +
                 esc('Перевести ' + side[0].qty + ' шт с «' + side[0].name + '»' + (side.length > 1 ? ' +' + (side.length - 1) : '')) + '</button>'
-            : '<div class="cell-sub stock-side" title="Остаток на другой точке">' + esc(stockElsewhereText(side)) + '</div>');
+            : '<div class="cell-sub stock-side" title="Остаток на другой точке">нет остатка на этой точке</div>')
+          : (row ? '' : '<div class="cell-sub stock-side">' +
+              (canEdit ? 'остаток на точке не введён' : 'остаток вносит администратор') + '</div>');
         return '<tr data-stock-row data-name="' + esc(p.name.toLowerCase()) + '" data-cat="' + esc(categoryName(p.categoryId).toLowerCase()) + '">' +
-          '<td><div class="user-cell">' +
+          '<td class="stock-name"><div class="user-cell">' +
             '<div class="thumb" style="width:36px;height:36px;border-radius:9px;overflow:hidden;flex:0 0 auto;background:' + productGradient(p.name) + ';display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700">' +
               (p.photo ? '<img src="' + p.photo + '" alt="" style="width:100%;height:100%;object-fit:cover">' : esc(p.name.slice(0, 1).toUpperCase())) +
             '</div>' +
             '<div style="min-width:0"><div class="nm truncate">' + esc(p.name) + '</div><div class="un">' + esc(categoryName(p.categoryId)) + ' · ' + fmtMoney(p.price) + '</div>' + sideNote + '</div>' +
           '</div></td>' +
-          '<td class="text-right">' + (startQty === null
+          '<td class="text-right stock-num">' + (startQty === null
             ? '<span class="muted small">—</span>'
             : '<span class="stock-qty' + (startQty < 0 ? ' neg' : '') + '"' + (startQty < 0
                 ? ' title="Минус: товар продали, а прихода не было. Исправьте «Изменить» или «Пересчёт»."' : '') + '>' +
               fmtNumber(startQty) + ' шт</span>') + '</td>' +
-          '<td class="text-right">' + (mv.supply
+          '<td class="text-right stock-num">' + (mv.supply
             ? '<span class="stock-qty" title="Приход по поставкам">' + (mv.supply > 0 ? '+' : '−') + fmtNumber(Math.abs(mv.supply)) + '</span>'
             : '<span class="stock-qty muted">0</span>') + '</td>' +
-          (showAdjust ? '<td class="text-right">' + (mv.adjust
+          (showAdjust ? '<td class="text-right stock-num">' + (mv.adjust
             ? '<span class="stock-qty" style="color:' + (mv.adjust > 0 ? 'var(--success-600)' : 'var(--danger-600)') + '" title="Ручные правки, пересчёт, сверка — не поставка и не продажа">' +
               (mv.adjust > 0 ? '+' : '−') + fmtNumber(Math.abs(mv.adjust)) + '</span>'
             : '<span class="stock-qty muted">0</span>') + '</td>' : '') +
-          '<td class="text-right">' + (mv.sold
+          '<td class="text-right stock-num">' + (mv.sold
             ? '<span class="stock-qty" title="' + (mv.sold > 0 ? 'Продано по чекам' : 'Возвратов больше, чем продаж') + '">' +
               (mv.sold > 0 ? '−' : '+') + fmtNumber(Math.abs(mv.sold)) + '</span>'
             : '<span class="stock-qty muted">0</span>') + '</td>' +
-          (showWriteoff ? '<td class="text-right">' + (mv.writeoff
+          (showWriteoff ? '<td class="text-right stock-num">' + (mv.writeoff
             ? '<span class="stock-qty" style="color:var(--danger-600)" title="Списано: брак, порча, потеря">−' + fmtNumber(mv.writeoff) + '</span>'
             : '<span class="stock-qty muted">0</span>') + '</td>' : '') +
-          '<td class="text-right">' + (endQty === null
+          '<td class="text-right stock-num">' + (endQty === null
             ? '<span class="muted small">—</span>'
             : '<span class="stock-qty' + (endQty < 0 ? ' neg' : '') + '">' + fmtNumber(endQty) + ' шт</span>') + '</td>' +
           '<td class="hide-sm">' + (row
             ? '<div class="muted small nowrap">' + fmtDateTime(row.updatedAt) + '</div>' +
               (row.history && row.history[0] ? '<div class="cell-sub truncate" style="max-width:170px" title="' + esc(row.history[0].note) + '">' + esc(row.history[0].note) + '</div>' : '')
             : '<span class="muted small">—</span>') + '</td>' +
-          '<td><div class="actions stock-actions">' +
+          '<td class="stock-actions-td' + (canEdit ? '' : ' hide-sm') + '"><div class="actions stock-actions">' +
             (!canEdit
-              ? '<span class="muted small nowrap">только просмотр</span>'
+              ? '<span class="muted small nowrap hide-sm">только просмотр</span>'
               : (row
                 ? '<button type="button" class="btn btn-sm btn-secondary stock-step" data-step="-1" data-id="' + p.id + '" title="Убавить на 1">−1</button>' +
                   '<button type="button" class="btn btn-sm btn-secondary stock-step" data-step="1" data-id="' + p.id + '" title="Прибавить 1">+1</button>' +
@@ -1025,18 +1034,22 @@
             : '') +
           '</div>' +
           '<div class="card-body" style="padding-top:0">' +
-            '<div class="table-wrap"><table class="tbl" id="stockTable"><thead><tr>' +
+            // На телефоне таблица шире экрана: первая колонка закреплена, а
+            // длинные подписи меняются на короткие («Остаток вчера» → «Было»).
+            // Иначе продавец листает вправо и видит только цифры без названий —
+            // это и читалось как «неполный склад».
+            '<div class="table-wrap"><table class="tbl tbl-sticky" id="stockTable"><thead><tr>' +
               // Графы «Остаток» больше нет: то же число уже есть в «' + L.end + '»
               // (за сегодня «Конец дня» = текущий остаток). Две одинаковые
               // цифры под разными названиями только путали.
-              '<th>Товар</th>' +
-              '<th class="text-right">' + esc(L.start) + '</th>' +
-              '<th class="text-right">' + esc(L.supply) + '</th>' +
-              (showAdjust ? '<th class="text-right">' + esc(L.adjust) + '</th>' : '') +
+              '<th class="stock-name">Товар</th>' +
+              '<th class="text-right" data-short="Было">' + esc(L.start) + '</th>' +
+              '<th class="text-right" data-short="Приход">' + esc(L.supply) + '</th>' +
+              (showAdjust ? '<th class="text-right" data-short="Правка">' + esc(L.adjust) + '</th>' : '') +
               '<th class="text-right">' + esc(L.sold) + '</th>' +
-              (showWriteoff ? '<th class="text-right">' + esc(L.writeoff) + '</th>' : '') +
-              '<th class="text-right">' + esc(L.end) + '</th>' +
-              '<th class="hide-sm">Обновлено</th><th style="width:250px"></th>' +
+              (showWriteoff ? '<th class="text-right" data-short="Списано">' + esc(L.writeoff) + '</th>' : '') +
+              '<th class="text-right" data-short="Конец">' + esc(L.end) + '</th>' +
+              '<th class="hide-sm">Обновлено</th><th class="stock-actions-th' + (canEdit ? '' : ' hide-sm') + '" style="width:250px"></th>' +
             '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
           '</div>' +
         '</div>' +
@@ -1247,9 +1260,9 @@
     var rowsHtml = report.rows.map(function (r) {
       var zero = r.yesterday === null;
       return '<tr data-day-row data-name="' + esc((r.name + ' ' + r.category).toLowerCase()) + '">' +
-        '<td><div class="cell-main truncate" style="max-width:260px">' + esc(r.name) + '</div>' +
+        '<td class="stock-name"><div class="cell-main truncate" style="max-width:260px">' + esc(r.name) + '</div>' +
           '<div class="cell-sub">' + fmtMoney(r.price) + '</div></td>' +
-        '<td><span class="badge neutral">' + esc(r.category) + '</span></td>' +
+        '<td class="hide-sm"><span class="badge neutral">' + esc(r.category) + '</span></td>' +
         editCell('yesterday', r.productId, zero ? 0 : r.yesterday, cell(r.yesterday)) +
         editCell('supply', r.productId, r.supply,
           (r.supply ? '<b style="color:var(--success-600)">+' + fmtNumber(r.supply) + '</b>' : '<span class="muted">0</span>'),
@@ -1310,17 +1323,17 @@
           '</div>' +
         '</div>' +
         '<div class="card-body" style="padding-top:0">' +
-          '<div class="table-wrap"><table class="tbl" id="dayReportTable"><thead><tr>' +
-            '<th>Товар</th><th>Категория</th>' +
-            '<th class="text-right">' + L.start + '</th>' +
-            '<th class="text-right">' + L.supply + '</th>' +
-            (showAdjust ? '<th class="text-right">' + L.adjust + '</th>' : '') +
+          '<div class="table-wrap"><table class="tbl tbl-sticky" id="dayReportTable"><thead><tr>' +
+            '<th class="stock-name">Товар</th><th class="hide-sm">Категория</th>' +
+            '<th class="text-right" data-short="Было">' + L.start + '</th>' +
+            '<th class="text-right" data-short="Приход">' + L.supply + '</th>' +
+            (showAdjust ? '<th class="text-right" data-short="Правка">' + L.adjust + '</th>' : '') +
             '<th class="text-right">' + L.sold + '</th>' +
-            (showWriteoff ? '<th class="text-right">' + L.writeoff + '</th>' : '') +
-            '<th class="text-right">' + L.end + '</th>' +
+            (showWriteoff ? '<th class="text-right" data-short="Списано">' + L.writeoff + '</th>' : '') +
+            '<th class="text-right" data-short="Конец">' + L.end + '</th>' +
           '</tr></thead><tbody>' +
             (rowsHtml || '<tr><td colspan="' + (6 + (showAdjust ? 1 : 0) + (showWriteoff ? 1 : 0)) + '"><div class="tbl-empty">На этой точке нет товаров</div></td></tr>') +
-            '<tr class="row-total"><td colspan="2"><b>Итого</b></td>' +
+            '<tr class="row-total"><td class="stock-name"><b>Итого</b></td><td class="hide-sm"></td>' +
               '<td class="text-right num"><b>' + fmtNumber(t.yesterday) + '</b></td>' +
               '<td class="text-right num"><b>' + (t.supply ? '+' + fmtNumber(t.supply) : '0') + '</b></td>' +
               (showAdjust ? '<td class="text-right num"><b>' + (t.adjust ? (t.adjust > 0 ? '+' : '−') + fmtNumber(Math.abs(t.adjust)) : '0') + '</b></td>' : '') +
