@@ -3,7 +3,7 @@
    ============================================================ */
 var APP_CONFIG = {
   name: 'POS Контроль',
-  version: '3.6.59',
+  version: '3.6.60',
   storageKey: 'poskontrol_db_v1',
   currency: '₸',
   /* Сроки хранения. Раньше фото чеков и детали расходов удалялись через
@@ -1033,13 +1033,18 @@ async function importUsers(rows, actor, options) {
     seen[key] = true;
     if (findUserByUsername(row.username)) { skipped.push({ username: row.username, reason: 'уже есть в системе' }); continue; }
     try {
-      var user = await createUser({
+      var data = {
         fullName: row.fullName,
         username: row.username,
         password: row.password,
         role: row.role,
         pointIds: row.pointIds || []
-      }, { minPassword: 5 });
+      };
+      // Общий CSV-импорт использует тот же server-first путь, что форма.
+      // Офлайн-импорт и старые переносы сохраняют прежнюю локальную механику.
+      var user = options.create
+        ? await options.create(data)
+        : await createUser(data, { minPassword: 5 });
       created.push({ user: user, password: row.password, row: row });
     } catch (err) {
       errors.push('@' + row.username + ': ' + err.message);

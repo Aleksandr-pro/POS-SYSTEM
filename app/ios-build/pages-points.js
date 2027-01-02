@@ -309,8 +309,13 @@
             var server = api && api.isServerConfigured();
 
             if (editing) {
+              // Пароль общей учётной записи меняем только после ответа сервера.
+              // Локальная правка пароля не даёт входа на другом устройстве.
+              if (password && api && api.serverConfig().url && (!server || !api.isOnline())) {
+                throw new Error('Чтобы сменить пароль сотрудника, войдите на сервер под администратором');
+              }
               var patch = { fullName: fullName, username: username, role: role, pointIds: pointIds, pointId: pointId, workStart: workStart, workEnd: workEnd };
-              if (password) patch.pass = await hashPassword(password);
+              if (password && !server) patch.pass = await hashPassword(password);
               if (editingUser.role === 'admin' && role !== 'admin') {
                 var admins = DB.users.filter(function (u) { return u.role === 'admin'; });
                 if (admins.length <= 1) throw new Error('Нельзя понизить роль последнего администратора');
@@ -326,6 +331,7 @@
                     pointIds: pointIds, pointId: pointId, workStart: workStart, workEnd: workEnd,
                     password: password || ''
                   });
+                  if (!up || !up.user || !up.user.id) throw new Error('Сервер не подтвердил изменение сотрудника');
                   if (up && up.user) {
                     if (up.user.id && up.user.id !== editingUser.id) {
                       var linked = api.linkLocalUser(editingUser.id, up.user);
@@ -335,10 +341,19 @@
                     } else if (up.user.updatedAt) {
                       updateUser(editingUser.id, { updatedAt: up.user.updatedAt });
                     }
+                    if (password) {
+                      var confirmedUser = DB.users.find(function (u) { return u.id === up.user.id; });
+                      if (confirmedUser) {
+                        confirmedUser.pass = await hashPassword(password);
+                        api.markVersions('users', [confirmedUser]);
+                        saveDB();
+                      }
+                    }
                   }
                 } catch (err) {
+                  if (password) throw new Error('Пароль на сервере не изменён: ' + err.message);
                   serverWarn = err.code === 'server-user-missing'
-                    ? 'Точки сохранены на этом устройстве. Сотрудника ещё нет на сервере — при первом входе его аккаунт создастся сам'
+                    ? 'Точки сохранены на этом устройстве. Сотрудника ещё нет на сервере — откройте его карточку и задайте пароль для создания на сервере'
                     : 'Сохранено на устройстве, но на сервер не ушло: ' + err.message;
                 }
               }
@@ -349,29 +364,18 @@
               ctx.rerender();
               return;
             } else {
-              var created = await createUser({ fullName: fullName, username: username, password: password, role: role, pointIds: pointIds, pointId: pointId, workStart: workStart, workEnd: workEnd });
-              if (server) {
-                try {
-                  var createdRes = await api.createServerUser({
-                    fullName: fullName, username: username, password: password, role: role,
-                    pointIds: pointIds, pointId: pointId, workStart: workStart, workEnd: workEnd
-                  });
-                  if (createdRes && createdRes.user) {
-                    // серверный id становится основным — учётка входа живёт на сервере
-                    var idx = DB.users.findIndex(function (u) { return u.id === created.id; });
-                    if (idx !== -1) {
-                      DB.users[idx].id = createdRes.user.id;
-                      DB.users[idx].updatedAt = createdRes.user.updatedAt;
-                      api.markVersions('users', [DB.users[idx]]);
-                      saveDB();
-                    }
-                  }
-                } catch (err) {
-                  DB.users = DB.users.filter(function (u) { return u.id !== created.id; });
-                  saveDB();
-                  throw new Error('Сервер: ' + err.message);
-                }
-              }
+              if (!api || !api.createSharedUser) throw new Error('Сервис учётных записей недоступен');
+              var created = await api.createSharedUser({
+                fullName: fullName, username: username, password: password, role: role,
+                pointIds: pointIds, pointId: pointId, workStart: workStart, workEnd: workEnd
+              });
+              close();
+              toast(created.localOnly
+                ? 'Создан только на этом устройстве: с другого войти нельзя'
+                : 'Сотрудник создан на сервере — можно войти с другого устройства',
+                created.localOnly ? 'warn' : 'success', 5500);
+              ctx.rerender();
+              return;
             }
             close();
             toast(editing ? 'Пользователь обновлён' : 'Пользователь создан', 'success');
@@ -471,41 +475,20 @@
 
           setButtonBusy(goBtn, true, 'Импортируем…');
           try {
-            var result = await importUsers(parsed.rows, actor);
-            if (result.error) throw new Error(result.error);
-
-            // учётные записи входа должны жить на сервере — создаём их там же
             var api = window.POS_API;
-            var server = api && api.isServerConfigured && api.isServerConfigured();
-            var serverFailed = [];
-            var serverOk = 0;
-
-            if (server) {
-              for (var i = 0; i < result.created.length; i++) {
-                var item = result.created[i];
-                try {
-                  var res = await api.createServerUser({
-                    fullName: item.user.fullName,
-                    username: item.user.username,
-                    password: item.password,
-                    role: item.user.role,
-                    pointIds: []
-                  });
-                  if (res && res.user) {
-                    var idx = DB.users.findIndex(function (u) { return u.id === item.user.id; });
-                    if (idx !== -1) {
-                      DB.users[idx].id = res.user.id;
-                      DB.users[idx].updatedAt = res.user.updatedAt;
-                      api.markVersions('users', [DB.users[idx]]);
-                    }
-                    serverOk++;
-                  }
-                } catch (err) {
-                  serverFailed.push('@' + item.user.username + ': ' + err.message);
-                }
-              }
-              saveDB();
+            var shared = api && api.serverConfig().url;
+            if (shared && (!api.isServerConfigured() || !api.isOnline())) {
+              throw new Error('Войдите на сервер как администратор перед импортом сотрудников');
             }
+            var result = await importUsers(parsed.rows, actor, shared ? {
+              create: async function (data) {
+                return (await api.createSharedUser(data)).user;
+              }
+            } : {});
+            if (result.error) throw new Error(result.error);
+            var server = !!shared;
+            var serverOk = server ? result.created.length : 0;
+            var serverFailed = [];
 
             close();
             ctx.rerender();

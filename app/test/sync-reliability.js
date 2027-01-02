@@ -23,7 +23,7 @@ function setup(t, respond) {
 
 function success(body) {
   return JSON.stringify({ ok: true, cursor: body.since, changes: {}, deletions: {},
-    accepted: { sales: ['s1'] }, rejected: {}, written: 1, hasMore: false });
+    accepted: Object.assign({ sales: ['s1'] }, body.deletions || {}), rejected: {}, written: 1, hasMore: false });
 }
 
 const push = { silent: true, push: true };

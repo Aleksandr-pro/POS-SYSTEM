@@ -1113,11 +1113,17 @@
         var btn = this;
         btn.disabled = true;
         var api = window.POS_API;
-        var res = api ? await api.syncNow({ silent: true, manual: true, pull: true }) : null;
+        var res = api ? await api.syncNow({ silent: true, manual: true, pull: true, only: ['stock', 'supplies'] }) : null;
+        // Сначала остатки и поставки; отчёты продаж догоняются общим проходом,
+        // без увеличения общего курсора от частичной выборки.
+        if (api && res && !res.error && !res.skipped) {
+          setTimeout(function () { api.syncNow({ silent: true, pull: true }); }, 800);
+        }
         btn.disabled = false;
         if (res && res.error) toast(res.error, 'error', 5000);
-        else if (res && res.pulled) toast('Получено с сервера записей: ' + res.pulled, 'success', 3000);
-        else if (res && res.hasMore) toast('На сервере есть ещё записи — нажмите ещё раз', 'warn', 5000);
+        else if (!res || res.skipped) toast(res && res.offline ? 'Нет интернета — склад пока не обновлён' : 'Синхронизация не завершена. Проверьте подключение сервера', 'warn', 5000);
+        else if (res.hasMore) toast('Получена часть данных. Загрузка склада продолжается автоматически', 'info', 5000);
+        else if (res.pulled) toast('Получено с сервера записей: ' + res.pulled, 'success', 3000);
         else toast('Новых записей на сервере нет', 'info', 3000);
         render();
         onChanged();
@@ -1130,8 +1136,12 @@
         var api = window.POS_API;
         if (api) {
           auditFixBtn.disabled = true;
-          await api.syncNow({ silent: true, manual: true, pull: true });
+          var fresh = await api.syncNow({ silent: true, manual: true, pull: true });
           auditFixBtn.disabled = false;
+          if (!fresh || fresh.error || fresh.skipped || fresh.hasMore) {
+            toast('Сначала дождитесь полного обновления склада. Остатки не изменены.', 'warn', 5500);
+            return;
+          }
         }
         confirmDialog({
           title: 'Исправить расхождения?',

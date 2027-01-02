@@ -9,7 +9,7 @@
  *   APP_VERSION — необязательно
  */
 
-const API_VERSION = '1.2.1';
+const API_VERSION = '1.2.2';
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;      // 30 дней
 const MAX_BODY_BYTES = 2 * 1024 * 1024;           // 2 МБ на запрос синхронизации
 const SYNC_OVERLAP_MS = 10 * 60 * 1000;           // перекрытие по времени при выборке
@@ -517,9 +517,16 @@ async function handleCreateUser(request, env, actor) {
     updatedAt: nowMs()
   };
 
-  await env.DB.prepare(
-    'INSERT INTO records (collection, id, data, updated_at, deleted_at) VALUES (?,?,?,?,NULL)'
-  ).bind('users', user.id, JSON.stringify(user), user.updatedAt).run();
+  // Два администратора могут одновременно пройти проверку логина.
+  // Повторяем проверку в том же SQL statement, где создаём запись.
+  const created = await env.DB.prepare(
+    "INSERT INTO records (collection,id,data,updated_at,deleted_at) " +
+    "SELECT ?,?,?,?,NULL WHERE NOT EXISTS (SELECT 1 FROM records " +
+    "WHERE collection='users' AND deleted_at IS NULL AND lower(json_extract(data,'$.username'))=lower(?))"
+  ).bind('users', user.id, JSON.stringify(user), user.updatedAt, data.username).run();
+  if (created && created.meta && Number(created.meta.changes) === 0) {
+    return json({ error: 'Это имя пользователя уже занято' }, 409);
+  }
 
   await audit(env, actor, 'user.create', 'users', user.id, request.headers.get('CF-Connecting-IP'));
   return json({ ok: true, user: publicUser(user) });
@@ -831,6 +838,7 @@ async function ensureIndexes(env) {
   if (indexesReady || !env || !env.DB) return false;
   try {
     await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_records_updated ON records(updated_at)').run();
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_records_sync_order ON records(updated_at,collection,id)').run();
     await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_records_deleted ON records(deleted_at)').run();
     await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_records_collection ON records(collection, updated_at)').run();
     // Таблица версий: одна строка на коллекцию. Благодаря ей проверка
@@ -1089,8 +1097,8 @@ const PHOTO_KEY_RE = /^p:[a-f0-9]{64}$/;
  * то есть запись тратится только когда появляется новое фото.
  * Если хранилище недоступно, приложение пришлёт снимок внутри записи, как раньше.
  */
-// склад сюда НЕ входит: он меняется от каждой продажи и поднял бы волну
-// перечитываний на всех устройствах (это и съедало лимит D1).
+// Продажи меняют склад часто. Не расходуем KV-записи на каждую продажу:
+// активный склад/касса смотрят дешёвый счётчик stock в таблице versions.
 const CATALOG_SET = ['products', 'points', 'categories', 'users', 'settings', 'supplies'];
 
 /**
@@ -1432,11 +1440,26 @@ async function handleSync(request, env, actor) {
         if (!record.pointId && sellerPoints.length) record.pointId = sellerPoints[0];
       }
 
-      // Пароли: сервер принимает только собственный формат, иначе сохраняет прежний
-      if (collection === 'users' && record.pass && String(record.pass).indexOf('pbkdf2$') !== 0) {
+      // Учётные записи создаются только через /api/users (с паролем).
+      // Обычный sync меняет метаданные существующего сотрудника, но не
+      // пароль: даже null, устаревший PBKDF2 или гонка со сбросом не
+      // должны затирать пароль. Сохранение пароля атомарно на стороне SQL.
+      if (collection === 'users') {
         const current = await getUserRecord(env, record.id);
-        if (current && current.pass) record.pass = current.pass;
-        else delete record.pass;
+        if (!current || (actor.role !== 'admin' && current.role === 'admin')) {
+          rejected[collection].push(record.id);
+          continue;
+        }
+        delete record.pass;
+        delete record.password;
+        statements.push(env.DB.prepare(
+          "UPDATE records SET data=json_set(?, '$.pass', json_extract(data,'$.pass')), updated_at=? " +
+          "WHERE collection='users' AND id=? AND deleted_at IS NULL AND updated_at<=?"
+        ).bind(JSON.stringify(record), record.updatedAt, record.id, record.updatedAt));
+        accepted[collection].push(record.id);
+        written++;
+        touchVersion(versionTouches, collection, record.updatedAt, 0);
+        continue;
       }
 
       // Товар: не даём «бедной» записи стереть назначения на точки и категорию
@@ -1598,6 +1621,68 @@ async function handleSync(request, env, actor) {
     });
   }
 
+  // Протокол v2: переносим точную позицию (время, коллекция, id) между
+  // страницами. Перекрытие только на первой странице; фильтрация прав не
+  // влияет на движение курсора. Объединяем записи и tombstones одним порядком.
+  // Старые приложения продолжают получать прежний формат ниже.
+  if (body.pullProtocol === 2) {
+    const from = body.repairFromStart === true ? 0 : Math.max(0, since - SYNC_OVERLAP_MS);
+    const page = body.pullPage;
+    if (page && (!Number.isSafeInteger(page.after) || page.after <= from ||
+        COLLECTIONS.indexOf(page.collection) === -1 || typeof page.id !== 'string' ||
+        !page.id || page.id.length > 512 ||
+        (only && only.length && only.indexOf(page.collection) === -1))) {
+      return json({ error: 'Некорректный курсор страницы синхронизации' }, 400);
+    }
+    const filter = only && only.length ? ' AND collection IN (' + only.map(() => '?').join(',') + ')' : '';
+    const afterSql = page
+      ? 'updated_at >= ? AND (updated_at > ? OR (updated_at = ? AND (collection > ? OR (collection = ? AND id > ?))))'
+      : 'updated_at > ?';
+    const args = page
+      ? [page.after,page.after,page.after,page.collection,page.collection,page.id]
+      : [from];
+    const pullVersion = await dataVersion(env).catch(() => ({v:0,d:0}));
+    const pullCollections = body.versions === true ? await catalogVersions(env) : null;
+    const found = await env.DB.prepare(
+      'SELECT collection,id,data,updated_at,deleted_at FROM records WHERE ' + afterSql +
+      filter + ' ORDER BY updated_at, collection, id LIMIT ?'
+    ).bind(...args,...(only && only.length ? only : []),PULL_LIMIT+1).all();
+    const allRows = found.results || [];
+    const rows = allRows.slice(0,PULL_LIMIT);
+    const more = allRows.length > PULL_LIMIT;
+    const last = rows.length ? rows[rows.length-1] : null;
+    const extra = actor.role === 'seller' && rows.some(r => r.collection === 'products' && !r.deleted_at)
+      ? await sellerStockScope(env,actor) : null;
+    const serverChanges = {}, serverDeletions = {};
+    let maxUpdated = Math.max(since, page ? page.after : 0);
+    for (const row of rows) {
+      maxUpdated = Math.max(maxUpdated, Number(row.updated_at) || 0);
+      try {
+        const record = JSON.parse(row.data);
+        if (row.deleted_at) {
+          if (actor.role === 'seller' &&
+              (SELLER_COLLECTIONS.indexOf(row.collection) === -1 ||
+               !scopeRecordsForActor(actor,row.collection,[record],extra).length)) continue;
+          (serverDeletions[row.collection] || (serverDeletions[row.collection] = [])).push(row.id);
+        } else {
+          const scoped = scopeRecordsForActor(actor,row.collection,[record],extra)[0];
+          if (scoped) (serverChanges[row.collection] || (serverChanges[row.collection] = [])).push(scoped);
+        }
+      } catch (e) { /* одна повреждённая запись не блокирует остальные */ }
+    }
+    noteRows(allRows.length+12,0);
+    if (written) await audit(env, actor, 'sync.push', null, null, request.headers.get('CF-Connecting-IP'));
+    return json({
+      ok:true, serverTime:nowMs(), pullProtocol:2,
+      cursor: more || (only && only.length) ? since : maxUpdated,
+      pullCursor:maxUpdated,
+      nextPullPage: more && last ? {after:Number(last.updated_at),collection:last.collection,id:last.id} : null,
+      version:pullVersion, collections:pullCollections, scanned:allRows.length,
+      device:await noteDevice(env,actor,body.deviceId,body.appVersion,body.platform),
+      accepted,rejected,changes:serverChanges,deletions:serverDeletions,hasMore:more,written,user:publicUser(actor)
+    });
+  }
+
   // ---- отдаём изменения другим устройствам ----
   // продавцу товар нужен и тогда, когда привязка к точке потерялась,
   // но остаток на его точке есть — собираем такие товары один раз
@@ -1617,6 +1702,7 @@ async function handleSync(request, env, actor) {
   const serverChanges = {};
   let maxUpdated = since;
   for (const row of (rows.results || [])) {
+    if (row.updated_at > maxUpdated) maxUpdated = row.updated_at;
     try {
       const record = JSON.parse(row.data);
       const scoped = scopeRecordsForActor(actor, row.collection, [record], extraScope)[0];
