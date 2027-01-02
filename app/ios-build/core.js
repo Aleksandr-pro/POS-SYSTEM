@@ -2253,6 +2253,44 @@ function mergeStockRows(local, incoming) {
   return row;
 }
 
+// Только диагностика. Исторические дубли не удаляются и не записываются
+// обратно: правильность физического количества подтверждает администратор.
+function stockDuplicatePairs(pointId) {
+  var groups = Object.create(null), result = [];
+  (DB.stock || []).forEach(function (row) {
+    if (!row || !row.pointId || !row.productId || (pointId && row.pointId !== pointId)) return;
+    var key = JSON.stringify([row.pointId, row.productId]);
+    (groups[key] || (groups[key] = [])).push(row);
+  });
+  Object.keys(groups).forEach(function (key) {
+    var rows = groups[key];
+    if (rows.length < 2) return;
+    var first = rows[0], base = stockBaseQty(first), baseAt = Number(first.baseAt) || 0;
+    var sameBase = rows.every(function (r) {
+      return stockBaseQty(r) === base && (Number(r.baseAt)||0) === baseAt;
+    });
+    var moves = Object.create(null), conflict = false, sum = 0;
+    rows.forEach(function (r) {
+      (r.history || []).forEach(function (h) {
+        var delta = Number(h && h.delta) || 0;
+        if (!delta || (Number(h.at)||0) <= baseAt) return;
+        var move = stockMoveKey(h);
+        if (Object.prototype.hasOwnProperty.call(moves,move)) {
+          if (moves[move] !== delta) conflict = true;
+          return;
+        }
+        moves[move] = delta; sum += delta;
+      });
+    });
+    var product = getProduct(first.productId);
+    result.push({ pointId:first.pointId, productId:first.productId,
+      name:product ? product.name : 'Товар удалён',
+      quantities:rows.map(function(r){return Number(r.qty)||0;}),
+      previewQty:sameBase && !conflict ? base+sum : null });
+  });
+  return result;
+}
+
 function stockAudit(opts) {
   opts = opts || {};
   var pointId = opts.pointId || null;
@@ -2325,8 +2363,10 @@ function stockAudit(opts) {
     });
   });
 
+  var duplicates = stockDuplicatePairs(pointId);
   return {
-    ok: !balance.length && !sold.length,
+    ok: !balance.length && !sold.length && !duplicates.length,
+    duplicates: duplicates,
     from: dayKey(fromDate),
     to: dayKey(toDate),
     balance: balance,
@@ -2343,6 +2383,10 @@ function stockAudit(opts) {
 function stockRepair(opts, actor) {
   opts = opts || {};
   var audit = stockAudit(opts);
+  // Нельзя автоматической корректировкой ещё раз списать продажу,
+  // которая уже записана во второй строке того же товара.
+  if (audit.duplicates.length) return {fixed:0,adjusted:0,audit:audit,
+    error:'Есть дубли строк склада. Сначала подтвердите сверку этих позиций.'};
   var fixed = 0, adjusted = 0;
 
   audit.balance.forEach(function (item) {

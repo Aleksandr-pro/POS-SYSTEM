@@ -1154,6 +1154,7 @@
         changes: changes,
         deletions: deletions,
         deviceId: cfg.deviceId,
+        stockAliasProtocol: 1,
         appVersion: appVersion(),
         platform: platformName()
       };
@@ -1188,6 +1189,17 @@
         }
       }
 
+      if (result.stockAliases) {
+        Object.keys(result.stockAliases).forEach(function (from) {
+          var to = result.stockAliases[from];
+          var sentRow = (changes.stock || []).find(function (r) { return r.id === from; });
+          var remote = ((result.changes || {}).stock || []).find(function (r) { return r.id === to; });
+          if (typeof to !== 'string' || !to || from === to || !sentRow || !remote ||
+              sentRow.pointId !== remote.pointId || sentRow.productId !== remote.productId) {
+            throw new Error('Сервер не подтвердил объединение строки склада');
+          }
+        });
+      }
       // сервер принял — фиксируем версии
       Object.keys(result.accepted || {}).forEach(function (collection) {
         var acceptedIds = result.accepted[collection] || [];
@@ -1225,6 +1237,24 @@
         markVersions(collection, rejectedRecords);
       });
 
+      // Сервер объединяет новую локальную строку с уже известной парой.
+      // Здесь только меняем локальный id, не удаляя журнал. Если кассир
+      // успел пробить ещё чек до ответа, дополнительное движение сохранится
+      // в объединённой записи и уйдёт в следующем запросе.
+      var aliases = result.stockAliases || {};
+      (Object.keys(aliases)).forEach(function (from) {
+        var to = aliases[from];
+        if (typeof to !== 'string' || !to || from === to) return;
+        var remote = (result.changes.stock || []).find(function (r) { return r.id === to; });
+        var pendingRow = (DB.stock || []).find(function (r) { return r.id === from; });
+        var targetRow = (DB.stock || []).find(function (r) { return r.id === to; });
+        if (!remote || !pendingRow || remote.pointId !== pendingRow.pointId || remote.productId !== pendingRow.productId) return;
+        if (targetRow) {
+          var merged = mergeStockRows(targetRow, Object.assign({}, pendingRow, {id:to}));
+          merged.id = to;
+          DB.stock = DB.stock.filter(function (r) { return r.id !== from; }).map(function (r) { return r.id === to ? merged : r; });
+        } else pendingRow.id = to;
+      });
       var applied = mergeCollections(result.changes, result.deletions);
       // своя запись: назначенные точки должны доехать без повторного входа
       if (applySelfUser(result.user)) applied++;

@@ -5708,6 +5708,44 @@ function mergeStockRows(local, incoming) {
   return row;
 }
 
+// Только диагностика. Исторические дубли не удаляются и не записываются
+// обратно: правильность физического количества подтверждает администратор.
+function stockDuplicatePairs(pointId) {
+  var groups = Object.create(null), result = [];
+  (DB.stock || []).forEach(function (row) {
+    if (!row || !row.pointId || !row.productId || (pointId && row.pointId !== pointId)) return;
+    var key = JSON.stringify([row.pointId, row.productId]);
+    (groups[key] || (groups[key] = [])).push(row);
+  });
+  Object.keys(groups).forEach(function (key) {
+    var rows = groups[key];
+    if (rows.length < 2) return;
+    var first = rows[0], base = stockBaseQty(first), baseAt = Number(first.baseAt) || 0;
+    var sameBase = rows.every(function (r) {
+      return stockBaseQty(r) === base && (Number(r.baseAt)||0) === baseAt;
+    });
+    var moves = Object.create(null), conflict = false, sum = 0;
+    rows.forEach(function (r) {
+      (r.history || []).forEach(function (h) {
+        var delta = Number(h && h.delta) || 0;
+        if (!delta || (Number(h.at)||0) <= baseAt) return;
+        var move = stockMoveKey(h);
+        if (Object.prototype.hasOwnProperty.call(moves,move)) {
+          if (moves[move] !== delta) conflict = true;
+          return;
+        }
+        moves[move] = delta; sum += delta;
+      });
+    });
+    var product = getProduct(first.productId);
+    result.push({ pointId:first.pointId, productId:first.productId,
+      name:product ? product.name : 'Товар удалён',
+      quantities:rows.map(function(r){return Number(r.qty)||0;}),
+      previewQty:sameBase && !conflict ? base+sum : null });
+  });
+  return result;
+}
+
 function stockAudit(opts) {
   opts = opts || {};
   var pointId = opts.pointId || null;
@@ -5780,8 +5818,10 @@ function stockAudit(opts) {
     });
   });
 
+  var duplicates = stockDuplicatePairs(pointId);
   return {
-    ok: !balance.length && !sold.length,
+    ok: !balance.length && !sold.length && !duplicates.length,
+    duplicates: duplicates,
     from: dayKey(fromDate),
     to: dayKey(toDate),
     balance: balance,
@@ -5798,6 +5838,10 @@ function stockAudit(opts) {
 function stockRepair(opts, actor) {
   opts = opts || {};
   var audit = stockAudit(opts);
+  // Нельзя автоматической корректировкой ещё раз списать продажу,
+  // которая уже записана во второй строке того же товара.
+  if (audit.duplicates.length) return {fixed:0,adjusted:0,audit:audit,
+    error:'Есть дубли строк склада. Сначала подтвердите сверку этих позиций.'};
   var fixed = 0, adjusted = 0;
 
   audit.balance.forEach(function (item) {
@@ -9803,6 +9847,7 @@ if (typeof module !== 'undefined' && module.exports) {
         changes: changes,
         deletions: deletions,
         deviceId: cfg.deviceId,
+        stockAliasProtocol: 1,
         appVersion: appVersion(),
         platform: platformName()
       };
@@ -9837,6 +9882,17 @@ if (typeof module !== 'undefined' && module.exports) {
         }
       }
 
+      if (result.stockAliases) {
+        Object.keys(result.stockAliases).forEach(function (from) {
+          var to = result.stockAliases[from];
+          var sentRow = (changes.stock || []).find(function (r) { return r.id === from; });
+          var remote = ((result.changes || {}).stock || []).find(function (r) { return r.id === to; });
+          if (typeof to !== 'string' || !to || from === to || !sentRow || !remote ||
+              sentRow.pointId !== remote.pointId || sentRow.productId !== remote.productId) {
+            throw new Error('Сервер не подтвердил объединение строки склада');
+          }
+        });
+      }
       // сервер принял — фиксируем версии
       Object.keys(result.accepted || {}).forEach(function (collection) {
         var acceptedIds = result.accepted[collection] || [];
@@ -9874,6 +9930,24 @@ if (typeof module !== 'undefined' && module.exports) {
         markVersions(collection, rejectedRecords);
       });
 
+      // Сервер объединяет новую локальную строку с уже известной парой.
+      // Здесь только меняем локальный id, не удаляя журнал. Если кассир
+      // успел пробить ещё чек до ответа, дополнительное движение сохранится
+      // в объединённой записи и уйдёт в следующем запросе.
+      var aliases = result.stockAliases || {};
+      (Object.keys(aliases)).forEach(function (from) {
+        var to = aliases[from];
+        if (typeof to !== 'string' || !to || from === to) return;
+        var remote = (result.changes.stock || []).find(function (r) { return r.id === to; });
+        var pendingRow = (DB.stock || []).find(function (r) { return r.id === from; });
+        var targetRow = (DB.stock || []).find(function (r) { return r.id === to; });
+        if (!remote || !pendingRow || remote.pointId !== pendingRow.pointId || remote.productId !== pendingRow.productId) return;
+        if (targetRow) {
+          var merged = mergeStockRows(targetRow, Object.assign({}, pendingRow, {id:to}));
+          merged.id = to;
+          DB.stock = DB.stock.filter(function (r) { return r.id !== from; }).map(function (r) { return r.id === to ? merged : r; });
+        } else pendingRow.id = to;
+      });
       var applied = mergeCollections(result.changes, result.deletions);
       // своя запись: назначенные точки должны доехать без повторного входа
       if (applySelfUser(result.user)) applied++;
@@ -16612,7 +16686,8 @@ window.addEventListener('pos:storage-error', function () {
       var auditFrom = dayKey(addDays(new Date(), -29));
       var auditTo = dayKey(new Date());
       var audit = stockAudit({ pointId: pointId, fromKey: auditFrom, toKey: auditTo });
-      var auditProblems = audit.balance.length + audit.sold.length;
+      var duplicateRows = audit.duplicates || [];
+      var auditProblems = audit.balance.length + audit.sold.length + duplicateRows.length;
       var auditList = [];
       audit.sold.slice(0, 5).forEach(function (x) {
         auditList.push('<li><b>' + esc(x.name) + '</b> — продано по чекам <b>' + fmtNumber(x.soldInSales) +
@@ -16638,11 +16713,18 @@ window.addEventListener('pos:storage-error', function () {
                 : '<span style="color:var(--success, #16a34a)">' + icon('check', 18) + '</span> Склад и касса сходятся') +
             '</h3><div class="sub">' +
               (auditProblems
-                ? 'Продано по чекам и списано со склада должно совпадать. Найдено: ' + audit.sold.length + ' по продажам, ' + audit.balance.length + ' по остаткам.'
+                ? 'Найдено: ' + audit.sold.length + ' по продажам, ' + audit.balance.length + ' по остаткам, ' + duplicateRows.length + ' дублей строк.'
                 : 'Продажи, списания и остатки совпадают за ' + fmtDate(parseDayKey(auditFrom)) + ' — ' + fmtDate(parseDayKey(auditTo)) + '.') +
               ' <span class="tiny muted">данные на ' + freshnessLabel() + '</span>' +
             '</div></div>' +
           '</div>' +
+          (duplicateRows.length ? '<div class="card-body" style="padding-top:0"><div class="form-note warn">' +
+            icon('alert', 16) + '<span><b>Дубли склада: ' + duplicateRows.length +
+            '</b>. Ни одна запись не удалена. Расчёт по общему журналу — только для проверки:</span></div><ul style="margin:8px 0 0">' +
+            duplicateRows.map(function (x) { return '<li>' + esc(x.name) + ': ' +
+              x.quantities.map(fmtNumber).join(' / ') + ' → ' +
+              (x.previewQty === null ? 'нужна сверка' : fmtNumber(x.previewQty) + ' шт (расчёт)') + '</li>'; }).join('') +
+            '</ul></div>' : '') +
         '</div>';
 
       /* ---- продажи именно этой точки: день / месяц / год / период ---- */
@@ -16940,7 +17022,8 @@ window.addEventListener('pos:storage-error', function () {
         }).then(function (yesRes) {
           if (!yesRes) return;
           var res = stockRepair({ pointId: pointId, fromKey: dayKey(addDays(new Date(), -29)), toKey: dayKey(new Date()) }, user);
-          toast('Готово: выровнено остатков — ' + res.fixed + ', дописано списаний — ' + res.adjusted, 'success', 4500);
+          if (res.error) toast(res.error, 'warn', 5500);
+          else toast('Готово: выровнено остатков — ' + res.fixed + ', дописано списаний — ' + res.adjusted, 'success', 4500);
           render();
           onChanged();
         });

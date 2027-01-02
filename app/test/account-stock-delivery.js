@@ -67,3 +67,19 @@ test('simultaneous cloud creates never introduce duplicate username',async t=>{
  assert.equal(x.db.prepare("SELECT count(*) n FROM records WHERE collection='users'").get().n,1);
  assert.equal((await x.login(newUser.username,newUser.password)).status,200);
 });
+test('different IDs for same point/product merge atomically, not two distinct rows',async t=>{
+ const x=await setup(t);const at=Date.now()-3000;
+ const a={id:'local-admin',pointId:'own',productId:'same',baseQty:0,qty:4,updatedAt:at,history:[{at,delta:4,kind:'manual',note:'test quantity'}]};
+ const b={id:'local-seller',pointId:'own',productId:'same',baseQty:0,qty:-1,updatedAt:at,history:[{at,delta:-1,kind:'sale',saleId:'test-sale'}]};
+ const push=r=>x.sync({mode:'push',stockAliasProtocol:1,changes:{stock:[r]}});
+ const [ra,rb]=await Promise.all([push(a),push(b)]);
+ const rows=x.db.prepare("SELECT id,data FROM records WHERE collection='stock' AND deleted_at IS NULL").all();
+ assert.equal(rows.length,1);const saved=JSON.parse(rows[0].data);assert.equal(saved.qty,3);assert.equal(saved.history.length,2);
+ const alias=ra.stockAliases[a.id]||rb.stockAliases[b.id];assert.equal(alias,saved.id);
+ const retried=await push(saved.id===a.id?b:a);assert.equal(retried.stockAliases[saved.id===a.id?b.id:a.id],saved.id);
+ assert.equal(JSON.parse(x.db.prepare("SELECT data FROM records WHERE collection='stock'").get().data).qty,3);
+});
+test('missing configured server secret fails closed; no hardcoded password-hash fallback',async t=>{
+ await setup(t);
+ await assert.rejects(worker.hashPassword('fixture-only',{}),/JWT_SECRET/);
+});

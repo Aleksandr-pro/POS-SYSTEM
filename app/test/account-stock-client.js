@@ -78,3 +78,33 @@ test('active warehouse polls stock version and pulls only warehouse when KV cata
  assert.ok(pulls.some(p=>p.length===2&&p.includes('stock')&&p.includes('supplies')));
  assert.equal(w.POS_API.serverConfig().catalogVer.stock.v,2);
 });
+test('alias response preserves a new unsent movement and removes only temporary local ID',async t=>{
+ const at=1000;
+ const w=setup(t,(url,b,w)=>{
+  const sent=b.changes.stock[0];
+  assert.equal(sent.id,'local-seller');
+  // Seller made another sale before the first response came.
+  w.DB.stock[0]={...w.DB.stock[0],qty:-2,updatedAt:at+10,history:[
+    {at:at+10,delta:-1,kind:'sale',saleId:'s2'},{at,delta:-1,kind:'sale',saleId:'s1'}]};
+  return success(b,{stock:[{id:'server-row',pointId:'own',productId:'sku',baseQty:0,qty:3,updatedAt:at+1,
+    history:[{at,delta:4,kind:'manual',note:'fixture'},{at,delta:-1,kind:'sale',saleId:'s1'}]}]},
+    {accepted:{stock:['local-seller']},stockAliases:{'local-seller':'server-row'}});
+ });
+ w.eval(core);w.saveDB=()=>{};
+ w.DB={settings:{},stock:[{id:'local-seller',pointId:'own',productId:'sku',baseQty:0,qty:-1,updatedAt:at,history:[{at,delta:-1,kind:'sale',saleId:'s1'}]}],products:[],points:[],users:[]};
+ w.POS_API.saveServerConfig({token:'fixture',autoSync:false});
+ await w.POS_API.syncNow({silent:true,push:true});
+ assert.equal(w.DB.stock.length,1);assert.equal(w.DB.stock[0].id,'server-row');
+ assert.equal(w.DB.stock[0].qty,2);assert.equal(w.DB.stock[0].history.length,3);
+ assert.equal(w.POS_API.pendingCount(),1,'second unsent movement remains queued');
+});
+test('duplicate warehouse preview returns union of journals without changing original records',t=>{
+ const w=setup(t,()=>{throw Error('no network');});w.eval(core);w.saveDB=()=>{};
+ w.DB={users:[],points:[{id:'own',name:'Test point'}],products:[{id:'sku',name:'Test product'}],sales:[],stock:[
+  {id:'old-a',pointId:'own',productId:'sku',baseQty:0,qty:4,history:[{at:1000,delta:4,kind:'manual'}]},
+  {id:'old-b',pointId:'own',productId:'sku',baseQty:0,qty:-1,history:[{at:2000,delta:-1,kind:'sale',saleId:'sale'}]}]};
+ const before=JSON.stringify(w.DB.stock),report=w.eval("stockDuplicatePairs('own')");
+ assert.equal(report[0].previewQty,3);
+ assert.equal(w.eval("stockRepair({pointId:'own'},{}).error").length>0,true);
+ assert.equal(JSON.stringify(w.DB.stock),before);
+});
