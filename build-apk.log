@@ -133,7 +133,7 @@ warning: [options] To suppress warnings about obsolete options, use -Xlint:-opti
 == 6. d8: dex ==
 == 7. Сборка APK ==
 total 28
--rw-r--r-- 1 runner runner 25600 Jan  2 08:46 classes.dex
+-rw-r--r-- 1 runner runner 25600 Jan  2 08:56 classes.dex
    classes.dex добавлен, записей: 55
 == 8. zipalign ==
    проверка: classes.dex на месте, записей 55
@@ -167,7 +167,7 @@ V3.0 Signer: certificate MD5 digest: 9843b856ca74d5853118faf1cc2c37d9
 V3.0 Signer: key algorithm: RSA
 
 ГОТОВО: /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.60.apk
--rw-r--r-- 1 runner runner 589K Jan  2 08:46 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.60.apk
+-rw-r--r-- 1 runner runner 593K Jan  2 08:56 /home/runner/work/POS-SYSTEM/POS-SYSTEM/app/dist/POS-Kontrol-3.6.60.apk
 === результат ===
--rw-r--r-- 1 runner runner 589K Jan  2 08:46 app/dist/POS-Kontrol-3.6.60.apk
-df2cec8f4bcd08a0923e3e88110cb5208a3523969956bf442791491059977af7  app/dist/POS-Kontrol-3.6.60.apk
+-rw-r--r-- 1 runner runner 593K Jan  2 08:56 app/dist/POS-Kontrol-3.6.60.apk
+a176aec098c09b3bad837a26e2a7d051d75fe1a3c9b8832e7244c28f795d74b9  app/dist/POS-Kontrol-3.6.60.apk
