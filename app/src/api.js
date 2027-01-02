@@ -89,6 +89,7 @@
         ? { day: String(cfg.readRows.day || ''), rows: Number(cfg.readRows.rows) || 0 }
         : null,
       catalogVer: cfg.catalogVer && typeof cfg.catalogVer === 'object' ? cfg.catalogVer : null,
+      pullState: cfg.pullState && typeof cfg.pullState === 'object' ? cfg.pullState : {},
       serverVersion: cfg.serverVersion && typeof cfg.serverVersion === 'object'
         ? { v: Number(cfg.serverVersion.v) || 0, d: Number(cfg.serverVersion.d) || 0 }
         : null,
@@ -99,14 +100,24 @@
     };
   }
 
+  function scopeIdentity(user) {
+    if (!user || !user.id) return '';
+    var ids = Array.isArray(user.pointIds) ? user.pointIds.filter(Boolean) : [];
+    if (!ids.length && user.pointId) ids = [user.pointId];
+    return [user.id, user.role || '', ids.slice().sort().join(',')].join('|');
+  }
+
   function saveServerConfig(patch) {
-    var next = Object.assign(serverConfig(), patch || {});
+    var previous = serverConfig();
+    var next = Object.assign({}, previous, patch || {});
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'url')) {
       var clean = String(patch.url === null || patch.url === undefined ? '' : patch.url).trim().replace(/\/+$/, '');
+      if (clean !== next.url) next.pullState = {};
       next.url = clean;
       // пустой адрес = осознанный отказ от сервера, иначе вернётся встроенный
       next.offlineOnly = !clean;
     }
+    if (patch && patch.user && scopeIdentity(patch.user) !== scopeIdentity(previous.user)) next.pullState = {};
     if (!next.url && !next.offlineOnly) next.url = DEFAULT_SERVER_URL;
     memoryConfig = next;
     storageSet(CONFIG_KEY, JSON.stringify(next));
@@ -409,13 +420,30 @@
     catalogWatchTimer = setInterval(async function () {
       if (document.visibilityState !== 'visible' || !isServerConfigured() || !isOnline()) return;
       var version = await catalogVersionNow();
-      if (!version) return;
-      if (lastCatalogVersion === null) { lastCatalogVersion = version; return; }
-      if (version === lastCatalogVersion) return;
-      lastCatalogVersion = version;
-      serverHasNew.catalog = true;
-      // справочники изменились — забираем сразу, это десятки строк
-      syncNow({ silent: true, only: CATALOG_COLLECTIONS, pull: true, force: true });
+      if (version && version !== lastCatalogVersion) {
+        serverHasNew.catalog = true;
+        // Не отмечаем версию полученной до конца прохода и не теряем
+        // обновление при ошибке. Новый протокол продолжит с сохранённой страницы.
+        var result = await syncNow({ silent: true, only: CATALOG_COLLECTIONS, pull: true });
+        if (result && !result.error && !result.skipped && !result.hasMore) lastCatalogVersion = version;
+        return;
+      }
+      // Поставка двигает KV-версию, но каждую продажу туда не пишем.
+      // Пока открыты склад/касса, сверяем компактные счётчики D1 раз в минуту.
+      // При отсутствии изменений журнал не перечитывается.
+      var hash = String(location.hash || '');
+      if (!/^#\/(stock|cash)(?:$|[?\/])/.test(hash) && !document.querySelector('#stockRefresh')) return;
+      try {
+        var ping = await apiRequest('/api/ping?fresh=1', { timeout: 12000 });
+        var cfg = serverConfig();
+        var observed = ping && ping.collections;
+        if (!observed) return;
+        var stockVersion = observed.stock || { v:0, d:0 };
+        var seen = (cfg.catalogVer && cfg.catalogVer.stock) || null;
+        if (!seen || Number(stockVersion.v) !== Number(seen.v) || Number(stockVersion.d) !== Number(seen.d)) {
+          await syncNow({ silent: true, only: ['stock', 'supplies'], pull: true });
+        }
+      } catch (e) { /* касса офлайн продолжает работать; следующая проверка повторится */ }
     }, Math.max(200, every));
   }
 
@@ -713,8 +741,17 @@
    * Самые тяжёлые записи откладываются на следующий проход.
    */
   function trimChanges(changes, deletions, limit) {
+    var cut = false;
+    [changes, deletions].forEach(function (groups) {
+      Object.keys(groups).forEach(function (name) {
+        if (groups[name].length > 300) {
+          groups[name] = groups[name].slice(0, 300);
+          cut = true;
+        }
+      });
+    });
     var payload = JSON.stringify({ changes: changes, deletions: deletions });
-    if (payload.length <= limit) return false;
+    if (payload.length <= limit) return cut;
     var size = payload.length;
 
     // Раньше на каждый отложенный чек отправка сериализовалась заново целиком,
@@ -728,7 +765,7 @@
         if (len >= 4000) heavy.push({ col: col, item: item, len: len });
       });
     });
-    if (!heavy.length) return false;
+    if (!heavy.length) return cut;
     heavy.sort(function (a, b) { return b.len - a.len; });
 
     var left = {};
@@ -743,7 +780,7 @@
       size -= cand.len + 1;            // +1 — запятая между записями
       drop.push(cand);
     }
-    if (!drop.length) return false;
+    if (!drop.length) return cut;
 
     drop.forEach(function (cand) {
       var list = changes[cand.col];
@@ -1096,8 +1133,16 @@
         }
       }
 
-      // Сколько просим: полный снимок с начала или продолжение с курсора
-      var sinceSent = options.full ? 0 : (cfg.lastSync || 0);
+      // Для каждой частичной выборки своя позиция. Общий курсор не
+      // перескакивает продажи/расходы из-за обновления склада или справочников.
+      var scope = options.only && options.only.length ? options.only.slice().sort().join(',') : '*';
+      var scopedState = (cfg.pullState || {})[scope] || {};
+      var continuation = !pushOnly && scopedState.page ? scopedState : null;
+      var sinceSent = continuation ? continuation.since :
+        (options.full ? 0 : (scope !== '*' && scopedState.done ? scopedState.cursor : (cfg.lastSync || 0)));
+      // Однократная безопасная догрузка истории после перехода на v2.
+      // Старый сервер игнорирует расширение; локальные записи не очищаются.
+      var repairFromStart = continuation ? continuation.repair : (!scopedState.done || options.full === true);
       // Сколько страниц ещё можно догнать за этот проход (см. MAX_PULL_PAGES)
       var pagesLeft = Number(options.pagesLeft);
       if (!isFinite(pagesLeft) || pagesLeft <= 0) pagesLeft = MAX_PULL_PAGES;
@@ -1109,12 +1154,18 @@
         changes: changes,
         deletions: deletions,
         deviceId: cfg.deviceId,
+        stockAliasProtocol: 1,
         appVersion: appVersion(),
         platform: platformName()
       };
       if (pushOnly) payload.mode = 'push';
       if (options.only && options.only.length) payload.only = options.only;
-      if (!pushOnly) payload.versions = true;
+      if (!pushOnly) {
+        payload.versions = true;
+        payload.pullProtocol = 2;
+        payload.repairFromStart = repairFromStart;
+        if (continuation) payload.pullPage = continuation.page;
+      }
 
       var result = await apiRequest('/api/sync', { method: 'POST', body: payload });
 
@@ -1127,6 +1178,28 @@
         throw new Error('Некорректный ответ сервера при синхронизации');
       }
 
+      var precise = !pushOnly && result.pullProtocol === 2;
+      if (precise) {
+        var nextPage = result.nextPullPage;
+        if (typeof result.pullCursor !== 'number' || !isFinite(result.pullCursor) || result.pullCursor < 0 ||
+            (result.hasMore && (!nextPage || !isFinite(nextPage.after) ||
+              typeof nextPage.id !== 'string' || !nextPage.id || SYNC_COLLECTIONS.indexOf(nextPage.collection) === -1 ||
+              (continuation && JSON.stringify(continuation.page) === JSON.stringify(nextPage))))) {
+          throw new Error('Сервер не передал следующую страницу данных');
+        }
+      }
+
+      if (result.stockAliases) {
+        Object.keys(result.stockAliases).forEach(function (from) {
+          var to = result.stockAliases[from];
+          var sentRow = (changes.stock || []).find(function (r) { return r.id === from; });
+          var remote = ((result.changes || {}).stock || []).find(function (r) { return r.id === to; });
+          if (typeof to !== 'string' || !to || from === to || !sentRow || !remote ||
+              sentRow.pointId !== remote.pointId || sentRow.productId !== remote.productId) {
+            throw new Error('Сервер не подтвердил объединение строки склада');
+          }
+        });
+      }
       // сервер принял — фиксируем версии
       Object.keys(result.accepted || {}).forEach(function (collection) {
         var acceptedIds = result.accepted[collection] || [];
@@ -1142,7 +1215,15 @@
         });
       });
       rememberPhotoPending(deferredPhotos);
-      pruneDeletions(deletions);
+      var confirmedDeletions = {};
+      Object.keys(deletions).forEach(function (collection) {
+        var acceptedIds = (result.accepted && result.accepted[collection]) || [];
+        var rejectedIds = (result.rejected && result.rejected[collection]) || [];
+        confirmedDeletions[collection] = deletions[collection].filter(function (id) {
+          return acceptedIds.indexOf(id) !== -1 || rejectedIds.indexOf(id) !== -1;
+        });
+      });
+      pruneDeletions(confirmedDeletions);
 
       // отклонённые сервером записи (нет прав) не повторяем каждый раз
       var denied = 0;
@@ -1156,25 +1237,74 @@
         markVersions(collection, rejectedRecords);
       });
 
+      // Сервер объединяет новую локальную строку с уже известной парой.
+      // Здесь только меняем локальный id, не удаляя журнал. Если кассир
+      // успел пробить ещё чек до ответа, дополнительное движение сохранится
+      // в объединённой записи и уйдёт в следующем запросе.
+      var aliases = result.stockAliases || {};
+      (Object.keys(aliases)).forEach(function (from) {
+        var to = aliases[from];
+        if (typeof to !== 'string' || !to || from === to) return;
+        var remote = (result.changes.stock || []).find(function (r) { return r.id === to; });
+        var pendingRow = (DB.stock || []).find(function (r) { return r.id === from; });
+        var targetRow = (DB.stock || []).find(function (r) { return r.id === to; });
+        if (!remote || !pendingRow || remote.pointId !== pendingRow.pointId || remote.productId !== pendingRow.productId) return;
+        if (targetRow) {
+          var merged = mergeStockRows(targetRow, Object.assign({}, pendingRow, {id:to}));
+          merged.id = to;
+          DB.stock = DB.stock.filter(function (r) { return r.id !== from; }).map(function (r) { return r.id === to ? merged : r; });
+        } else pendingRow.id = to;
+      });
       var applied = mergeCollections(result.changes, result.deletions);
       // своя запись: назначенные точки должны доехать без повторного входа
       if (applySelfUser(result.user)) applied++;
       if (!pushOnly) {
-        var patch = { lastPullAt: Date.now() };
-        if (result.collections) patch.catalogVer = result.collections;
-        if (options.only && options.only.length === CATALOG_COLLECTIONS.length) serverHasNew.catalog = false;
+        var patch = {};
+        if (precise) {
+          var states = Object.assign({}, serverConfig().pullState || {});
+          states[scope] = result.hasMore
+            ? { since: sinceSent, repair: repairFromStart, page: result.nextPullPage, done: false }
+            : { cursor: result.pullCursor, done: true };
+          patch.pullState = states;
+          if (scope === '*' && !result.hasMore) patch.lastPullAt = Date.now();
+          if (!result.hasMore && result.collections) {
+            if (scope === '*') patch.catalogVer = result.collections;
+            else {
+              patch.catalogVer = Object.assign({}, serverConfig().catalogVer || {});
+              (options.only || []).forEach(function(c){
+                if (result.collections[c]) patch.catalogVer[c] = result.collections[c];
+              });
+            }
+            if (scope === '*' || (options.only && CATALOG_COLLECTIONS.every(function(c){return options.only.indexOf(c) !== -1;}))) {
+              serverHasNew.catalog = false;
+            }
+          }
+          if (scope === '*' && !result.hasMore) serverHasNew.data = false;
+          else if (result.hasMore) serverHasNew.data = true;
+        } else {
+          // Совместимость со старым сервером в период обновления.
+          patch.lastPullAt = Date.now();
+          if (result.collections) patch.catalogVer = result.collections;
+          if (options.only && options.only.length === CATALOG_COLLECTIONS.length) serverHasNew.catalog = false;
+          serverHasNew.data = false;
+        }
         saveServerConfig(patch);
-        serverHasNew.data = false;
-        addReadRows(applied);
+        addReadRows(precise ? (Number(result.scanned) || applied) : applied);
       }
       // ссылки на снимки подтягиваем следом, понемногу, чтобы не тормозить синхронизацию
       if (applied) setTimeout(function () { pullPhotoLinks(3); }, 800);
 
-      saveServerConfig({
-        lastSync: result.cursor, // 0 означает, что историю ещё предстоит получить
-        user: result.user || cfg.user,
-        serverVersion: result.version || null
-      });
+      var newScope = result.user && cfg.user && scopeIdentity(result.user) !== scopeIdentity(cfg.user);
+      var syncPatch = { user: result.user || cfg.user };
+      if (!precise && !pushOnly) {
+        syncPatch.lastSync = result.cursor;
+        syncPatch.serverVersion = result.version || null;
+      } else if (precise && scope === '*' && !result.hasMore) {
+        syncPatch.lastSync = result.cursor;
+        syncPatch.serverVersion = result.version || null;
+      }
+      saveServerConfig(syncPatch);
+      if (newScope) setTimeout(function () { syncNow({ silent: true, full: true, pull: true }); }, 700);
       ensureSyncState().lastSyncAt = Date.now();
       lastError = null;
       retryTries = 0;
@@ -1204,19 +1334,26 @@
       if (result.hasMore && !pushOnly) {
         var nextSince = Number(result.cursor) || 0;
         var pageMoved = nextSince > Number(sinceSent || 0);
-        if (pageMoved && pagesLeft > 1) {
+        if ((precise || pageMoved) && pagesLeft > 1) {
           // force не передаём намеренно: предохранитель дневного бюджета должен
           // останавливать и догон, иначе одна вкладка вычитает базу в цикле
           setTimeout(function () {
             syncNow({ silent: true, pull: true, only: options.only, pagesLeft: pagesLeft - 1 });
           }, 400);
+        } else if (precise && pagesLeft <= 1) {
+          // Большая база не блокирует кассу: сохранённая позиция будет
+          // продолжена отдельной bounded-порцией автоматически через минуту.
+          serverHasNew.data = true;
+          setTimeout(function () {
+            if (document.visibilityState === 'visible') syncNow({ silent: true, pull: true, only: options.only });
+          }, 60000);
         } else {
           // предел страниц за проход или курсор не сдвинулся: остаток заберём
           // следующим проходом и честно покажем «на сервере есть новое»
           serverHasNew.data = true;
         }
       }
-      if (trimmed) setTimeout(function () { syncNow({ silent: true }); }, 1200);
+      if (trimmed) setTimeout(function () { syncNow({ silent: true, push: true }); }, 1200);
       return summary;
     } catch (err) {
       lastError = err.networkError && err.host ? err.message + ' (' + err.host + ')' : err.message;
@@ -1320,10 +1457,10 @@
           syncNow({ silent: true, full: true, pull: true });
         }
         scheduleNightly();
-    startCatalogWatch();
       }, delay);
     }
     scheduleNightly();
+    startCatalogWatch();
 
     ['click', 'keydown', 'touchstart'].forEach(function (name) {
       window.addEventListener(name, function () { lastUserAction = Date.now(); }, { passive: true });
@@ -1705,6 +1842,27 @@
     });
   }
 
+  async function createSharedUser(data) {
+    var cfg = serverConfig();
+    if (!cfg.url) {
+      if (!cfg.offlineOnly) throw new Error('Сервер не подключён — войдите заново');
+      return { user: await createUser(data), localOnly: true };
+    }
+    if (!isServerConfigured()) throw new Error('Сессия сервера не открыта — войдите заново под администратором');
+    if (!isOnline()) throw new Error('Нет интернета — подключитесь к серверу, чтобы создать сотрудника');
+    var result = await createServerUser(data);
+    if (!result || !result.ok || !result.user || !result.user.id ||
+        String(result.user.username || '').toLowerCase() !== String(data.username || '').trim().toLowerCase()) {
+      throw new Error('Сервер не подтвердил создание сотрудника');
+    }
+    // Сначала подтверждение сервера, затем локальная копия с его id.
+    // Токен и текущая сессия администратора при этом не меняются.
+    var user = await localUserFromServer(result.user, data.password);
+    markVersions('users', [user]);
+    saveDB();
+    return {user: user, localOnly: false};
+  }
+
   async function updateServerUser(data) {
     if (!isServerConfigured()) return { skipped: true };
     return apiRequest('/api/users/update', {
@@ -2083,6 +2241,7 @@
     changeServerPassword: changeServerPassword,
     resetUserPassword: resetUserPassword,
     createServerUser: createServerUser,
+    createSharedUser: createSharedUser,
     updateServerUser: updateServerUser,
     isOnline: isOnline,
     scheduleRetry: scheduleRetry

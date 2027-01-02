@@ -823,7 +823,8 @@
       var auditFrom = dayKey(addDays(new Date(), -29));
       var auditTo = dayKey(new Date());
       var audit = stockAudit({ pointId: pointId, fromKey: auditFrom, toKey: auditTo });
-      var auditProblems = audit.balance.length + audit.sold.length;
+      var duplicateRows = audit.duplicates || [];
+      var auditProblems = audit.balance.length + audit.sold.length + duplicateRows.length;
       var auditList = [];
       audit.sold.slice(0, 5).forEach(function (x) {
         auditList.push('<li><b>' + esc(x.name) + '</b> — продано по чекам <b>' + fmtNumber(x.soldInSales) +
@@ -849,11 +850,18 @@
                 : '<span style="color:var(--success, #16a34a)">' + icon('check', 18) + '</span> Склад и касса сходятся') +
             '</h3><div class="sub">' +
               (auditProblems
-                ? 'Продано по чекам и списано со склада должно совпадать. Найдено: ' + audit.sold.length + ' по продажам, ' + audit.balance.length + ' по остаткам.'
+                ? 'Найдено: ' + audit.sold.length + ' по продажам, ' + audit.balance.length + ' по остаткам, ' + duplicateRows.length + ' дублей строк.'
                 : 'Продажи, списания и остатки совпадают за ' + fmtDate(parseDayKey(auditFrom)) + ' — ' + fmtDate(parseDayKey(auditTo)) + '.') +
               ' <span class="tiny muted">данные на ' + freshnessLabel() + '</span>' +
             '</div></div>' +
           '</div>' +
+          (duplicateRows.length ? '<div class="card-body" style="padding-top:0"><div class="form-note warn">' +
+            icon('alert', 16) + '<span><b>Дубли склада: ' + duplicateRows.length +
+            '</b>. Ни одна запись не удалена. Расчёт по общему журналу — только для проверки:</span></div><ul style="margin:8px 0 0">' +
+            duplicateRows.map(function (x) { return '<li>' + esc(x.name) + ': ' +
+              x.quantities.map(fmtNumber).join(' / ') + ' → ' +
+              (x.previewQty === null ? 'нужна сверка' : fmtNumber(x.previewQty) + ' шт (расчёт)') + '</li>'; }).join('') +
+            '</ul></div>' : '') +
         '</div>';
 
       /* ---- продажи именно этой точки: день / месяц / год / период ---- */
@@ -1113,11 +1121,17 @@
         var btn = this;
         btn.disabled = true;
         var api = window.POS_API;
-        var res = api ? await api.syncNow({ silent: true, manual: true, pull: true }) : null;
+        var res = api ? await api.syncNow({ silent: true, manual: true, pull: true, only: ['stock', 'supplies'] }) : null;
+        // Сначала остатки и поставки; отчёты продаж догоняются общим проходом,
+        // без увеличения общего курсора от частичной выборки.
+        if (api && res && !res.error && !res.skipped) {
+          setTimeout(function () { api.syncNow({ silent: true, pull: true }); }, 800);
+        }
         btn.disabled = false;
         if (res && res.error) toast(res.error, 'error', 5000);
-        else if (res && res.pulled) toast('Получено с сервера записей: ' + res.pulled, 'success', 3000);
-        else if (res && res.hasMore) toast('На сервере есть ещё записи — нажмите ещё раз', 'warn', 5000);
+        else if (!res || res.skipped) toast(res && res.offline ? 'Нет интернета — склад пока не обновлён' : 'Синхронизация не завершена. Проверьте подключение сервера', 'warn', 5000);
+        else if (res.hasMore) toast('Получена часть данных. Загрузка склада продолжается автоматически', 'info', 5000);
+        else if (res.pulled) toast('Получено с сервера записей: ' + res.pulled, 'success', 3000);
         else toast('Новых записей на сервере нет', 'info', 3000);
         render();
         onChanged();
@@ -1130,8 +1144,12 @@
         var api = window.POS_API;
         if (api) {
           auditFixBtn.disabled = true;
-          await api.syncNow({ silent: true, manual: true, pull: true });
+          var fresh = await api.syncNow({ silent: true, manual: true, pull: true });
           auditFixBtn.disabled = false;
+          if (!fresh || fresh.error || fresh.skipped || fresh.hasMore) {
+            toast('Сначала дождитесь полного обновления склада. Остатки не изменены.', 'warn', 5500);
+            return;
+          }
         }
         confirmDialog({
           title: 'Исправить расхождения?',
@@ -1141,7 +1159,8 @@
         }).then(function (yesRes) {
           if (!yesRes) return;
           var res = stockRepair({ pointId: pointId, fromKey: dayKey(addDays(new Date(), -29)), toKey: dayKey(new Date()) }, user);
-          toast('Готово: выровнено остатков — ' + res.fixed + ', дописано списаний — ' + res.adjusted, 'success', 4500);
+          if (res.error) toast(res.error, 'warn', 5500);
+          else toast('Готово: выровнено остатков — ' + res.fixed + ', дописано списаний — ' + res.adjusted, 'success', 4500);
           render();
           onChanged();
         });
